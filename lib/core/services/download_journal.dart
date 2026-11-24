@@ -77,6 +77,15 @@ class StateStoreInstance {
   @visibleForTesting
   int get pathLockCount => _pathLocks.length;
 
+  /// Optional test hook invoked at each crash-sensitive await boundary inside
+  /// [save] for Gate C fault-injection tests.
+  @visibleForTesting
+  Future<void> Function(String stage)? saveFaultHookForTesting;
+
+  /// Optional rename override used by Gate F Windows sharing-violation tests.
+  @visibleForTesting
+  Future<void> Function(File src, String dst)? renameOverrideForTesting;
+
   Lock _acquirePathLock(String targetPath) {
     if (_pathLocks.containsKey(targetPath)) {
       final lock = _pathLocks.remove(targetPath)!;
@@ -728,9 +737,8 @@ class StateStoreInstance {
             // FIX(M-24): still allow a periodic timed flush (>= 15s) once a
             // prior save exists, so background downloads on slow connections
             // don't remain unsaved for minutes.
-            final elapsed = lastSave == null
-                ? Duration.zero
-                : now.difference(lastSave!);
+            final elapsed =
+                lastSave == null ? Duration.zero : now.difference(lastSave!);
             if (bytesSinceLastWrite < 5 * 1024 * 1024 &&
                 elapsed < const Duration(seconds: 15)) {
               return;
@@ -800,6 +808,9 @@ class StateStoreInstance {
           final payload = jsonEncode(snap.toJson());
           final tmp = File(tmpPath);
           await tmp.parent.create(recursive: true);
+          if (saveFaultHookForTesting != null) {
+            await saveFaultHookForTesting!('before_tmp_write');
+          }
           if (isDurable) {
             await tmp.writeAsString(payload, flush: true);
             if (!kIsWeb) {
@@ -815,8 +826,15 @@ class StateStoreInstance {
           } else {
             await tmp.writeAsString(payload, flush: false);
           }
+          if (saveFaultHookForTesting != null) {
+            await saveFaultHookForTesting!('after_tmp_write');
+          }
+          Future<void> performRename(File src, String dst) =>
+              renameOverrideForTesting != null
+                  ? renameOverrideForTesting!(src, dst)
+                  : src.rename(dst);
           try {
-            await tmp.rename(targetPath);
+            await performRename(tmp, targetPath);
           } catch (e) {
             final tmp2 = File('$targetPath.tmp2');
             try {
@@ -828,7 +846,7 @@ class StateStoreInstance {
                   await targetFile.delete();
                 } catch (_) {}
               }
-              await tmp2.rename(targetPath);
+              await performRename(tmp2, targetPath);
             } catch (e2) {
               final bytes = await tmp.readAsBytes();
               await File(targetPath).writeAsBytes(bytes, flush: true);
@@ -841,6 +859,9 @@ class StateStoreInstance {
             try {
               if (await tmp.exists()) await tmp.delete();
             } catch (_) {}
+          }
+          if (saveFaultHookForTesting != null) {
+            await saveFaultHookForTesting!('after_rename');
           }
 
           // Mutate dedup cache ONLY after successful write to disk:

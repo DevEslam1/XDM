@@ -186,6 +186,13 @@ class HttpTransferJob {
   BandwidthGovernor? get activeGovernorForTesting => _activeGovernor;
 
   @visibleForTesting
+  Future<void> Function(String src, String dst)?
+      finalizeRenameOverrideForTesting;
+
+  @visibleForTesting
+  Future<void> Function(String stage)? finalizeFaultHookForTesting;
+
+  @visibleForTesting
   set activeGovernorForTesting(BandwidthGovernor? governor) =>
       _activeGovernor = governor;
 
@@ -3428,6 +3435,10 @@ class HttpTransferJob {
       final finalFile = File(cmd.localFilePath);
       await finalFile.parent.create(recursive: true);
 
+      if (finalizeFaultHookForTesting != null) {
+        await finalizeFaultHookForTesting!('before_finalize_rename');
+      }
+
       // Windows sharing violation resilience: retry delete/rename with backoff
       var moveSuccess = false;
       Object? lastMoveError;
@@ -3436,7 +3447,12 @@ class HttpTransferJob {
           if (await finalFile.exists()) {
             await finalFile.delete();
           }
-          await File(cmd.tempFilePath).rename(cmd.localFilePath);
+          if (finalizeRenameOverrideForTesting != null) {
+            await finalizeRenameOverrideForTesting!(
+                cmd.tempFilePath, cmd.localFilePath);
+          } else {
+            await File(cmd.tempFilePath).rename(cmd.localFilePath);
+          }
           moveSuccess = true;
           break;
         } catch (err) {
@@ -3492,6 +3508,10 @@ class HttpTransferJob {
         _emitProgress(0, statusMessage: _formatFailedMessage(err));
         throw err;
       }
+    }
+
+    if (finalizeFaultHookForTesting != null) {
+      await finalizeFaultHookForTesting!('after_finalize_rename');
     }
 
     // Whole-file integrity: if the origin advertised a digest (RFC 3230/9530
