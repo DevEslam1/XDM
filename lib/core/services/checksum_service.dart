@@ -72,6 +72,15 @@ class ChecksumService {
     return match;
   }
 
+  /// Parses an HTTP `Repr-Digest` / `Content-Digest` (RFC 9530) or legacy
+  /// RFC 3230 `Digest` header, returning the highest-priority supported
+  /// algorithm (`sha256`, `sha1`, `md5`) paired with its lowercase hex digest.
+  ///
+  /// Supports:
+  /// - RFC 9530 Structured Fields byte-sequence delimiters (`sha-256=:base64:`)
+  ///   with optional dictionary parameters (`;...`),
+  /// - Legacy RFC 3230 base64 (`SHA-256=base64`, `SHA=base64`, `MD5=base64`),
+  /// - Quoted or unquoted hex forms (`SHA-256="..."`, `sha256=...`).
   static MapEntry<String, String>? parseDigestHeader(String? header) {
     if (header == null || header.trim().isEmpty) return null;
 
@@ -80,37 +89,19 @@ class ChecksumService {
 
     for (final part in parts) {
       final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
       final eqIndex = trimmed.indexOf('=');
       if (eqIndex <= 0) continue;
 
       final rawAlgo = trimmed.substring(0, eqIndex).trim().toLowerCase();
-      final normalizedAlgo = rawAlgo.replaceAll(RegExp(r'[-_]'), '');
-
-      var partValue = trimmed.substring(eqIndex + 1).trim();
-      if (partValue.startsWith('"') &&
-          partValue.endsWith('"') &&
-          partValue.length >= 2) {
-        partValue = partValue.substring(1, partValue.length - 1).trim();
+      var normalizedAlgo = rawAlgo.replaceAll(RegExp(r'[-_]'), '');
+      if (normalizedAlgo == 'sha') {
+        // RFC 3230 / IANA HTTP Digest Algorithms: bare "SHA" denotes SHA-1.
+        normalizedAlgo = 'sha1';
       }
 
-      String? hexValue;
-      if (_isHex(partValue)) {
-        hexValue = partValue.toLowerCase();
-      } else {
-        try {
-          final bytes = base64Decode(partValue);
-          hexValue = bytes
-              .map((b) => b.toRadixString(16).padLeft(2, '0'))
-              .join()
-              .toLowerCase();
-        } catch (e, st) {
-          _log.warning(
-              '[checksum_service] failed to decode digest token: $partValue',
-              e,
-              st);
-        }
-      }
-
+      final rawValue = trimmed.substring(eqIndex + 1).trim();
+      final hexValue = _decodeDigestValue(rawValue);
       if (hexValue != null && hexValue.isNotEmpty) {
         candidates[normalizedAlgo] = hexValue;
       }
@@ -124,6 +115,58 @@ class ChecksumService {
     }
 
     return null;
+  }
+
+  static String? _decodeDigestValue(String rawValue) {
+    if (rawValue.isEmpty) return null;
+
+    // FIX P2 #24: RFC 9530 byte-sequence syntax `:base64:` (RFC 8941 §3.3.5)
+    // must be decoded strictly as Base64 before checking hex so Base64 strings
+    // whose characters happen to fall in [0-9a-fA-F] are never misread as hex.
+    if (rawValue.startsWith(':')) {
+      final closeColon = rawValue.indexOf(':', 1);
+      if (closeColon <= 1) return null;
+      final trailing = rawValue.substring(closeColon + 1).trim();
+      if (trailing.isNotEmpty && !trailing.startsWith(';')) return null;
+      final b64Token = rawValue.substring(1, closeColon);
+      return _decodeBase64ToHex(b64Token);
+    }
+
+    var token = rawValue;
+    if (token.startsWith('"')) {
+      final closeQuote = token.indexOf('"', 1);
+      if (closeQuote < 1) return null;
+      final trailing = token.substring(closeQuote + 1).trim();
+      if (trailing.isNotEmpty && !trailing.startsWith(';')) return null;
+      token = token.substring(1, closeQuote).trim();
+    } else {
+      final semiIndex = token.indexOf(';');
+      if (semiIndex >= 0) {
+        token = token.substring(0, semiIndex).trim();
+      }
+    }
+
+    if (token.isEmpty) return null;
+    if (_isHex(token)) {
+      return token.toLowerCase();
+    }
+    return _decodeBase64ToHex(token);
+  }
+
+  static String? _decodeBase64ToHex(String b64) {
+    if (b64.isEmpty) return null;
+    try {
+      final bytes = base64Decode(b64);
+      if (bytes.isEmpty) return null;
+      return bytes
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join()
+          .toLowerCase();
+    } catch (e, st) {
+      _log.warning(
+          '[checksum_service] failed to decode digest token: $b64', e, st);
+      return null;
+    }
   }
 
   static bool _isHex(String s) {
