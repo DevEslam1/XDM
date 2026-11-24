@@ -494,16 +494,16 @@ class MirrorFailover {
 
   String? advance([String? failedUrl]) {
     if (_urls.isEmpty) return null;
-    if (_isAdvancing) return activeUrl;
+    if (_isAdvancing) return null;
     _isAdvancing = true;
 
     try {
       final now = DateTime.now();
-      // C1: If the caller failed on a specific URL, and activeUrl has ALREADY
-      // advanced past failedUrl (due to another concurrent worker failing and advancing),
-      // OR if we just advanced away from failedUrl within the last 5 seconds,
-      // do not advance again! Return the current activeUrl directly so concurrent workers
-      // don't stomp each other and prematurely exhaust the mirror list.
+      // FIX P0 #3 / C1: If the caller failed on a specific URL and activeUrl
+      // has ALREADY advanced past failedUrl (due to a concurrent worker), OR
+      // if we just tried advancing away from failedUrl within the last 5s,
+      // do not advance again — return null because no switch occurred so
+      // callers do NOT reset their attempt counters.
       if (failedUrl != null &&
           (failedUrl != activeUrl ||
               (failedUrl == _lastAdvancedFromUrl &&
@@ -513,7 +513,7 @@ class MirrorFailover {
         debugPrint(
           '[MirrorFailover] De-raced failover: active mirror is already $activeUrl (caller failed on $failedUrl)',
         );
-        return activeUrl;
+        return null;
       }
       if (failedUrl == null &&
           _lastAdvanceTime != null &&
@@ -521,72 +521,73 @@ class MirrorFailover {
         debugPrint(
           '[MirrorFailover] De-raced rapid failover: mirror recently advanced to $activeUrl',
         );
-        return activeUrl;
+        return null;
       }
 
       final failTarget = failedUrl ?? activeUrl;
       _lastAdvancedFromUrl = failTarget;
       _lastAdvanceTime = now;
-    final circuit = _circuits.putIfAbsent(
-      failTarget,
-      () => CircuitBreaker(
-        failureThreshold: 3,
-        openTimeout: const Duration(minutes: 30),
-      ),
-    );
-    circuit.recordFailure();
-
-    // Rotate candidates starting from (_index + 1) so round-robin cycles forward
-    final rotated = <String>[
-      for (var i = 1; i < _urls.length; i++) _urls[(_index + i) % _urls.length],
-    ];
-    final validUrls = rotated
-        .where((u) => !MirrorHealthStore.instance.isBlacklisted(u))
-        .toList();
-    final candidates = validUrls.isNotEmpty ? validUrls : rotated;
-
-    var available = candidates.where((u) {
-      final cb = _circuits.putIfAbsent(
-        u,
+      final circuit = _circuits.putIfAbsent(
+        failTarget,
         () => CircuitBreaker(
           failureThreshold: 3,
           openTimeout: const Duration(minutes: 30),
         ),
       );
-      return cb.allowRequest();
-    }).toList();
+      circuit.recordFailure();
 
-    if (available.isEmpty) {
-      debugPrint(
-        '[MirrorFailover] Warning: All mirror circuits open! Falling back to round-robin.',
-      );
-      available = candidates;
-    }
+      // Rotate candidates starting from (_index + 1) so round-robin cycles forward
+      final rotated = <String>[
+        for (var i = 1; i < _urls.length; i++)
+          _urls[(_index + i) % _urls.length],
+      ];
+      final validUrls = rotated
+          .where((u) => !MirrorHealthStore.instance.isBlacklisted(u))
+          .toList();
+      final candidates = validUrls.isNotEmpty ? validUrls : rotated;
 
-    available.sort(_compareCandidates);
-
-    for (final candidate in available) {
-      if (candidate != activeUrl) {
-        _index = _urls.indexOf(candidate);
-        if (_index == -1) _index = 0;
-        _switches++;
-        _protocolHint = ProtocolCache.get(candidate);
-        debugPrint(
-          '[MirrorFailover] advanced to mirror $_index: ${_urls[_index]} (proto: $_protocolHint)',
+      var available = candidates.where((u) {
+        final cb = _circuits.putIfAbsent(
+          u,
+          () => CircuitBreaker(
+            failureThreshold: 3,
+            openTimeout: const Duration(minutes: 30),
+          ),
         );
-        return candidate;
-      }
-    }
+        return cb.allowRequest();
+      }).toList();
 
-    if (_index + 1 >= _urls.length) return null;
-    _index++;
-    _switches++;
-    _protocolHint = ProtocolCache.get(_urls[_index]);
-    return _urls[_index];
-  } finally {
-    _isAdvancing = false;
+      if (available.isEmpty) {
+        debugPrint(
+          '[MirrorFailover] Warning: All mirror circuits open! Falling back to round-robin.',
+        );
+        available = candidates;
+      }
+
+      available.sort(_compareCandidates);
+
+      for (final candidate in available) {
+        if (candidate != activeUrl) {
+          _index = _urls.indexOf(candidate);
+          if (_index == -1) _index = 0;
+          _switches++;
+          _protocolHint = ProtocolCache.get(candidate);
+          debugPrint(
+            '[MirrorFailover] advanced to mirror $_index: ${_urls[_index]} (proto: $_protocolHint)',
+          );
+          return candidate;
+        }
+      }
+
+      if (_index + 1 >= _urls.length) return null;
+      _index++;
+      _switches++;
+      _protocolHint = ProtocolCache.get(_urls[_index]);
+      return _urls[_index];
+    } finally {
+      _isAdvancing = false;
+    }
   }
-}
 
   void reportSlowMirror(String slowUrl, String fastUrl) {
     debugPrint(

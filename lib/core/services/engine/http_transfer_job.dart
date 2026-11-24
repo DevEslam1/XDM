@@ -307,6 +307,7 @@ class HttpTransferJob {
       directory: File(cmd.tempFilePath).parent.path,
     );
   }
+
   int _lastReportMs = 0;
   int _bytesSinceSave = 0;
   int _lastChunkDetailsHash = 0;
@@ -484,7 +485,8 @@ class HttpTransferJob {
           try {
             await _streamRafLock.synchronized(() => streamRaf.flush());
           } catch (e, stLog) {
-            _log.fine('Single-stream RAF flush on requestCancel failed', e, stLog);
+            _log.fine(
+                'Single-stream RAF flush on requestCancel failed', e, stLog);
           }
         }
         try {
@@ -869,6 +871,13 @@ class HttpTransferJob {
   @visibleForTesting
   static Duration? hardTimeoutForTesting;
 
+  /// Test-only override for retry backoff delays (used by P0 #3 failover tests).
+  @visibleForTesting
+  static Duration? retryDelayOverrideForTesting;
+
+  Future<void> _retryDelay(Duration computed) =>
+      _cancellableDelay(retryDelayOverrideForTesting ?? computed);
+
   @visibleForTesting
   void startStopwatchForTesting() => _stopwatch.start();
 
@@ -982,7 +991,9 @@ class HttpTransferJob {
               await response.data?.stream.listen((_) {}).cancel();
               return null;
             }
-            if (st.totalSize > 0 && crTotal != null && crTotal != st.totalSize) {
+            if (st.totalSize > 0 &&
+                crTotal != null &&
+                crTotal != st.totalSize) {
               await response.data?.stream.listen((_) {}).cancel();
               return false;
             }
@@ -1062,15 +1073,13 @@ class HttpTransferJob {
           requestOptions: response.requestOptions,
           type: DioExceptionType.badResponse,
           response: response,
-          message:
-              'Blocked by anti-bot challenge (Cloudflare HTTP $status). '
+          message: 'Blocked by anti-bot challenge (Cloudflare HTTP $status). '
               'Open in browser or update link.',
         );
       }
       final isYtOrSigned = _isExpiredUrlOrSite(cmd.url, host);
       // F11: Check for expired URL (401, 403, 410) directly since validateStatus: (_) => true prevents DioException
-      if (isYtOrSigned &&
-          (status == 401 || status == 403 || status == 410)) {
+      if (isYtOrSigned && (status == 401 || status == 403 || status == 410)) {
         await response.data?.stream.listen((_) {}).cancel();
         identityCache.remove(cacheKey);
         _emitProgress(0,
@@ -1145,8 +1154,7 @@ class HttpTransferJob {
           } else {
             final mismatch = isYoutubeTransfer
                 ? (serverTotal - _state!.totalSize).abs() >
-                    (_state!.totalSize * 0.001)
-                        .clamp(2048.0, 10 * 1024 * 1024)
+                    (_state!.totalSize * 0.001).clamp(2048.0, 10 * 1024 * 1024)
                 : serverTotal != _state!.totalSize;
             if (mismatch) {
               if (urlChanged) {
@@ -1258,8 +1266,7 @@ class HttpTransferJob {
             requestOptions: response.requestOptions,
             type: DioExceptionType.badResponse,
             response: response,
-            message:
-                'Updated link returned HTTP $status. Progress preserved.',
+            message: 'Updated link returned HTTP $status. Progress preserved.',
           );
         }
       }
@@ -1279,8 +1286,7 @@ class HttpTransferJob {
       final host = Uri.tryParse(cmd.punyUrl)?.host.toLowerCase() ?? '';
       final isYtOrSigned = _isExpiredUrlOrSite(cmd.url, host);
       // F11: 410 Gone also signals an expired signed URL.
-      if (isYtOrSigned &&
-          (status == 401 || status == 403 || status == 410)) {
+      if (isYtOrSigned && (status == 401 || status == 403 || status == 410)) {
         identityCache.remove(cacheKey);
         _emitProgress(0,
             statusMessage: 'Refreshing links…',
@@ -1324,7 +1330,8 @@ class HttpTransferJob {
       try {
         await _activeWriter!.close();
       } catch (e, stLog) {
-        _log.fine('Closing active writer during reset to single-stream', e, stLog);
+        _log.fine(
+            'Closing active writer during reset to single-stream', e, stLog);
       }
       _activeWriter = null;
     }
@@ -1418,7 +1425,8 @@ class HttpTransferJob {
       var clampedAny = false;
       for (final c in st.chunks) {
         if (c.downloaded > 0 && c.start + c.downloaded > diskLenBeforeExtend) {
-          final durable = (diskLenBeforeExtend - c.start).clamp(0, c.downloaded);
+          final durable =
+              (diskLenBeforeExtend - c.start).clamp(0, c.downloaded);
           _log.warning(
             '[F17] Chunk [${c.start}..${c.end}] claims ${c.downloaded} bytes '
             'but disk ends at $diskLenBeforeExtend — clamping to $durable.',
@@ -1734,8 +1742,9 @@ class HttpTransferJob {
               }
 
               if (attempts >= maxAttempts) {
-                final nextMirror = failover.advance(failover.activeUrl);
-                if (nextMirror != null) {
+                final currentMirror = failover.activeUrl;
+                final nextMirror = failover.advance(currentMirror);
+                if (nextMirror != null && nextMirror != currentMirror) {
                   attempts = 0;
                   debugPrint(
                       '[AdaptiveScheduler] Chunk $chunkIndex failing over to mirror: $nextMirror');
@@ -1748,7 +1757,7 @@ class HttpTransferJob {
                 }
                 break;
               } else {
-                await _cancellableDelay(
+                await _retryDelay(
                     Duration(milliseconds: 200 * (1 << attempts)));
               }
             }
@@ -1893,7 +1902,7 @@ class HttpTransferJob {
     required ChunkState chunk,
   }) async {
     final next = failover.advance(currentUrl);
-    if (next == null) return null;
+    if (next == null || next == currentUrl) return null;
     try {
       final probe = await dio.head(
         next,
@@ -1930,7 +1939,8 @@ class HttpTransferJob {
         chunk.downloaded = 0;
       }
     } catch (e, st) {
-      _log.fine('[MirrorFailover] HEAD probe on mirror $next failed: $e', e, st);
+      _log.fine(
+          '[MirrorFailover] HEAD probe on mirror $next failed: $e', e, st);
     }
     return next;
   }
@@ -1995,7 +2005,9 @@ class HttpTransferJob {
               ? 'bytes=$absStart-'
               : 'bytes=$absStart-${chunk.end}',
         };
-        if (resumeFrom > 0 && !skipIfRangeThisChunk && !_urlChangedFromSavedState) {
+        if (resumeFrom > 0 &&
+            !skipIfRangeThisChunk &&
+            !_urlChangedFromSavedState) {
           final ifRange =
               strongIfRangeValidator(_state!.etag, _state!.lastModified);
           if (ifRange != null) headers['If-Range'] = ifRange;
@@ -2028,7 +2040,8 @@ class HttpTransferJob {
             await _verifyServerIdentity(dio);
             // If identity didn't change (server simply ignored If-Range), clear
             // stale validators for subsequent retries.
-            if (_state!.etag == prevEtag && _state!.lastModified == prevLastMod) {
+            if (_state!.etag == prevEtag &&
+                _state!.lastModified == prevLastMod) {
               _state!.etag = null;
               _state!.lastModified = null;
             }
@@ -2365,7 +2378,7 @@ class HttpTransferJob {
             currentUrl: activeUrl,
             chunk: chunk,
           );
-          if (next != null) {
+          if (next != null && next != activeUrl) {
             activeUrl = next;
             attempts = 0;
             totalMirrorAttempts = 0;
@@ -2379,7 +2392,7 @@ class HttpTransferJob {
         }
         _emitProgress(_stopwatch.elapsedMilliseconds,
             statusMessage: 'Retrying…');
-        await _cancellableDelay(
+        await _retryDelay(
             Duration(seconds: (attempts * attempts * 2) + _rng.nextInt(3)));
       } on PositionalFileWriterException {
         rethrow;
@@ -2397,9 +2410,10 @@ class HttpTransferJob {
             currentUrl: activeUrl,
             chunk: chunk,
           );
-          if (next != null) {
+          if (next != null && next != activeUrl) {
             activeUrl = next;
-            // FIX 16: Reset both attempt counters for new mirror
+            // FIX 16 (P0 #3): Reset attempt counters only when switching to a
+            // genuinely different mirror (next != activeUrl).
             attempts = 0;
             totalMirrorAttempts = 0;
             debugPrint('[DMX-Job] failing over to mirror: $next');
@@ -2410,7 +2424,7 @@ class HttpTransferJob {
           }
           rethrow;
         }
-        await _cancellableDelay(Duration(seconds: attempts * 2));
+        await _retryDelay(Duration(seconds: attempts * 2));
       }
     }
   }
@@ -2509,10 +2523,10 @@ class HttpTransferJob {
     final scopedStateFile =
         File(StateStore.pathFor(cmd.tempFilePath, taskId: cmd.taskId));
     final legacyStateFile = File(StateStore.pathFor(cmd.tempFilePath));
-    final hasUsableState = (await scopedStateFile.exists() ||
-            await legacyStateFile.exists()) &&
-        st.downloadedBytes > 0 &&
-        st.chunks.isNotEmpty;
+    final hasUsableState =
+        (await scopedStateFile.exists() || await legacyStateFile.exists()) &&
+            st.downloadedBytes > 0 &&
+            st.chunks.isNotEmpty;
 
     if (await tempFile.exists()) {
       final len = await tempFile.length();
@@ -2561,7 +2575,8 @@ class HttpTransferJob {
         try {
           await StateStore.remove(cmd.tempFilePath, taskId: cmd.taskId);
         } catch (e, st) {
-          _log.fine('Failed to remove stale state for missing temp file', e, st);
+          _log.fine(
+              'Failed to remove stale state for missing temp file', e, st);
         }
       }
       chunk.downloaded = 0;
@@ -2614,8 +2629,8 @@ class HttpTransferJob {
                 await StateStore.save(cmd.tempFilePath, st,
                     durable: true, taskId: cmd.taskId, allowRegression: true);
               } catch (e, stack) {
-                _log.warning('Failed to persist state after spot-check reset',
-                    e, stack);
+                _log.warning(
+                    'Failed to persist state after spot-check reset', e, stack);
               }
             }
           } else {
@@ -2663,8 +2678,7 @@ class HttpTransferJob {
           if (resumeFrom > 0 && cmd.supportsResume) {
             headers['Range'] = 'bytes=$resumeFrom-';
             if (!skipIfRangeSingleStream && !_urlChangedFromSavedState) {
-              final ifRange =
-                  strongIfRangeValidator(st.etag, st.lastModified);
+              final ifRange = strongIfRangeValidator(st.etag, st.lastModified);
               if (ifRange != null) headers['If-Range'] = ifRange;
             }
           }
@@ -2757,10 +2771,8 @@ class HttpTransferJob {
             try {
               await StateStore.remove(cmd.tempFilePath, taskId: cmd.taskId);
             } catch (e, st) {
-              _log.fine(
-                  'Failed to remove state store on single-stream restart',
-                  e,
-                  st);
+              _log.fine('Failed to remove state store on single-stream restart',
+                  e, st);
             }
             if (await tempFile.exists()) {
               try {
@@ -2803,7 +2815,9 @@ class HttpTransferJob {
                   _state!.cycleState = CycleState.updatingLinks.name;
                   try {
                     await StateStore.save(cmd.tempFilePath, _state!,
-                        durable: true, taskId: cmd.taskId, allowRegression: true);
+                        durable: true,
+                        taskId: cmd.taskId,
+                        allowRegression: true);
                   } catch (e, st) {
                     _log.fine(
                         'Failed to save state on expired URL in single-stream',
@@ -2872,8 +2886,7 @@ class HttpTransferJob {
               chunk.end = actual - 1;
             } else if (actual != st.totalSize) {
               final oldIdentity = firstNonEmpty(st.etag, st.lastModified);
-              final newIdentity = firstNonEmpty(
-                  response.headers.value('etag'),
+              final newIdentity = firstNonEmpty(response.headers.value('etag'),
                   response.headers.value('last-modified'));
               if (oldIdentity != null &&
                   newIdentity != null &&
@@ -2934,8 +2947,7 @@ class HttpTransferJob {
                 preSaveFlush: () async {
                   final streamRaf = raf;
                   if (streamRaf != null) {
-                    await _streamRafLock
-                        .synchronized(() => streamRaf.flush());
+                    await _streamRafLock.synchronized(() => streamRaf.flush());
                   }
                 },
               );
@@ -3035,7 +3047,8 @@ class HttpTransferJob {
           if (e.message == 'HTML_INSTEAD_OF_MEDIA' ||
               _isAntiBotChallenge(e.response) ||
               e.message?.contains('Progress preserved') == true ||
-              e.message?.contains('existing downloaded data preserved') == true) {
+              e.message?.contains('existing downloaded data preserved') ==
+                  true) {
             _state!.status = DmxStateStatus.failed;
             _emitProgress(0, statusMessage: _formatFailedMessage(e));
             rethrow;
@@ -3090,9 +3103,10 @@ class HttpTransferJob {
           if (attempts >= maxAttempts) {
             _state!.status = DmxStateStatus.failed;
             final next = failover.advance(activeUrl);
-            if (next != null) {
+            if (next != null && next != activeUrl) {
               activeUrl = next;
-              // FIX 16: Reset both attempt counters for new mirror
+              // FIX 16 (P0 #3): Reset attempt counters only when switching to a
+              // genuinely different mirror (next != activeUrl).
               attempts = 0;
               totalMirrorAttempts = 0;
               _state!.status = DmxStateStatus.active;
@@ -3106,7 +3120,7 @@ class HttpTransferJob {
           }
           _emitProgress(_stopwatch.elapsedMilliseconds,
               statusMessage: 'Retrying…');
-          await _cancellableDelay(
+          await _retryDelay(
               Duration(seconds: (attempts * attempts * 2) + _rng.nextInt(3)));
         } on FileSystemException catch (e, stLog) {
           final diskFull = PositionalFileWriter.mapDiskFullError(e);
@@ -3133,7 +3147,7 @@ class HttpTransferJob {
           if (attempts >= maxAttempts) {
             _state!.status = DmxStateStatus.failed;
             final next = failover.advance(activeUrl);
-            if (next != null) {
+            if (next != null && next != activeUrl) {
               activeUrl = next;
               attempts = 0;
               totalMirrorAttempts = 0;
@@ -3148,7 +3162,7 @@ class HttpTransferJob {
           }
           _emitProgress(_stopwatch.elapsedMilliseconds,
               statusMessage: 'Retrying…');
-          await _cancellableDelay(
+          await _retryDelay(
               Duration(seconds: (attempts * attempts * 2) + _rng.nextInt(3)));
         } finally {
           if (!rafFaulted) {
@@ -3333,7 +3347,8 @@ class HttpTransferJob {
           _emitProgress(0, statusMessage: _formatFailedMessage(err));
           throw err;
         }
-        _log.info('Server ${serverDigest.key} digest verified for ${cmd.taskId}');
+        _log.info(
+            'Server ${serverDigest.key} digest verified for ${cmd.taskId}');
       } on DownloadIntegrityException {
         rethrow;
       } catch (e, stLog) {
@@ -3341,7 +3356,8 @@ class HttpTransferJob {
         // possibly-corrupt file, but it also isn't proof of corruption; log and
         // continue to the size-gated completion (the orchestrator gate re-checks
         // any user-supplied checksum independently).
-        _log.warning('Server digest verification errored (continuing): $e', e, stLog);
+        _log.warning(
+            'Server digest verification errored (continuing): $e', e, stLog);
       }
     }
 
@@ -3486,8 +3502,7 @@ class HttpTransferJob {
         // is not writable) means resume progress can never be recorded; flag it
         // so the write loops abort with an actionable storage error instead of
         // silently sitting at 0% and later surfacing "File system error".
-        final permanent = StateStore.hasPermanentSaveFailure(
-            cmd.tempFilePath,
+        final permanent = StateStore.hasPermanentSaveFailure(cmd.tempFilePath,
             taskId: cmd.taskId);
         if (permanent) {
           if (!_persistenceFailed) {

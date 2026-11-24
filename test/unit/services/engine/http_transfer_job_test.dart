@@ -1,11 +1,18 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
+import 'package:dmx/core/services/download_journal.dart';
+import 'package:dmx/core/services/engine/engine_exceptions.dart';
+import 'package:dmx/core/services/engine/engine_models.dart';
 import 'package:dmx/core/services/engine/http_transfer_job.dart';
 import 'package:dmx/core/services/mirror/mirror_registry.dart';
 import 'package:dmx/core/services/mirror/mirror_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../../test/helpers/scriptable_http_server.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -228,10 +235,127 @@ void main() {
       // Send shutdown
       cmdPort.send({'t': 'shutdown'});
       await Future.delayed(const Duration(milliseconds: 50));
-
       await sub.cancel();
       poolPort.close();
       isolate.kill(priority: Isolate.immediate);
+    });
+
+    test(
+        'P0-3: MirrorFailover.advance returns null on de-race paths and single-mirror failure exhausts maxTotalAttempts fast',
+        () {
+      const mirror = 'https://only-mirror.example.com/file.bin';
+      final failover = MirrorFailover([mirror]);
+
+      // First advance on a 1-mirror list has no alternative -> null.
+      expect(failover.advance(mirror), isNull);
+      // Repeated advance within the 5s de-race window must ALSO return null
+      // (previously returned activeUrl, causing callers to reset attempts).
+      expect(failover.advance(mirror), isNull);
+
+      // Multi-mirror de-race paths must also return null when no switch occurs.
+      final multi = MirrorFailover([
+        'https://m1.example.com/file.bin',
+        'https://m2.example.com/file.bin',
+      ]);
+      expect(multi.advance('https://m1.example.com/file.bin'),
+          equals('https://m2.example.com/file.bin'));
+      // Stale failedUrl != activeUrl -> no switch occurred -> null.
+      expect(multi.advance('https://m1.example.com/file.bin'), isNull);
+      // Rapid advance() within 1s -> no switch occurred -> null.
+      expect(multi.advance(), isNull);
+      expect(multi.mirrorSwitches, equals(1));
+
+      // Simulate _runChunk retry loop on 1 mirror across two consecutive bursts
+      // within 5s: must exhaust maxTotalAttempts (3) without resetting counters.
+      final single = MirrorFailover([mirror]);
+      single.advance(mirror); // prime the 5s de-race window
+      const maxAttempts = 3;
+      final maxTotalAttempts =
+          (single.hasAlternatives ? single.remainingAlternatives + 1 : 1) *
+              maxAttempts;
+      var activeUrl = single.activeUrl;
+      var attempts = 0;
+      var totalMirrorAttempts = 0;
+      var iterations = 0;
+      while (iterations < 100) {
+        iterations++;
+        attempts++;
+        totalMirrorAttempts++;
+        if (totalMirrorAttempts > maxTotalAttempts) break;
+        if (attempts >= maxAttempts) {
+          final next = single.advance(activeUrl);
+          if (next != null && next != activeUrl) {
+            activeUrl = next;
+            attempts = 0;
+            totalMirrorAttempts = 0;
+            continue;
+          }
+          break;
+        }
+      }
+      expect(iterations, lessThanOrEqualTo(maxTotalAttempts));
+    });
+
+    test(
+        'P0-3: repeated HTTP 500 failures on 1 mirror with 5s de-race window fail fast in HttpTransferJob',
+        () async {
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      final tempDir =
+          await Directory.systemTemp.createTemp('p0_3_failover_test_');
+      final server = ScriptableHttpServer();
+      await server.start();
+      HttpTransferJob.retryDelayOverrideForTesting = Duration.zero;
+      final receivePort = ReceivePort();
+      try {
+        const fileSize = 512 * 1024;
+        server.setPayload(Uint8List(fileSize), etag: '"v1"');
+        for (var i = 0; i < 64; i++) {
+          server.enqueue((request) => server.respondStatus(request, 500));
+        }
+
+        final tempPath = '${tempDir.path}/p0_3.bin.tmp';
+        final job = HttpTransferJob(
+          DownloadCommand(
+            taskId: 'p0_3',
+            url: server.urlFor('/p0_3.bin'),
+            punyUrl: server.urlFor('/p0_3.bin'),
+            localFilePath: '${tempDir.path}/p0_3.bin',
+            tempFilePath: tempPath,
+            knownFileSize: fileSize,
+            threadCount: 2,
+            supportsResume: true,
+            resumeIntegrityCheck: false,
+          ),
+          receivePort.sendPort,
+        );
+        job.stateForTesting = TransferState(
+          totalSize: fileSize,
+          threadCount: 2,
+          etag: '"v1"',
+          chunks: [
+            ChunkState(start: 0, end: fileSize ~/ 2 - 1, downloaded: 0),
+            ChunkState(start: fileSize ~/ 2, end: fileSize - 1, downloaded: 0),
+          ],
+        );
+
+        final sw = Stopwatch()..start();
+        await expectLater(
+          job.executeDownload(Dio()).timeout(const Duration(seconds: 10)),
+          throwsA(
+              anyOf(isA<DownloadIntegrityException>(), isA<DioException>())),
+        );
+        sw.stop();
+        expect(sw.elapsed, lessThan(const Duration(seconds: 5)));
+      } finally {
+        HttpTransferJob.retryDelayOverrideForTesting = null;
+        HttpOverrides.global = prevOverrides;
+        receivePort.close();
+        await server.stop();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
     });
   });
 }

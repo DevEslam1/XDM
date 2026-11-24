@@ -255,7 +255,8 @@ void main() {
 
     test('advance de-races when the failed url is not the active one', () {
       final failover = MirrorFailover(['https://m1/f', 'https://m2/f']);
-      expect(failover.advance('https://not-active/f'), 'https://m1/f');
+      expect(failover.advance('https://not-active/f'), isNull);
+      expect(failover.activeUrl, 'https://m1/f');
       expect(failover.mirrorSwitches, 0);
     });
 

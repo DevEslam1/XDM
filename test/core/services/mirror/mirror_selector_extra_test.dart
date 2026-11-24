@@ -1,4 +1,3 @@
-
 import 'package:dio/dio.dart';
 import 'package:dmx/core/services/mirror/mirror_registry.dart';
 import 'package:dmx/core/services/mirror/mirror_selector.dart';
@@ -101,7 +100,7 @@ void main() {
     test('a single-mirror failover de-races a repeated failure', () {
       final failover = MirrorFailover(['https://only/f']);
       expect(failover.advance('https://only/f'), isNull);
-      expect(failover.advance('https://only/f'), 'https://only/f');
+      expect(failover.advance('https://only/f'), isNull);
     });
 
     test('a rapid second advance with no failed url is de-raced', () {
@@ -109,7 +108,8 @@ void main() {
       final first = failover.advance();
       final second = failover.advance();
       expect(first, isNotNull);
-      expect(second, failover.activeUrl);
+      expect(second, isNull);
+      expect(failover.mirrorSwitches, 1);
     });
 
     test('run falls through to the next candidate on failure', () async {

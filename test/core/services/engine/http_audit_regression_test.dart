@@ -172,10 +172,11 @@ void main() {
       expect(failover.activeUrl, 'https://mirror2.example.com/file.bin');
       expect(failover.mirrorSwitches, 1);
 
-      // Worker 2 also failed on mirror1 slightly later and calls advance with mirror1
+      // Worker 2 also failed on mirror1 slightly later and calls advance with mirror1.
+      // P0 #3: No switch occurred for Worker 2, so advance returns null while
+      // activeUrl remains mirror2 and mirrorSwitches stays 1.
       final next2 = failover.advance('https://mirror1.example.com/file.bin');
-      // Should NOT advance again to mirror3! It should return current activeUrl (mirror2)
-      expect(next2, 'https://mirror2.example.com/file.bin');
+      expect(next2, isNull);
       expect(failover.activeUrl, 'https://mirror2.example.com/file.bin');
       expect(failover.mirrorSwitches, 1);
 
