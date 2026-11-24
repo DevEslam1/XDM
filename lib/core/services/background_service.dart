@@ -531,6 +531,15 @@ class BackgroundService {
   static Timer? _dataSyncTimeoutTimer;
   static const Duration _maxDataSyncDuration = Duration(hours: 5, minutes: 55);
 
+  @visibleForTesting
+  static DateTime Function() clockForTesting = DateTime.now;
+
+  @visibleForTesting
+  static Duration? lastScheduledDataSyncDelayForTesting;
+
+  @visibleForTesting
+  static Future<void> Function()? dataSyncTimeoutHookForTesting;
+
   /// Callback to pause active tasks when the 6-hour dataSync limit is hit.
   static Future<void> Function()? onDataSyncTimeout;
 
@@ -684,10 +693,22 @@ class BackgroundService {
       return;
     }
 
-    _dataSyncSessionStartTime ??= DateTime.now();
+    // FIX-P1-12: Schedule dataSync timeout for the remaining budget
+    // (maxDuration - (now - sessionStart)) so repeated start() calls never
+    // reset the 5h55 Android 15 FGS ceiling.
+    final now = clockForTesting();
+    _dataSyncSessionStartTime ??= now;
+    final elapsed = now.difference(_dataSyncSessionStartTime!);
+    final remaining = _maxDataSyncDuration - elapsed;
+    final delay = remaining.isNegative ? Duration.zero : remaining;
+    lastScheduledDataSyncDelayForTesting = delay;
     _dataSyncTimeoutTimer?.cancel();
-    _dataSyncTimeoutTimer = Timer(_maxDataSyncDuration, () {
-      _handleDataSyncTimeout();
+    _dataSyncTimeoutTimer = Timer(delay, () {
+      if (dataSyncTimeoutHookForTesting != null) {
+        dataSyncTimeoutHookForTesting!();
+      } else {
+        _handleDataSyncTimeout();
+      }
     });
 
     if (_testMode) return;
