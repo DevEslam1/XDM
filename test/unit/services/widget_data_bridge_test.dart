@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dmx/core/services/widget_data_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -198,6 +200,56 @@ void main() {
         expect(pushes.length, 1);
       } finally {
         WidgetDataBridge.testSink = null;
+      }
+    });
+
+    test(
+        'P1-13: force push during in-flight push is queued and delivered exactly once (latest-wins)',
+        () async {
+      WidgetDataBridge.resetForTesting();
+      final pushes = <int>[];
+      final firstPushGate = Completer<void>();
+      var callCount = 0;
+
+      WidgetDataBridge.testSink = (d) async {
+        callCount++;
+        pushes.add(d.tasks.first.speedBytesPerSec);
+        if (callCount == 1) {
+          await firstPushGate.future;
+        }
+      };
+
+      try {
+        final bridge = WidgetDataBridge.instance;
+
+        // Start in-flight push (speed = 100).
+        final inFlight = bridge.pushDashboard(
+          dashboard([task('a', speed: 100)]),
+          force: true,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(pushes, [100]);
+
+        // While first push is in-flight, send multiple forced pushes (200, 300).
+        await bridge.pushDashboard(
+          dashboard([task('a', speed: 200)]),
+          force: true,
+        );
+        await bridge.pushDashboard(
+          dashboard([task('a', speed: 300)]),
+          force: true,
+        );
+        // Only the initial push should have reached the sink so far.
+        expect(pushes, [100]);
+
+        // Complete the first push; the queued latest forced push (300) must drain once.
+        firstPushGate.complete();
+        await inFlight;
+
+        expect(pushes, [100, 300]);
+      } finally {
+        WidgetDataBridge.testSink = null;
+        WidgetDataBridge.resetForTesting();
       }
     });
   });

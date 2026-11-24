@@ -224,6 +224,7 @@ class WidgetDataBridge {
   Timer? _pendingTimer;
   bool _isPaused = false;
   bool _isPushing = false;
+  WidgetDashboard? _pendingForcedDashboard;
 
   bool get isPaused => _isPaused;
 
@@ -266,8 +267,8 @@ class WidgetDataBridge {
       _pendingTimer = Timer(wait, () {
         _pendingTimer = null;
         if (!_isPushing) {
-          unawaited(_doPush(dashboard)
-              .catchError((e) => _log.warning('Failed to push widget data', e)));
+          unawaited(_doPush(dashboard).catchError(
+              (e) => _log.warning('Failed to push widget data', e)));
         }
       });
       return;
@@ -279,7 +280,14 @@ class WidgetDataBridge {
   String? _lastPushedPayload;
 
   Future<void> _doPush(WidgetDashboard dashboard, {bool force = false}) async {
-    if (_isPushing) return;
+    if (_isPushing) {
+      if (force) {
+        // FIX-P1-13: Queue the latest forced dashboard while a push is in
+        // flight so state transitions are delivered latest-wins on drain.
+        _pendingForcedDashboard = dashboard;
+      }
+      return;
+    }
     _isPushing = true;
     try {
       final json = dashboard.toJson();
@@ -288,8 +296,8 @@ class WidgetDataBridge {
       // duplicate check a no-op. Compare the payload with the volatile
       // timestamp removed; identical dashboard state still pushes the fresh
       // timestamp to the native layer when it does change.
-      final dedupKey = jsonEncode(Map<String, dynamic>.of(json)
-        ..remove('lastUpdated'));
+      final dedupKey =
+          jsonEncode(Map<String, dynamic>.of(json)..remove('lastUpdated'));
       if (!force && dedupKey == _lastPushedPayload) {
         return; // Skip duplicate payload write
       }
@@ -299,16 +307,21 @@ class WidgetDataBridge {
       final test = testSink;
       if (test != null) {
         await test(dashboard);
-        _lastPush = DateTime.now();
-        return;
+      } else {
+        await channel.invokeMethod<void>('pushDashboard', payload);
       }
-      await channel.invokeMethod<void>('pushDashboard', payload);
       _lastPush = DateTime.now();
     } catch (e) {
       // Widget pushes are non-critical — never surface to the user.
       _log.fine('Widget dashboard push failed: $e');
     } finally {
       _isPushing = false;
+    }
+
+    final nextForced = _pendingForcedDashboard;
+    if (nextForced != null && !_disposed) {
+      _pendingForcedDashboard = null;
+      await _doPush(nextForced, force: true);
     }
   }
 
@@ -384,6 +397,7 @@ class WidgetDataBridge {
     _disposed = true;
     _pendingTimer?.cancel();
     _pendingTimer = null;
+    _pendingForcedDashboard = null;
     _lastPush = null;
   }
 
@@ -392,6 +406,7 @@ class WidgetDataBridge {
     instance._disposed = false;
     instance._pendingTimer?.cancel();
     instance._pendingTimer = null;
+    instance._pendingForcedDashboard = null;
     instance._lastPush = null;
     instance._isPaused = false;
     instance._isPushing = false;
