@@ -1,8 +1,75 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dmx/core/services/engine/engine_exceptions.dart';
 import 'package:dmx/core/services/positional_file_writer.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+final class _ModeRecorderIOOverrides extends IOOverrides {
+  _ModeRecorderIOOverrides(this.targetPath);
+
+  final String targetPath;
+  final List<FileMode> observedOpenModes = [];
+
+  @override
+  File createFile(String path) {
+    final inner = super.createFile(path);
+    if (path == targetPath) {
+      return _ModeRecorderFile(inner, observedOpenModes);
+    }
+    return inner;
+  }
+}
+
+class _ModeRecorderFile implements File {
+  _ModeRecorderFile(this._inner, this._observedOpenModes);
+
+  final File _inner;
+  final List<FileMode> _observedOpenModes;
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) {
+    _observedOpenModes.add(mode);
+    return _inner.open(mode: mode);
+  }
+
+  @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) {
+    _observedOpenModes.add(mode);
+    return _inner.openSync(mode: mode);
+  }
+
+  @override
+  Directory get parent => _inner.parent;
+
+  @override
+  Future<bool> exists() => _inner.exists();
+
+  @override
+  bool existsSync() => _inner.existsSync();
+
+  @override
+  Future<int> length() => _inner.length();
+
+  @override
+  int lengthSync() => _inner.lengthSync();
+
+  @override
+  String get path => _inner.path;
+
+  @override
+  Uri get uri => _inner.uri;
+
+  @override
+  File get absolute => _inner.absolute;
+
+  @override
+  Future<Uint8List> readAsBytes() => _inner.readAsBytes();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('Unhandled File call: ${invocation.memberName}');
+}
 
 void main() {
   late Directory tempDir;
@@ -181,6 +248,175 @@ void main() {
       final file = File(path);
       expect(await file.exists(), true);
       expect(await file.length(), 1);
+    });
+
+    test(
+        'P0-2: multi-chunk out-of-order writes land at exact offsets with non-truncating writeOnlyAppend',
+        () async {
+      final path = '${tempDir.path}/p0_2_multichunk.dat';
+      const chunkLen = 1024;
+      const chunkCount = 4;
+      const totalSize = chunkLen * chunkCount;
+
+      final chunk0 =
+          Uint8List.fromList(List.generate(chunkLen, (i) => 0x10 + (i % 16)));
+      final chunk1 =
+          Uint8List.fromList(List.generate(chunkLen, (i) => 0x20 + (i % 16)));
+      final chunk2 =
+          Uint8List.fromList(List.generate(chunkLen, (i) => 0x30 + (i % 16)));
+      final chunk3 =
+          Uint8List.fromList(List.generate(chunkLen, (i) => 0x40 + (i % 16)));
+
+      final overrides = _ModeRecorderIOOverrides(path);
+      await IOOverrides.runWithIOOverrides(() async {
+        // 1. Fresh open + out-of-order multi-chunk writes (chunk 3, then 1, then 0).
+        final writer = await PositionalFileWriter.open(
+          path,
+          totalSize: totalSize,
+          threadCount: chunkCount,
+          bufferSize: 256,
+        );
+        await writer.write(3, 3 * chunkLen, chunk3);
+        await writer.write(1, 1 * chunkLen, chunk1);
+        await writer.write(0, 0, chunk0);
+        await writer.flushAll();
+        await writer.close();
+
+        // 2. Re-open for resume with explicit length check & write remaining chunk 2.
+        final resumeWriter = await PositionalFileWriter.openForResume(
+          path,
+          totalSize: totalSize,
+          threadCount: chunkCount,
+          bufferSize: 256,
+        );
+        await resumeWriter.write(2, 2 * chunkLen, chunk2);
+        await resumeWriter.flushAll();
+        await resumeWriter.close();
+      }, overrides);
+
+      // Handles and resume open must use non-truncating FileMode.writeOnlyAppend.
+      expect(overrides.observedOpenModes, contains(FileMode.writeOnlyAppend));
+      expect(overrides.observedOpenModes, isNot(contains(FileMode.writeOnly)));
+
+      final result = await File(path).readAsBytes();
+      expect(result.length, equals(totalSize));
+      expect(result.sublist(0, chunkLen), equals(chunk0));
+      expect(result.sublist(chunkLen, 2 * chunkLen), equals(chunk1));
+      expect(result.sublist(2 * chunkLen, 3 * chunkLen), equals(chunk2));
+      expect(result.sublist(3 * chunkLen, 4 * chunkLen), equals(chunk3));
+    });
+
+    test(
+        'P0-2: openForResume explicit length management extends undersized partial file without truncating prefix',
+        () async {
+      final path = '${tempDir.path}/p0_2_resume_len.dat';
+      final prefix = Uint8List.fromList(List.generate(500, (i) => i % 251));
+      await File(path).writeAsBytes(prefix, flush: true);
+
+      final overrides = _ModeRecorderIOOverrides(path);
+      await IOOverrides.runWithIOOverrides(() async {
+        final writer = await PositionalFileWriter.openForResume(
+          path,
+          totalSize: 2000,
+          threadCount: 2,
+          bufferSize: 128,
+        );
+        expect(await writer.length(), equals(2000));
+        await writer.write(1, 1500, Uint8List.fromList(List.filled(200, 0xEE)));
+        await writer.close();
+      }, overrides);
+
+      expect(overrides.observedOpenModes, contains(FileMode.writeOnlyAppend));
+      final bytes = await File(path).readAsBytes();
+      expect(bytes.length, equals(2000));
+      expect(bytes.sublist(0, 500), equals(prefix));
+      expect(bytes.sublist(1500, 1700), equals(List.filled(200, 0xEE)));
+    });
+
+    test(
+        'P0-2: MappedFileWriter.open preserves existing bytes and supports windowed read-modify-write',
+        () async {
+      final path = '${tempDir.path}/p0_2_mapped_resume.dat';
+      final initial =
+          Uint8List.fromList(List.generate(128, (i) => (i + 1) % 256));
+      await File(path).writeAsBytes(initial, flush: true);
+
+      final mapped = await MappedFileWriter.open(
+        path,
+        fileSize: 128,
+        windowSize: 32,
+      );
+      final patch = Uint8List.fromList([0xAA, 0xBB, 0xCC, 0xDD]);
+      await mapped.write(40, patch);
+      await mapped.close();
+
+      final actual = await File(path).readAsBytes();
+      expect(actual.length, equals(128));
+      expect(actual.sublist(0, 40), equals(initial.sublist(0, 40)));
+      expect(actual.sublist(40, 44), equals(patch));
+      expect(actual.sublist(44, 128), equals(initial.sublist(44, 128)));
+    });
+
+    test(
+        'F23: mapDiskFullError detects POSIX ENOSPC, Windows 112, and messages',
+        () {
+      expect(
+        PositionalFileWriter.mapDiskFullError(
+          const FileSystemException('write failed', '', OSError('ENOSPC', 28)),
+        ),
+        isA<InsufficientStorageException>(),
+      );
+      expect(
+        PositionalFileWriter.mapDiskFullError(
+          const FileSystemException(
+              'write failed', '', OSError('ERROR_DISK_FULL', 112)),
+        ),
+        isA<InsufficientStorageException>(),
+      );
+      expect(
+        PositionalFileWriter.mapDiskFullError(
+          const FileSystemException('No space left on device'),
+        ),
+        isA<InsufficientStorageException>(),
+      );
+      expect(
+        PositionalFileWriter.mapDiskFullError(
+          const FileSystemException(
+              'Permission denied', '', OSError('EACCES', 13)),
+        ),
+        isNull,
+      );
+    });
+
+    test(
+        'FIX(C-1) & FIX(C-2): concurrent handle creation with flushAll and snapshotFlushedHighWater/resetChunkHighWater',
+        () async {
+      final path = '${tempDir.path}/c1_c2.dat';
+      final writer = await PositionalFileWriter.open(
+        path,
+        totalSize: 4096,
+        threadCount: 4,
+        bufferSize: 64,
+      );
+
+      await Future.wait([
+        for (var t = 0; t < 4; t++)
+          writer.write(t, t * 512, Uint8List.fromList(List.filled(128, t + 1))),
+        writer.flushBuffers(),
+        writer.flushAll(),
+      ]);
+      await writer.flushAll();
+
+      final hw = writer.snapshotFlushedHighWater();
+      expect(hw[0], equals(128));
+      expect(hw[1], equals(512 + 128));
+
+      await writer.resetChunkHighWater(1, 512);
+      expect(writer.snapshotFlushedHighWater()[1], equals(512));
+      await writer.resetChunkHighWater(0);
+      expect(writer.snapshotFlushedHighWater().containsKey(0), isFalse);
+
+      await writer.close();
     });
   });
 }

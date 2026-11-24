@@ -78,8 +78,7 @@ class PositionalFileWriter
         return const InsufficientStorageException();
       }
       final msg = error.message.toLowerCase();
-      if (msg.contains('no space left') ||
-          msg.contains('not enough space')) {
+      if (msg.contains('no space left') || msg.contains('not enough space')) {
         return const InsufficientStorageException();
       }
     }
@@ -157,13 +156,24 @@ class PositionalFileWriter
       final file = File(path);
       if (!await file.exists()) {
         await file.parent.create(recursive: true);
-        final raf = await file.open(mode: FileMode.write);
-        if (totalSize != null && totalSize > 0) {
-          await raf.truncate(totalSize);
+        // FIX P0-1 (#2): Use non-truncating writeOnlyAppend + explicit
+        // truncate(totalSize) so existing data is never wiped on resume and
+        // setPosition()+writeFrom() writes at exact offsets across Windows,
+        // Linux, and macOS. (Dart's FileMode.writeOnly sets O_TRUNC/CREATE_ALWAYS.)
+        final raf = await file.open(mode: FileMode.writeOnlyAppend);
+        try {
+          if (totalSize != null && totalSize > 0) {
+            await raf.truncate(totalSize);
+          }
+        } finally {
+          await raf.close();
         }
-        await raf.close();
       } else {
-        final raf = await file.open(mode: FileMode.append);
+        // FIX P0-1 (#2): FileMode.writeOnly sets O_TRUNC and wipes existing
+        // resume bytes. FileMode.writeOnlyAppend opens O_WRONLY|O_CREAT without
+        // O_TRUNC or O_APPEND (single initial seek), preserving partial data
+        // while allowing explicit length management via length()/truncate().
+        final raf = await file.open(mode: FileMode.writeOnlyAppend);
         try {
           if (totalSize != null && totalSize > 0) {
             final len = await raf.length();
@@ -205,7 +215,13 @@ class PositionalFileWriter
         if (!_handles.containsKey(handleKey)) {
           try {
             final file = File(path);
-            final raf = await file.open(mode: FileMode.append);
+            // FIX P0-1 (#2): Use FileMode.writeOnlyAppend (non-truncating;
+            // Dart's FileMode.writeOnly passes O_TRUNC and would wipe prior
+            // handles' writes and resumed bytes). In Dart VM, writeOnlyAppend
+            // opens without O_APPEND (single lseek(SEEK_END) on open), so
+            // setPosition()+writeFrom() lands at exact offsets on Windows,
+            // Linux, and macOS.
+            final raf = await file.open(mode: FileMode.writeOnlyAppend);
             _handles[handleKey] = raf;
             _handleLocks[handleKey] = Lock();
           } catch (e) {
@@ -759,8 +775,13 @@ class MappedFileWriter {
     if (!await file.exists()) {
       await file.parent.create(recursive: true);
     }
-    // FIX P0-1: writeOnly not append — see _getHandle fix.
-    final raf = await file.open(mode: FileMode.writeOnly);
+    // FIX P0-1 (#2): Use FileMode.append (non-truncating read-write), not
+    // FileMode.writeOnly: Dart's FileMode.writeOnly passes O_TRUNC (wiping
+    // existing bytes) and forbids read() which write() calls to populate the
+    // window. FileMode.append opens without O_APPEND in Dart VM, so
+    // length()/truncate()/setPosition()+writeFrom()/read() work at exact offsets
+    // across Windows, Linux, and macOS.
+    final raf = await file.open(mode: FileMode.append);
     if (fileSize > 0) {
       final len = await raf.length();
       if (len != fileSize) {
