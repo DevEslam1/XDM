@@ -133,9 +133,11 @@ void main() {
     server = ScriptableHttpServer();
     await server.start();
     await settings.setBackendUrl(server.baseUrl);
+    YoutubeService.clearStreamCacheForTesting();
   });
 
   tearDown(() async {
+    YoutubeService.clearStreamCacheForTesting();
     await settings.setBackendUrl('');
     await server.stop();
   });
@@ -145,8 +147,8 @@ void main() {
       final id = _id(1);
       enqueueJson(_response(_fullCatalog()));
 
-      final streams =
-          await YoutubeService.getStreams('https://www.youtube.com/watch?v=$id');
+      final streams = await YoutubeService.getStreams(
+          'https://www.youtube.com/watch?v=$id');
 
       expect(streams, hasLength(4));
       expect(
@@ -156,8 +158,8 @@ void main() {
       expect(streams.first['title'], 'Backend Test Video');
 
       // Second call is served from the XdmBackendClient / YoutubeService cache.
-      final cached =
-          await YoutubeService.getStreams('https://www.youtube.com/watch?v=$id');
+      final cached = await YoutubeService.getStreams(
+          'https://www.youtube.com/watch?v=$id');
       expect(cached, hasLength(4));
     });
 
@@ -174,8 +176,8 @@ void main() {
         ),
       ]));
 
-      final streams =
-          await YoutubeService.getStreams('https://www.youtube.com/watch?v=$id');
+      final streams = await YoutubeService.getStreams(
+          'https://www.youtube.com/watch?v=$id');
 
       expect(streams, hasLength(1));
       await YoutubeService.signOut();
@@ -186,8 +188,7 @@ void main() {
         () async {
       await settings.setUseRemoteBackend(false);
       await expectLater(
-        YoutubeService.getStreams(
-            'https://www.youtube.com/watch?v=${_id(3)}'),
+        YoutubeService.getStreams('https://www.youtube.com/watch?v=${_id(3)}'),
         throwsA(isA<Exception>()),
       );
       await settings.setUseRemoteBackend(true);
@@ -307,11 +308,9 @@ void main() {
         status: 401,
       );
       await expectLater(
-        YoutubeService.getStreamForVideo(
-            'https://www.youtube.com/watch?v=$id'),
+        YoutubeService.getStreamForVideo('https://www.youtube.com/watch?v=$id'),
         throwsA(predicate((e) =>
-            e.toString().contains('sign-in') ||
-            e.toString().contains('bot'))),
+            e.toString().contains('sign-in') || e.toString().contains('bot'))),
       );
     });
 
@@ -320,10 +319,9 @@ void main() {
       enqueueJson({'detail': 'VideoUnavailableException'}, status: 401);
       enqueueJson({'detail': 'VideoUnavailableException'}, status: 401);
       await expectLater(
-        YoutubeService.getStreamForVideo(
-            'https://www.youtube.com/watch?v=$id'),
-        throwsA(predicate(
-            (e) => e.toString().contains('unavailable, private'))),
+        YoutubeService.getStreamForVideo('https://www.youtube.com/watch?v=$id'),
+        throwsA(
+            predicate((e) => e.toString().contains('unavailable, private'))),
       );
     });
   });
@@ -623,8 +621,7 @@ void main() {
       await YoutubeService.clearOAuth();
     });
 
-    test('forwards cookies for YouTube URLs via getStreamsForAnyUrl',
-        () async {
+    test('forwards cookies for YouTube URLs via getStreamsForAnyUrl', () async {
       final id = _id(53);
       await settings.setSendBrowserCookiesToBackend(true);
       await YoutubeService.signIn('SID=abc');
@@ -647,8 +644,7 @@ void main() {
   });
 
   group('playlist extras', () {
-    test('accepts a bare playlist id and forwards paging parameters',
-        () async {
+    test('accepts a bare playlist id and forwards paging parameters', () async {
       enqueueJson({
         'info': {'title': 'Bare Playlist', 'videoCount': 1},
         'videos': [
@@ -797,6 +793,106 @@ void main() {
 
       expect(result, isNotNull);
       expect(result!['url'], isNotNull);
+    });
+  });
+
+  group('P1 #20a: _streamCache LRU bound & expire= awareness', () {
+    String cacheTestId(int index) => 'vid_${index.toString().padLeft(7, '0')}';
+
+    test('evicts least-recently-used entries when exceeding capacity 50',
+        () async {
+      // Populate 50 entries; touch entry 0 via read so entry 1 becomes LRU.
+      for (var i = 0; i < 50; i++) {
+        final id = cacheTestId(i);
+        YoutubeService.putStreamCacheForTesting(id, [
+          _stream(
+            type: 'combined',
+            quality: '720p',
+            url: 'https://googlevideo.com/v$i',
+          ),
+        ]);
+      }
+      expect(YoutubeService.streamCacheLengthForTesting, equals(50));
+
+      final id0 = cacheTestId(0);
+      final id1 = cacheTestId(1);
+      // Touch id0 via offline fallback read -> promotes id0 to MRU, leaving id1 as LRU.
+      await settings.setUseRemoteBackend(false);
+      final hit0 = await YoutubeService.getStreams(
+          'https://www.youtube.com/watch?v=$id0');
+      expect(hit0, isNotEmpty);
+
+      // Insert 51st entry via backend fetch -> capacity stays 50, id1 evicted, id0 kept.
+      await settings.setUseRemoteBackend(true);
+      final id50 = cacheTestId(50);
+      enqueueJson(_response([
+        _stream(
+          type: 'combined',
+          quality: '1080p',
+          url: 'https://googlevideo.com/v50',
+          format: 'mp4',
+        ),
+      ]));
+      await YoutubeService.getStreams('https://www.youtube.com/watch?v=$id50');
+
+      expect(YoutubeService.streamCacheLengthForTesting, equals(50));
+      expect(YoutubeService.streamCacheContainsForTesting(id0), isTrue);
+      expect(YoutubeService.streamCacheContainsForTesting(id1), isFalse);
+      expect(YoutubeService.streamCacheContainsForTesting(id50), isTrue);
+    });
+
+    test('evicts cached entries whose stream URLs are expired or near expiry',
+        () async {
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final expiredId = cacheTestId(301);
+      final nearExpiryId = cacheTestId(302);
+      final validId = cacheTestId(303);
+
+      YoutubeService.putStreamCacheForTesting(expiredId, [
+        _stream(
+          type: 'combined',
+          quality: '720p',
+          url: 'https://googlevideo.com/videoplayback?expire=${nowSec - 10}',
+        ),
+      ]);
+      YoutubeService.putStreamCacheForTesting(nearExpiryId, [
+        _stream(
+          type: 'combined',
+          quality: '720p',
+          url: 'https://googlevideo.com/videoplayback?expire=${nowSec + 60}',
+        ),
+      ]);
+      YoutubeService.putStreamCacheForTesting(validId, [
+        _stream(
+          type: 'combined',
+          quality: '720p',
+          url: 'https://googlevideo.com/videoplayback?expire=${nowSec + 3600}',
+        ),
+      ]);
+
+      await settings.setUseRemoteBackend(false);
+
+      // Valid entry (>300s remaining) is served from offline cache.
+      final validStreams = await YoutubeService.getStreams(
+          'https://www.youtube.com/watch?v=$validId');
+      expect(validStreams, hasLength(1));
+      expect(YoutubeService.streamCacheContainsForTesting(validId), isTrue);
+
+      // Expired URL is evicted on lookup and treated as cache miss.
+      await expectLater(
+        YoutubeService.getStreams('https://www.youtube.com/watch?v=$expiredId'),
+        throwsA(isA<Exception>()),
+      );
+      expect(YoutubeService.streamCacheContainsForTesting(expiredId), isFalse);
+
+      // Near-expiry URL (<300s margin) is also evicted on lookup.
+      await expectLater(
+        YoutubeService.getStreams(
+            'https://www.youtube.com/watch?v=$nearExpiryId'),
+        throwsA(isA<Exception>()),
+      );
+      expect(
+          YoutubeService.streamCacheContainsForTesting(nearExpiryId), isFalse);
     });
   });
 }

@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:synchronized/synchronized.dart';
 
 import '../../features/settings/provider/settings_provider.dart';
+import 'engine/engine_utils.dart' show TimestampedLruMap;
 import 'xdm_backend_client.dart';
 import 'xdm_backend_exceptions.dart';
 
@@ -35,7 +36,73 @@ class YoutubeService {
   // Local fallback channel & offline stream cache
   static const MethodChannel _extractorChannel =
       MethodChannel('com.xdm.downloadmanager/youtube_extractor');
-  static final Map<String, List<Map<String, dynamic>>> _streamCache = {};
+  static const int _streamCacheCapacity = 50;
+  static const int _streamExpiryMarginSeconds = 300;
+  static final RegExp _expireParamRegex = RegExp(r'expire=(\d+)');
+
+  // FIX P1-20a: Bound _streamCache to LRU capacity 50 via TimestampedLruMap
+  // and evict entries whose stream URLs contain an `expire=` parameter within
+  // 5 minutes of expiry (matching XdmBackendClient FIX P1-18).
+  static final TimestampedLruMap<String, List<Map<String, dynamic>>>
+      _streamCache = TimestampedLruMap<String, List<Map<String, dynamic>>>(
+    maxCapacity: _streamCacheCapacity,
+  );
+
+  static bool _hasExpiredStreamUrls(List<Map<String, dynamic>> streams) {
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    for (final stream in streams) {
+      for (final value in stream.values) {
+        if (value is! String) continue;
+        for (final match in _expireParamRegex.allMatches(value)) {
+          final exp = int.tryParse(match.group(1) ?? '');
+          if (exp != null && exp - nowSec < _streamExpiryMarginSeconds) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  static List<Map<String, dynamic>>? _getCachedStreams(String key) {
+    final cached = _streamCache.get(key);
+    if (cached == null) return null;
+    if (_hasExpiredStreamUrls(cached)) {
+      _streamCache.remove(key);
+      return null;
+    }
+    return cached;
+  }
+
+  static void _cacheStreams(String key, List<Map<String, dynamic>> streams) {
+    _streamCache.removeWhere((_, cached) => _hasExpiredStreamUrls(cached));
+    if (_hasExpiredStreamUrls(streams)) {
+      _streamCache.remove(key);
+      return;
+    }
+    _streamCache.put(key, streams);
+  }
+
+  @visibleForTesting
+  static int get streamCacheLengthForTesting => _streamCache.length;
+
+  @visibleForTesting
+  static bool streamCacheContainsForTesting(String key) =>
+      _streamCache.containsKey(key);
+
+  @visibleForTesting
+  static void clearStreamCacheForTesting() => _streamCache.clear();
+
+  @visibleForTesting
+  static void putStreamCacheForTesting(
+    String key,
+    List<Map<String, dynamic>> streams,
+  ) =>
+      _streamCache.put(key, streams);
+
+  @visibleForTesting
+  static List<Map<String, dynamic>>? getCachedStreamsForTesting(String key) =>
+      _getCachedStreams(key);
 
   static Future<List<Map<String, dynamic>>?> _getLocalFallbackStreams(
       String url) async {
@@ -56,10 +123,11 @@ class YoutubeService {
       debugPrint('[YouTubeService] Local native extractor fallback failed: $e');
     }
     final videoId = extractVideoId(url) ?? url;
-    if (_streamCache.containsKey(videoId)) {
+    final cached = _getCachedStreams(videoId);
+    if (cached != null) {
       debugPrint(
           '[YouTubeService] Returning offline cached streams for $videoId');
-      return _streamCache[videoId];
+      return cached;
     }
     return null;
   }
@@ -147,7 +215,8 @@ class YoutubeService {
 
   static Future<void> _persistOAuthToken(String accessToken) async {
     try {
-      await _secureStorage.write(key: _oauthTokenStorageKey, value: accessToken);
+      await _secureStorage.write(
+          key: _oauthTokenStorageKey, value: accessToken);
     } catch (e) {
       debugPrint('[YouTubeService] Failed to persist OAuth token: $e');
     }
@@ -659,10 +728,11 @@ class YoutubeService {
     if (!settings.useRemoteBackend) {
       final local = await _getLocalFallbackStreams(targetUrl);
       if (local != null && local.isNotEmpty) {
-        _streamCache[videoId ?? url] = local;
+        _cacheStreams(videoId ?? url, local);
         return local;
       }
-      throw Exception('Remote backend is disabled and no local extraction fallback was available.');
+      throw Exception(
+          'Remote backend is disabled and no local extraction fallback was available.');
     }
 
     try {
@@ -676,7 +746,7 @@ class YoutubeService {
       });
 
       if (results != null && results.isNotEmpty) {
-        _streamCache[videoId ?? url] = results;
+        _cacheStreams(videoId ?? url, results);
         if (kDebugMode) {
           final combinedCount =
               results.where((s) => s['type'] == 'combined').length;
@@ -693,7 +763,7 @@ class YoutubeService {
     } on TimeoutException catch (e) {
       final local = await _getLocalFallbackStreams(targetUrl);
       if (local != null && local.isNotEmpty) {
-        _streamCache[videoId ?? url] = local;
+        _cacheStreams(videoId ?? url, local);
         return local;
       }
       throw Exception(
@@ -701,14 +771,14 @@ class YoutubeService {
     } on BackendException catch (e) {
       final local = await _getLocalFallbackStreams(targetUrl);
       if (local != null && local.isNotEmpty) {
-        _streamCache[videoId ?? url] = local;
+        _cacheStreams(videoId ?? url, local);
         return local;
       }
       throw Exception(e.toUserMessage());
     } catch (e) {
       final local = await _getLocalFallbackStreams(targetUrl);
       if (local != null && local.isNotEmpty) {
-        _streamCache[videoId ?? url] = local;
+        _cacheStreams(videoId ?? url, local);
         return local;
       }
       throw Exception(_parseErrorMessage(e));
@@ -716,7 +786,7 @@ class YoutubeService {
 
     final local = await _getLocalFallbackStreams(targetUrl);
     if (local != null && local.isNotEmpty) {
-      _streamCache[videoId ?? url] = local;
+      _cacheStreams(videoId ?? url, local);
       return local;
     }
     throw Exception('No available streams found for this video.');

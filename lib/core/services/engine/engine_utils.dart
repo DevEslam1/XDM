@@ -66,6 +66,10 @@ class TimestampedLruMap<K, V> {
         (key, entry) => now.difference(entry.lastAccessed) > threshold);
   }
 
+  void removeWhere(bool Function(K key, V value) predicate) {
+    _map.removeWhere((key, entry) => predicate(key, entry.value));
+  }
+
   List<K> get keys => _map.keys.toList();
 }
 
