@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:dmx/core/services/logging_service.dart';
 
+import '../domain/magnet_parser.dart';
 import '../domain/utils/url_specifications.dart';
 import '../services/site_intelligence/site_intelligence_service.dart';
 import 'file_utils.dart';
@@ -77,26 +78,9 @@ String? extractUrlFromText(String text) {
   return null;
 }
 
-bool isMagnetUrl(String value) {
-  final clean = value.trim();
-  if (!clean.toLowerCase().startsWith('magnet:')) return false;
-
-  // Enhance: accept tracker-only magnets common on some indexers
-  if (clean.contains('tr=') && !clean.contains('xt=')) return true;
-
-  final parsed = parseMagnetUrl(clean);
-  final infoHash = parsed['infoHash'];
-  if (infoHash == null || infoHash.isEmpty) return false;
-
-  // BitTorrent info hash validation:
-  // - 40 character hex string (SHA-1)
-  // - 32 character base32 string
-  // - 64 character hex string (SHA-256 for BitTorrent v2)
-  final isHex40 = RegExp(r'^[A-Fa-f0-9]{40}$').hasMatch(infoHash);
-  final isBase32 = RegExp(r'^[A-Z2-7]{32}$').hasMatch(infoHash);
-  final isHex64 = RegExp(r'^[A-Fa-f0-9]{64}$').hasMatch(infoHash);
-  return isHex40 || isBase32 || isHex64;
-}
+// FIX(7): Delegate to canonical MagnetParser in lib/core/domain/.
+bool isMagnetUrl(String value) =>
+    MagnetParser.isValidMagnet(value, allowTrackerOnly: true);
 
 bool isTorrentFileUrl(String value) =>
     UrlSpecifications.isTorrentFileUrl(value);
@@ -141,164 +125,9 @@ UrlAnalysisResult analyzeUrl(String url) =>
 MagnetAnalysis analyzeMagnet(String url) =>
     SiteIntelligenceService.instance.analyzeMagnet(url);
 
-Map<String, String> parseMagnetUrl(String magnetUrl) {
-  final Map<String, String> result = {};
-  final trimmed = magnetUrl.trim();
-  if (!trimmed.toLowerCase().startsWith('magnet:')) return result;
-
-  String normalizeHash(String hash) {
-    var clean = hash.trim().toUpperCase();
-    // BitTorrent v2 (BEP52) magnet links carry a SHA-256 multihash under
-    // xt=urn:btmh: — a 2-byte header (0x12 = SHA-256 code, 0x20 = 32-byte
-    // length, i.e. hex "1220") followed by the 64-hex-char digest, so the
-    // captured value is 68 hex chars, not 64. Strip the header so the hash
-    // validates and normalizes like any other SHA-256 hex hash.
-    if (clean.length == 68 && clean.startsWith('1220')) {
-      clean = clean.substring(4);
-    }
-    if (RegExp(r'^[A-F0-9]{40}$').hasMatch(clean) ||
-        RegExp(r'^[A-F0-9]{64}$').hasMatch(clean)) {
-      return clean;
-    }
-    if (RegExp(r'^[A-Z2-7]{32}$').hasMatch(clean)) {
-      try {
-        return _base32ToHex(clean);
-      } catch (e) {
-        LoggingService.logger('UrlUtils').info(
-          '[UrlUtils] base32-to-hex conversion failed, keeping raw hash: $e',
-        );
-        return clean;
-      }
-    }
-    return clean;
-  }
-
-  // Try regex extraction for v1 (BTIH) and v2 (BTMH)
-  final btihMatch = RegExp(
-    r'xt=urn:btih:([a-zA-Z0-9]+)',
-    caseSensitive: false,
-  ).firstMatch(trimmed);
-  if (btihMatch != null) {
-    final h1 = normalizeHash(btihMatch.group(1)!);
-    result['infoHashV1'] = h1;
-    result['infoHash'] = h1;
-  }
-
-  final btmhMatch = RegExp(
-    r'xt=urn:btmh:(?:1220)?([a-zA-Z0-9]{64})',
-    caseSensitive: false,
-  ).firstMatch(trimmed);
-  if (btmhMatch != null) {
-    final h2 = btmhMatch.group(1)!.toUpperCase();
-    result['infoHashV2'] = h2;
-    result['infoHash'] ??= h2;
-  }
-
-  if (!result.containsKey('infoHash')) {
-    final genericXt = RegExp(
-      r'xt=urn:bt(?:ih|mh):([a-zA-Z0-9]+)',
-      caseSensitive: false,
-    ).firstMatch(trimmed);
-    if (genericXt != null) {
-      result['infoHash'] = normalizeHash(genericXt.group(1)!);
-    }
-  }
-
-  final dnMatch = RegExp(
-    r'dn=([^&]+)',
-    caseSensitive: false,
-  ).firstMatch(trimmed);
-  if (dnMatch != null) {
-    try {
-      result['name'] = Uri.decodeComponent(
-        dnMatch.group(1)!.replaceAll('+', ' '),
-      );
-    } catch (e) {
-      LoggingService.logger('UrlUtils').info(
-        '[UrlUtils] display name decode failed, using raw value: $e',
-      );
-      result['name'] = dnMatch.group(1)!.replaceAll('+', ' ');
-    }
-  }
-
-  // Fallback / supplement via Uri parsing
-  try {
-    final uri = Uri.parse(trimmed);
-    final queryParams = uri.queryParametersAll;
-
-    final xtList = queryParams['xt'] ?? [];
-    for (final xt in xtList) {
-      if (xt.startsWith('urn:btih:')) {
-        final rawHash = xt.substring('urn:btih:'.length);
-        final h1 = normalizeHash(rawHash);
-        result['infoHashV1'] = h1;
-        result['infoHash'] ??= h1;
-      } else if (xt.startsWith('urn:btmh:')) {
-        var rawHash = xt.substring('urn:btmh:'.length);
-        if (rawHash.startsWith('1220')) rawHash = rawHash.substring(4);
-        final h2 = rawHash.toUpperCase();
-        result['infoHashV2'] = h2;
-        result['infoHash'] ??= h2;
-      }
-    }
-
-    if (!result.containsKey('name')) {
-      final dnList = queryParams['dn'] ?? [];
-      if (dnList.isNotEmpty) {
-        try {
-          result['name'] = Uri.decodeComponent(
-            dnList.first.replaceAll('+', ' '),
-          );
-        } catch (e) {
-          LoggingService.logger('UrlUtils').info(
-            '[UrlUtils] display name decode failed, using raw value: $e',
-          );
-          result['name'] = dnList.first.replaceAll('+', ' ');
-        }
-      }
-    }
-  } catch (e) {
-    LoggingService.logger('UrlUtils').info(
-      '[UrlUtils] magnet URI parse failed, keeping regex-extracted values: $e',
-    );
-    // Keep whatever regex was able to parse
-  }
-
-  if (result.containsKey('infoHashV1') && result.containsKey('infoHashV2')) {
-    result['isHybrid'] = 'true';
-  } else if (result.containsKey('infoHashV2')) {
-    result['isV2Only'] = 'true';
-  } else if (result.containsKey('infoHashV1')) {
-    result['isV1Only'] = 'true';
-  }
-
-  return result;
-}
-
-String _base32ToHex(String base32) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  final clean = base32.toUpperCase().replaceAll(RegExp(r'[^A-Z2-7]'), '');
-  if (clean.isEmpty) return '';
-
-  var bits = 0;
-  var value = BigInt.zero;
-  final hex = StringBuffer();
-
-  for (var i = 0; i < clean.length; i++) {
-    final idx = alphabet.indexOf(clean[i]);
-    if (idx == -1) continue;
-    value = (value << 5) | BigInt.from(idx);
-    bits += 5;
-    while (bits >= 4) {
-      bits -= 4;
-      final hexDigit = (value >> bits) & BigInt.from(0x0F);
-      hex.write(hexDigit.toInt().toRadixString(16));
-    }
-  }
-  final result = hex.toString();
-  final targetLen = ((clean.length * 5) ~/ 8) * 2;
-  return result.length < targetLen ? result.padLeft(targetLen, '0') : result;
-}
+// FIX(7): Delegate to canonical MagnetParser in lib/core/domain/.
+Map<String, String> parseMagnetUrl(String magnetUrl) =>
+    MagnetParser.parse(magnetUrl).toLegacyStringMap();
 
 String fileNameFromUrl(String url) {
   final uri = Uri.tryParse(url);

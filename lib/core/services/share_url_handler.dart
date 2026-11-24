@@ -56,12 +56,21 @@ class ShareUrlHandler {
     }
     _recentlyHandledUrls[trimmedUrl] = now;
 
+    // FIX(7): Validate magnet URIs via canonical isMagnetUrl (handles v1
+    // hex/base32, v2 btmh with optional 1220 prefix, hybrid, and tracker-only)
+    // and reject malformed magnet: links instead of opening AddDownloadDialog.
+    final isMagnet = isMagnetUrl(trimmedUrl);
     final uri = Uri.tryParse(trimmedUrl);
-    final scheme = uri?.scheme.toLowerCase() ?? '';
+    final scheme = isMagnet ? 'magnet' : (uri?.scheme.toLowerCase() ?? '');
     const allowedSchemes = {'http', 'https', 'magnet', 'file', 'content'};
     final missingHttpHost =
         (scheme == 'http' || scheme == 'https') && (uri?.host.isEmpty ?? true);
-    if (uri == null || !allowedSchemes.contains(scheme) || missingHttpHost) {
+    final invalidMagnet = !isMagnet &&
+        (scheme == 'magnet' || trimmedUrl.toLowerCase().startsWith('magnet:'));
+    if ((!isMagnet && uri == null) ||
+        !allowedSchemes.contains(scheme) ||
+        missingHttpHost ||
+        invalidMagnet) {
       _log.warning(
           '[ShareUrlHandler] Rejected URL with unsupported scheme "$scheme": ${LoggingService.redactUrl(trimmedUrl)}');
       debugPrint('[ShareUrlHandler] Rejected URL with scheme: ${uri?.scheme}');
@@ -70,7 +79,7 @@ class ShareUrlHandler {
         ThemedSnackbar.show(
           context,
           message:
-              'Unsupported link: ${(scheme.isEmpty || missingHttpHost) ? "invalid URL" : scheme}',
+              'Unsupported link: ${(scheme.isEmpty || missingHttpHost || invalidMagnet) ? "invalid URL" : scheme}',
           color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
           icon: Icons.error_outline,
           isDarkMode: isDark,
@@ -79,7 +88,9 @@ class ShareUrlHandler {
       return;
     }
     // Reject file:// and content:// URLs unless they point to a valid .torrent file
-    if (uri.isScheme('file') || uri.isScheme('content')) {
+    if (!isMagnet &&
+        uri != null &&
+        (uri.isScheme('file') || uri.isScheme('content'))) {
       final isTorrent = UrlSpecifications.isTorrentFileUrl(trimmedUrl);
       if (!isTorrent) {
         _log.warning(
@@ -274,12 +285,13 @@ class ShareUrlHandler {
           final validHttp =
               (targetScheme == 'http' || targetScheme == 'https') &&
                   (targetUri?.host.isNotEmpty ?? false);
-          final validMagnet = targetScheme == 'magnet';
+          // FIX(7): Require canonical magnet validation on deep-link targets.
+          final validMagnet = isMagnetUrl(url);
           final validTorrentFile =
               (targetScheme == 'file' || targetScheme == 'content') &&
                   UrlSpecifications.isTorrentFileUrl(url);
-          if (targetUri != null &&
-              (validHttp || validMagnet || validTorrentFile)) {
+          if (validMagnet ||
+              (targetUri != null && (validHttp || validTorrentFile))) {
             onUrl(url);
           } else {
             _log.warning(

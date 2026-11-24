@@ -99,10 +99,26 @@ class ClipboardService {
   DateTime? _lastClipboardReadAttempt;
   static const Duration _minClipboardReadInterval = Duration(seconds: 3);
 
+  /// Resets in-memory dedup and rate-limit state for deterministic testing.
+  @visibleForTesting
+  void resetForTesting() {
+    _lastCheckedUrl = null;
+    _lastCheckedTime = null;
+    _lastClipboardReadAttempt = null;
+    _cachedMonitoringEnabled = null;
+    _lastPrefRead = DateTime.fromMillisecondsSinceEpoch(0);
+    _initialized = false;
+    _initAttempts = 0;
+    _initCompleter = null;
+    _clipboardMonitoringDegraded = false;
+    monitoringDegradedNotifier.value = false;
+  }
+
   Future<String?> checkClipboardForUrl() async {
     final now = DateTime.now();
     if (_lastClipboardReadAttempt != null &&
-        now.difference(_lastClipboardReadAttempt!) < _minClipboardReadInterval) {
+        now.difference(_lastClipboardReadAttempt!) <
+            _minClipboardReadInterval) {
       return null;
     }
     _lastClipboardReadAttempt = now;

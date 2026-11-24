@@ -1,5 +1,7 @@
 import 'dart:core';
 
+import '../magnet_parser.dart';
+
 /// Pure domain value object representing download metadata.
 class UrlResourceMetadata {
   final String url;
@@ -119,24 +121,8 @@ class UrlSpecifications {
         uri.host.isNotEmpty;
   }
 
-  static bool isMagnetUrl(String value, {bool strict = true}) {
-    final clean = value.trim();
-    if (!clean.toLowerCase().startsWith('magnet:')) return false;
-
-    // In lenient/non-strict mode, accept tracker-only magnets
-    if (!strict && clean.contains('tr=') && !clean.contains('xt=')) return true;
-
-    final parsed = parseMagnetUrl(clean);
-    final infoHash = parsed['infoHash'] as String?;
-    if (infoHash == null || infoHash.isEmpty) return false;
-
-    final isHex40 = RegExp(r'^[A-Fa-f0-9]{40}$').hasMatch(infoHash);
-    final isBase32 = RegExp(r'^[A-Z2-7]{32}$').hasMatch(infoHash);
-    final isHex64 = RegExp(r'^[A-Fa-f0-9]{64}$').hasMatch(infoHash);
-    // Multihash prefix format (e.g. 1220 followed by 64 hex chars for sha256)
-    final isBtmh = RegExp(r'^(1220)?[A-Fa-f0-9]{64}$').hasMatch(infoHash);
-    return isHex40 || isBase32 || isHex64 || isBtmh;
-  }
+  static bool isMagnetUrl(String value, {bool strict = true}) =>
+      MagnetParser.isValidMagnet(value, allowTrackerOnly: !strict);
 
   static bool isTorrentFileUrl(String value, {String? mimeType}) {
     if (mimeType != null &&
@@ -183,39 +169,6 @@ class UrlSpecifications {
     return isHttpUrl(value) || isMagnetUrl(value) || isTorrentFileUrl(value);
   }
 
-  static Map<String, dynamic> parseMagnetUrl(String magnet) {
-    final result = <String, dynamic>{
-      'name': null,
-      'infoHash': null,
-      'trackers': <String>[],
-    };
-
-    final uri = Uri.tryParse(magnet);
-    if (uri == null) return result;
-
-    final queryParams = uri.queryParametersAll;
-
-    if (queryParams.containsKey('dn')) {
-      result['name'] = queryParams['dn']?.first;
-    }
-
-    if (queryParams.containsKey('xt')) {
-      for (final String xt in queryParams['xt'] ?? const <String>[]) {
-        if (xt.startsWith('urn:btih:')) {
-          result['infoHash'] = xt.substring(9).toUpperCase();
-          break;
-        } else if (xt.startsWith('urn:btmh:')) {
-          result['infoHash'] = xt.substring(9).toUpperCase();
-          break;
-        }
-      }
-    }
-
-    if (queryParams.containsKey('tr')) {
-      result['trackers'] =
-          List<String>.from(queryParams['tr'] ?? const <String>[]);
-    }
-
-    return result;
-  }
+  static Map<String, dynamic> parseMagnetUrl(String magnet) =>
+      MagnetParser.parse(magnet).toSpecificationMap();
 }

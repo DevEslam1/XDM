@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../constants/thresholds.dart';
+import '../../domain/magnet_parser.dart';
 import '../../utils/bounded_lru_cache.dart';
 import '../background_gate.dart';
 import '../logging_service.dart';
@@ -509,15 +510,11 @@ class SiteIntelligenceService
   }
 
   MagnetAnalysis analyzeMagnet(String url) {
-    final hashMatch = UrlPatterns.magnetHashRegex.firstMatch(url);
-    final nameMatch = UrlPatterns.magnetNameRegex.firstMatch(url);
-    final trackerMatches = UrlPatterns.magnetTrackerRegex.allMatches(url);
-
-    final infoHash = hashMatch?.group(1);
-    final String? name =
-        nameMatch != null ? Uri.decodeComponent(nameMatch.group(1)!) : null;
-    final trackers =
-        trackerMatches.map((m) => Uri.decodeComponent(m.group(1)!)).toList();
+    // FIX(7): Delegate magnet extraction to canonical MagnetParser.
+    final parsed = MagnetParser.parse(url);
+    final infoHash = parsed.infoHash;
+    final String? name = parsed.name;
+    final trackers = parsed.trackers;
 
     MagnetQuality quality = MagnetQuality.poor;
     if (trackers.length >= 5) {

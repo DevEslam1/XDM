@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../domain/magnet_parser.dart';
 import '../utils/bencode_decoder.dart';
 import '../utils/url_utils.dart';
 
@@ -125,42 +126,12 @@ class TorrentResumeStore {
     }).toList();
   }
 
-  /// Normalizes a v1 hex (40-char), v2 hex (64-char), or v1 base32 (32-char)
-  /// infoHash to lowercase hex. Returns `null` when [raw] is empty or invalid.
-  static String? normalizeInfoHash(String? raw) {
-    if (raw == null) return null;
-    final cleaned = raw.trim();
-    if (cleaned.isEmpty) return null;
-    if (RegExp(r'^[a-fA-F0-9]{40}$').hasMatch(cleaned) ||
-        RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(cleaned)) {
-      return cleaned.toLowerCase();
-    }
-    if (RegExp(r'^[A-Za-z2-7]{32}$').hasMatch(cleaned)) {
-      final decoded = _decodeBase32(cleaned.toUpperCase());
-      if (decoded != null && decoded.length == 20) {
-        return decoded.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-      }
-    }
-    return null;
-  }
-
-  static List<int>? _decodeBase32(String input) {
-    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-    var buffer = 0;
-    var bitsLeft = 0;
-    final out = <int>[];
-    for (var i = 0; i < input.length; i++) {
-      final val = alphabet.indexOf(input[i]);
-      if (val < 0) return null;
-      buffer = (buffer << 5) | val;
-      bitsLeft += 5;
-      if (bitsLeft >= 8) {
-        out.add((buffer >> (bitsLeft - 8)) & 0xFF);
-        bitsLeft -= 8;
-      }
-    }
-    return out;
-  }
+  /// Normalizes a v1 hex (40-char), v2 hex (64-char, with optional 1220
+  /// multihash prefix), or v1 base32 (32-char) infoHash to lowercase hex.
+  /// Returns `null` when [raw] is empty or invalid.
+  /// FIX(7): Delegates to canonical MagnetParser.normalizeInfoHashLower.
+  static String? normalizeInfoHash(String? raw) =>
+      MagnetParser.normalizeInfoHashLower(raw);
 
   /// Extracts a canonical lowercase hex infoHash from [infoHash], the
   /// persistent/in-memory source registry, a magnet URI (v1 hex/base32 or v2),
@@ -846,7 +817,8 @@ class TorrentResumeStore {
       await deleteResumeDataForSource(sourceUrl, infoHash: infoHash);
       return null;
     } catch (e) {
-      debugPrint('[TorrentResumeStore] transient load failure (preserving files): $e');
+      debugPrint(
+          '[TorrentResumeStore] transient load failure (preserving files): $e');
       return null;
     }
   }
