@@ -66,9 +66,9 @@ class LoggingService {
   static void bufferReleaseLogForTesting(String entry) =>
       _bufferReleaseLog(entry);
 
-  static void _onFlush() {
-    flushLogBuffer();
-    _bufferLock.synchronized(() {
+  static Future<void> _onFlush() async {
+    await flushLogBuffer();
+    await _bufferLock.synchronized(() {
       if (_releaseLogBuffer.isNotEmpty) {
         _releaseFlushTimer = Timer(_adaptedInterval(), _onFlush);
       } else {
@@ -85,7 +85,7 @@ class LoggingService {
       }
       if (_releaseLogBuffer.length >= _maxReleaseBufferSize) {
         try {
-          flushLogBuffer();
+          _flushBufferLocked();
         } catch (_) {
           while (_releaseLogBuffer.length >= _maxReleaseBufferSize) {
             _releaseLogBuffer.removeAt(0);
@@ -99,12 +99,16 @@ class LoggingService {
     });
   }
 
-  static void flushLogBuffer() {
-    _bufferLock.synchronized(() {
-      if (_releaseLogBuffer.isEmpty) return;
-      final toWrite = _releaseLogBuffer.join('');
-      _releaseLogBuffer.clear();
-      _writeToFile(toWrite);
+  static void _flushBufferLocked() {
+    if (_releaseLogBuffer.isEmpty) return;
+    final toWrite = _releaseLogBuffer.join('');
+    _releaseLogBuffer.clear();
+    _writeToFile(toWrite);
+  }
+
+  static Future<void> flushLogBuffer() async {
+    await _bufferLock.synchronized(() {
+      _flushBufferLocked();
     });
   }
 
@@ -156,7 +160,7 @@ class LoggingService {
     _releaseFlushTimer = timer;
   }
 
-  static void closeFileLogging() => dispose();
+  static Future<void> closeFileLogging() => dispose();
 
   /// Returns a named [pkg_logging.Logger] for use throughout the app.
   static pkg_logging.Logger logger(String name) {
@@ -209,17 +213,23 @@ class LoggingService {
 
   static pkg_logging.Logger log(String name) => logger(name);
 
-  // FIX-1.2: Cancel _releaseFlushTimer and flush logs on dispose
-  static void dispose() {
+  // FIX-1.2 & FIX-P1-20b: Cancel _releaseFlushTimer, await buffer & sink flush before closing.
+  static Future<void> dispose() async {
     _releaseFlushTimer?.cancel();
     _releaseFlushTimer = null;
-    flushLogBuffer();
-    try {
-      _fileSink?.close();
-      _fileSink = null;
-    } catch (e, st) {
-      LoggingService.logger('LoggingService')
-          .warning('Operation failed', e, st);
+    if (!_bufferLock.inLock) {
+      _flushBufferLocked();
+    }
+    await flushLogBuffer();
+    final sink = _fileSink;
+    _fileSink = null;
+    if (sink != null) {
+      try {
+        await sink.flush();
+        await sink.close();
+      } catch (e, st) {
+        debugPrint('LoggingService dispose error: $e\n$st');
+      }
     }
     _initialized = false;
   }

@@ -3,6 +3,32 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _FlakySharedPreferences extends Fake implements SharedPreferences {
+  final SharedPreferences delegate;
+  bool failNextSetString = false;
+  bool failNextRemove = false;
+
+  _FlakySharedPreferences(this.delegate);
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    if (failNextSetString) {
+      failNextSetString = false;
+      throw StateError('transient prefs write error');
+    }
+    return delegate.setString(key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    if (failNextRemove) {
+      failNextRemove = false;
+      throw StateError('transient prefs remove error');
+    }
+    return delegate.remove(key);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -88,6 +114,41 @@ void main() {
         async.flushMicrotasks();
         batcher.flush();
       });
+    });
+
+    test(
+        'P1-20b: requeues pending writes and removals on flush failure and succeeds on retry',
+        () async {
+      SharedPreferences.setMockInitialValues({'to_remove': 'old'});
+      final realPrefs = await SharedPreferences.getInstance();
+      final flakyPrefs = _FlakySharedPreferences(realPrefs)
+        ..failNextSetString = true
+        ..failNextRemove = true;
+
+      final batcher = SharedPrefsBatcher()
+        ..prefsProviderForTesting = () async => flakyPrefs;
+
+      batcher.setString('k1', 'v1');
+      batcher.remove('to_remove');
+
+      // First flush fails on remove('to_remove'); both mutations stay pending.
+      await batcher.flush();
+      expect(batcher.pendingRemovalCountForTesting, equals(1));
+      expect(batcher.pendingWriteCountForTesting, equals(1));
+      expect(realPrefs.getString('k1'), isNull);
+      expect(realPrefs.getString('to_remove'), equals('old'));
+
+      // Second flush fails on setString('k1'); removal succeeded, write stays pending.
+      await batcher.flush();
+      expect(batcher.pendingRemovalCountForTesting, equals(0));
+      expect(batcher.pendingWriteCountForTesting, equals(1));
+      expect(realPrefs.containsKey('to_remove'), isFalse);
+      expect(realPrefs.getString('k1'), isNull);
+
+      // Third flush succeeds and drains remaining write.
+      await batcher.dispose();
+      expect(batcher.pendingWriteCountForTesting, equals(0));
+      expect(realPrefs.getString('k1'), equals('v1'));
     });
   });
 }

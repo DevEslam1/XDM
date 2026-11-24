@@ -62,7 +62,7 @@ void main() {
         LoggingService.init(logDir: dir, overrideLevel: Level.ALL);
         LoggingService.log('unit').warning('token=supersecret');
         await Future<void>.delayed(const Duration(milliseconds: 50));
-        LoggingService.closeFileLogging();
+        await LoggingService.closeFileLogging();
 
         final file = File('${dir.path}/app_log.txt');
         expect(await file.exists(), isTrue);
@@ -75,12 +75,12 @@ void main() {
       }
     });
 
-    test('release buffer schedules and cancels a flush timer', () {
+    test('release buffer schedules and cancels a flush timer', () async {
       LoggingService.init(overrideLevel: Level.ALL);
       LoggingService.bufferReleaseLogForTesting('buffered-entry');
       expect(LoggingService.hasActiveTimer, isTrue);
-      LoggingService.flushLogBuffer();
-      LoggingService.dispose();
+      await LoggingService.flushLogBuffer();
+      await LoggingService.dispose();
       expect(LoggingService.hasActiveTimer, isFalse);
     });
 
@@ -131,6 +131,31 @@ void main() {
     test('trace extension writes at finest level', () {
       LoggingService.init(overrideLevel: Level.ALL);
       LoggingService.log('trace.test').trace('trace message');
+    });
+
+    test(
+        'P1-20b: dispose awaits flushLogBuffer and sink flush before closing file sink',
+        () async {
+      final dir = await Directory.systemTemp.createTemp('dmx_log_dispose_');
+      try {
+        LoggingService.init(logDir: dir, overrideLevel: Level.ALL);
+        LoggingService.bufferReleaseLogForTesting(
+            'buffered-before-dispose-1\n');
+        LoggingService.bufferReleaseLogForTesting(
+            'buffered-before-dispose-2\n');
+
+        await LoggingService.dispose();
+
+        final file = File('${dir.path}/app_log.txt');
+        expect(await file.exists(), isTrue);
+        final contents = await file.readAsString();
+        expect(contents, contains('buffered-before-dispose-1'));
+        expect(contents, contains('buffered-before-dispose-2'));
+      } finally {
+        if (await dir.exists()) {
+          await dir.delete(recursive: true);
+        }
+      }
     });
   });
 }

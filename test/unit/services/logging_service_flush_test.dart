@@ -12,8 +12,8 @@ void main() {
       PowerMonitor.setScreenOn(true);
     });
 
-    tearDown(() {
-      LoggingService.dispose();
+    tearDown(() async {
+      await LoggingService.dispose();
       DownloadEngine.appInForeground = true;
       PowerMonitor.setScreenOn(true);
     });

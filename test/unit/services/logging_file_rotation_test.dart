@@ -14,9 +14,7 @@ void main() {
     });
 
     tearDown(() async {
-      LoggingService.dispose();
-      // Allow the async IOSink close to release the file handle on Windows.
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await LoggingService.dispose();
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
@@ -40,7 +38,7 @@ void main() {
       LoggingService.init(logDir: tempDir);
       final log = LoggingService.log('rotation.test');
       log.info('hello rotation');
-      LoggingService.dispose();
+      await LoggingService.dispose();
 
       final logFile = File('${tempDir.path}/app_log.txt');
       expect(await logFile.exists(), isTrue);
@@ -97,7 +95,7 @@ void main() {
       LoggingService.bufferReleaseLogForTesting('buffered-entry-xyz');
       expect(LoggingService.hasActiveTimer, isTrue);
 
-      LoggingService.dispose();
+      await LoggingService.dispose();
 
       final logFile = File('${tempDir.path}/app_log.txt');
       final content = await logFile.readAsString();
