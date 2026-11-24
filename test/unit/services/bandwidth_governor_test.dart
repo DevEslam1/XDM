@@ -86,24 +86,36 @@ void main() {
       expect(gov.getAverageSpeedForDomain('example.com'), 10.0);
     });
 
-    test('task-level limits isolate and bypass global share', () async {
-      final gov = BandwidthGovernor(1000);
+    test('task-level limits combine with global share and 0 is unlimited',
+        () async {
+      // FIX P1-1: Task limit 0 must not throttle (returns 0ms when global is 0).
+      final unlimitedGov = BandwidthGovernor(0);
+      unlimitedGov.setTaskLimit('task1', 0);
+      expect(await unlimitedGov.acquire(2000, taskId: 'task1'), equals(0));
+      unlimitedGov.dispose();
+
+      // When both global and task limits are set, global cap still applies.
+      final gov = BandwidthGovernor(1000, 1.0, 1.0);
       gov.registerConsumer();
 
       final normalWait = await gov.acquire(2000);
       expect(normalWait, greaterThan(0));
 
       gov.setTaskLimit('task1', 0);
-      // Task limit 0 means unlimited (FIX P1-1): bypasses the global share entirely.
-      expect(await gov.acquire(2000, taskId: 'task1'), equals(0));
+      // Task limit 0 imposes no extra per-task cap, so global limit governs.
+      expect(await gov.acquire(2000, taskId: 'task1'), equals(1000));
 
-      gov.setTaskLimit('task2', 5000);
-      final taskWait = await gov.acquire(2000, taskId: 'task2');
-      expect(taskWait, lessThan(normalWait));
+      // Tighter task limit (500 B/s) dominates when global limit is generous.
+      final looseGlobalGov = BandwidthGovernor(10000, 1.0, 1.0);
+      looseGlobalGov.registerConsumer();
+      looseGlobalGov.setTaskLimit('task2', 500);
+      final taskWait = await looseGlobalGov.acquire(1000, taskId: 'task2');
+      expect(taskWait, equals(1000));
 
-      gov.removeTaskLimit('task2');
-      final fallbackWait = await gov.acquire(2000, taskId: 'task2');
-      expect(fallbackWait, greaterThan(0));
+      looseGlobalGov.removeTaskLimit('task2');
+      final fallbackWait = await looseGlobalGov.acquire(1000, taskId: 'task2');
+      expect(fallbackWait, equals(0));
+      looseGlobalGov.dispose();
       gov.dispose();
     });
 

@@ -396,6 +396,9 @@ class DownloadIsolatePool implements MemoryPressureListener {
       'reply': job._incoming.sendPort,
       'cmd': job.command.toMap(),
     });
+    if (_globalLimitBps > 0) {
+      _rebalanceBandwidth();
+    }
   }
 
   void _onWorkerMessage(_Worker worker, dynamic msg) {
@@ -418,6 +421,9 @@ class DownloadIsolatePool implements MemoryPressureListener {
         }
         worker.pending.removeWhere(
             (j) => j.runId == doneRunId || j.command.taskId == doneRunId);
+        if (_globalLimitBps > 0) {
+          _rebalanceBandwidth();
+        }
         _drain();
       case 'flushed':
         final reqId = msg['reqId'];
@@ -433,6 +439,7 @@ class DownloadIsolatePool implements MemoryPressureListener {
   void _drain() {
     if (_draining) return;
     _draining = true;
+    var dispatched = false;
     try {
       while (_queue.isNotEmpty) {
         final slots = maxJobsPerWorker;
@@ -462,9 +469,13 @@ class DownloadIsolatePool implements MemoryPressureListener {
           'reply': job._incoming.sendPort,
           'cmd': job.command.toMap(),
         });
+        dispatched = true;
       }
     } finally {
       _draining = false;
+      if (dispatched && _globalLimitBps > 0) {
+        _rebalanceBandwidth();
+      }
     }
   }
 
@@ -701,6 +712,8 @@ class DownloadIsolatePool implements MemoryPressureListener {
     _rebalanceBandwidth(activeCount);
   }
 
+  // FIX P0-5: Emit per-job grants keyed by jobId (job.runId) in the `grants`
+  // map so co-resident jobs sharing one worker isolate receive independent caps.
   void _rebalanceBandwidth([int? explicitActiveCount]) {
     final activeJobs = <PoolJob>[];
     for (final w in _workers) {
@@ -708,19 +721,40 @@ class DownloadIsolatePool implements MemoryPressureListener {
         activeJobs.addAll(w.pending);
       }
     }
-    final count = explicitActiveCount ?? activeJobs.length;
+    final count =
+        activeJobs.isNotEmpty ? activeJobs.length : (explicitActiveCount ?? 0);
     if (_globalLimitBps <= 0 || count <= 0) {
       for (final w in _workers) {
-        w.commandPort?.send({'t': 'limits', 'bps': 0, 'active': 1});
+        if (w.dead || w.commandPort == null) continue;
+        final workerGrants = <String, int>{
+          for (final job in w.pending) job.runId: 0,
+        };
+        w.commandPort?.send({
+          't': 'limits',
+          'bps': 0,
+          'active': 1,
+          'grants': workerGrants,
+        });
       }
       return;
     }
 
     if (activeJobs.length <= 1) {
       // Single active job receives 100% of the global budget!
+      final singleGrant = activeJobs.isEmpty
+          ? (_globalLimitBps / count).floor()
+          : _globalLimitBps;
       for (final w in _workers) {
-        w.commandPort
-            ?.send({'t': 'limits', 'bps': _globalLimitBps, 'active': 1});
+        if (w.dead || w.commandPort == null) continue;
+        final workerGrants = <String, int>{
+          for (final job in w.pending) job.runId: singleGrant,
+        };
+        w.commandPort?.send({
+          't': 'limits',
+          'bps': singleGrant,
+          'active': 1,
+          'grants': workerGrants,
+        });
       }
       return;
     }
@@ -737,7 +771,7 @@ class DownloadIsolatePool implements MemoryPressureListener {
       // allocate measured speed + 25% headroom and return surplus to the pool.
       if (measured > 0 && measured < (fairShare * 0.75)) {
         final cappedGrant = (measured * 1.25).toInt();
-        grants[job.command.taskId] = cappedGrant;
+        grants[job.runId] = cappedGrant;
         surplus += (fairShare - cappedGrant);
       } else {
         demandingJobs.add(job);
@@ -747,20 +781,45 @@ class DownloadIsolatePool implements MemoryPressureListener {
     final extraPerJob =
         demandingJobs.isNotEmpty ? (surplus ~/ demandingJobs.length) : 0;
     for (final job in demandingJobs) {
-      grants[job.command.taskId] = fairShare + extraPerJob;
+      grants[job.runId] = fairShare + extraPerJob;
     }
 
     for (final w in _workers) {
       if (w.dead || w.commandPort == null) continue;
-      if (w.pending.isNotEmpty) {
-        final job = w.pending.first;
-        final grant = grants[job.command.taskId] ?? fairShare;
-        w.commandPort?.send({'t': 'limits', 'bps': grant, 'active': 1});
-      } else {
-        w.commandPort?.send({'t': 'limits', 'bps': fairShare, 'active': 1});
-      }
+      final workerGrants = <String, int>{
+        for (final job in w.pending) job.runId: grants[job.runId] ?? fairShare,
+      };
+      w.commandPort?.send({
+        't': 'limits',
+        'bps': fairShare,
+        'active': 1,
+        'grants': workerGrants,
+      });
     }
   }
+
+  @visibleForTesting
+  List<String> attachTestWorkerForBandwidth({
+    required SendPort commandPort,
+    required List<DownloadCommand> commands,
+  }) {
+    final w = _Worker(isolate: null, inbox: null, errorPort: null)
+      ..commandPort = commandPort
+      ..activeJobs = commands.length;
+    final jobIds = <String>[];
+    for (final cmd in commands) {
+      final job = PoolJob._(this, cmd, _seq++);
+      job._worker = w;
+      w.pending.add(job);
+      jobIds.add(job.runId);
+    }
+    _workers.add(w);
+    return jobIds;
+  }
+
+  @visibleForTesting
+  void recordJobSpeedForTesting(String taskId, int speed) =>
+      _recordJobSpeed(taskId, speed);
 
   Future<void> shutdown() async {
     _shuttingDown = true;
@@ -966,6 +1025,7 @@ class PoolJob {
     _cancelled = true;
     _pool._cancelJob(this, reason);
   }
+
   void _deliverError(String type, String message, int? status) {
     if (_disposed) return;
     _incoming.sendPort.send(EngineMessage.encode(

@@ -21,8 +21,7 @@ class BandwidthGovernor {
   int _activeConsumers = 0;
 
   double _burstFactor;
-  double _availableTokens = 0;
-  DateTime _lastRefill = DateTime.now().subtract(const Duration(seconds: 1));
+  final _TokenBucket _globalBucket = _TokenBucket();
   final Lock _tokenLock = Lock();
   // FIX-08: Change from 50ms to 16ms for 60fps refill precision
   int _lastRefillMs = 0;
@@ -81,8 +80,7 @@ class BandwidthGovernor {
     _domainCleanupTimer?.cancel();
     _domainCleanupTimer = null;
     _taskLimits.clear();
-    _taskLastRefill.clear();
-    _taskTokens.clear();
+    _taskBuckets.clear();
     _domainStates.clear();
   }
 
@@ -146,57 +144,108 @@ class BandwidthGovernor {
   }
 
   final Map<String, int> _taskLimits = {};
-  final Map<String, DateTime> _taskLastRefill = {};
+  final Map<String, _TokenBucket> _taskBuckets = {};
 
   void setTaskLimit(String taskId, int limit) {
     _taskLimits[taskId] = limit;
-    _taskLastRefill[taskId] ??=
-        DateTime.now().subtract(const Duration(seconds: 1));
+    _taskBuckets.putIfAbsent(taskId, _TokenBucket.new);
   }
 
   void removeTaskLimit(String taskId) {
     _taskLimits.remove(taskId);
-    _taskLastRefill.remove(taskId);
-    _taskTokens.remove(taskId);
+    _taskBuckets.remove(taskId);
   }
 
   int? getTaskLimit(String taskId) {
     return _taskLimits[taskId];
   }
 
-  final Map<String, double> _taskTokens = {};
-
   /// Returns how many milliseconds the caller should sleep before writing
   /// [bytes] to stay within the configured limit.
   // FIX 10/10: Guard token bucket with Lock to prevent async yield races.
   Future<int> acquire(int bytes, {String? taskId}) async {
-    return _tokenLock.synchronized(() => acquireNonBlocking(bytes, taskId: taskId));
+    return _tokenLock
+        .synchronized(() => acquireNonBlocking(bytes, taskId: taskId));
   }
 
-  /// Blocking variant of [acquire] that awaits the calculated delay (if any)
-  /// before returning the waited milliseconds.
+  /// Returns any remaining clamped sleep delay (ms) for an active deficit
+  /// without deducting additional bytes, for callers that sleep externally
+  /// (e.g. cancellable isolate delays) and loop across the 1s clamp.
+  Future<int> acquireRemaining({String? taskId}) async {
+    return _tokenLock.synchronized(
+      () => remainingWaitNonBlocking(taskId: taskId),
+    );
+  }
+
+  /// Blocking variant of [acquire] that loops in <=1s clamped steps until
+  /// all token debt from [bytes] is repaid, returning total waited milliseconds.
   Future<int> acquireBlocking(int bytes, {String? taskId}) async {
-    final waitMs = await _tokenLock.synchronized(
+    if (bytes <= 0) return 0;
+    var totalWaitedMs = 0;
+    var waitMs = await _tokenLock.synchronized(
       () => acquireNonBlocking(bytes, taskId: taskId),
     );
-    if (waitMs > 0) {
-      await Future.delayed(Duration(milliseconds: waitMs));
+    while (waitMs > 0 && !_disposed) {
+      await Future<void>.delayed(Duration(milliseconds: waitMs));
+      totalWaitedMs += waitMs;
+      if (_disposed) break;
+      waitMs = await _tokenLock.synchronized(
+        () => remainingWaitNonBlocking(taskId: taskId),
+      );
     }
-    return waitMs;
+    return totalWaitedMs;
   }
 
   /// Non-blocking variant of [acquire] for probe requests. Returns the required wait
   /// in milliseconds without suspending execution.
+  // FIX P0-5: Unified single debt model for task and global buckets (retains
+  // negative deficit across calls, refills over elapsed sleep, avoids double-
+  // counting burst allowance, and preserves the 1s per-step clamp).
   int acquireNonBlocking(int bytes, {String? taskId}) {
     if (bytes <= 0) return 0;
 
     int waitMs = 0;
     if (taskId != null && _taskLimits.containsKey(taskId)) {
-      waitMs = _acquireTaskLimited(bytes, taskId);
+      final rawLimit = _taskLimits[taskId]!;
+      final taskLimit = (rawLimit * throttleFactor).round();
+      // FIX P1-1: Unlimited (0) must not throttle. Previously returned 1000ms,
+      // capping throughput to ~pieceSize/s instead of unlimited.
+      if (taskLimit > 0) {
+        final bucket = _taskBuckets.putIfAbsent(taskId, _TokenBucket.new);
+        waitMs = _consumeBucket(bucket, taskLimit, bytes);
+      }
     }
 
     if (!isUnlimited) {
-      final globalWait = _acquireGlobal(bytes);
+      final share = perConsumerBytesPerSecond;
+      final globalWait = share <= 0
+          ? _maxThrottleWaitMs
+          : _consumeBucket(_globalBucket, share, bytes, isGlobal: true);
+      if (globalWait > waitMs) waitMs = globalWait;
+    }
+    return waitMs;
+  }
+
+  /// Non-blocking check for remaining wait on any outstanding token deficit
+  /// after an elapsed sleep, without deducting additional bytes.
+  int remainingWaitNonBlocking({String? taskId}) {
+    int waitMs = 0;
+    if (taskId != null && _taskLimits.containsKey(taskId)) {
+      final rawLimit = _taskLimits[taskId]!;
+      final taskLimit = (rawLimit * throttleFactor).round();
+      if (taskLimit > 0) {
+        final bucket = _taskBuckets[taskId];
+        if (bucket != null) {
+          waitMs = _remainingBucketWait(bucket, taskLimit);
+        }
+      }
+    }
+
+    if (!isUnlimited) {
+      final share = perConsumerBytesPerSecond;
+      final globalWait = share <= 0
+          ? _maxThrottleWaitMs
+          : _remainingBucketWait(_globalBucket, share, isGlobal: true);
       if (globalWait > waitMs) waitMs = globalWait;
     }
     return waitMs;
@@ -204,70 +253,71 @@ class BandwidthGovernor {
 
   static const int _maxThrottleWaitMs = 1000;
 
-  int _acquireTaskLimited(int bytes, String taskId) {
-    final rawLimit = _taskLimits[taskId]!;
-    final taskLimit = (rawLimit * throttleFactor).round();
-    // FIX P1-1: Unlimited (0) must not throttle. Previously returned 1000ms,
-    // capping throughput to ~pieceSize/s instead of unlimited.
-    if (taskLimit <= 0) return 0;
-    final now = DateTime.now();
-    final last =
-        _taskLastRefill[taskId] ?? now.subtract(const Duration(seconds: 1));
-    final elapsedMs = now.difference(last).inMilliseconds;
-    final tokens = _taskTokens[taskId] ?? 0.0;
-    var currentTokens = tokens;
-    if (elapsedMs > 0) {
-      final newTokens = taskLimit * elapsedMs / 1000.0;
-      currentTokens = min(tokens + newTokens, taskLimit * _burstFactor);
+  int _consumeBucket(
+    _TokenBucket bucket,
+    int rateBps,
+    int bytes, {
+    bool isGlobal = false,
+  }) {
+    _refillBucket(bucket, rateBps, isGlobal: isGlobal);
+    if (rateBps <= 0) return 0;
+    bucket.tokens -= bytes;
+    if (bucket.tokens < 0) {
+      final deficit = -bucket.tokens;
+      final waitMs = (deficit / rateBps * 1000.0).ceil();
+      return waitMs.clamp(0, _maxThrottleWaitMs);
     }
-    currentTokens -= bytes;
-    _taskTokens[taskId] = currentTokens;
-
-    int waitMs = 0;
-    if (currentTokens < 0) {
-      final deficit = -currentTokens;
-      final burstAllowance = taskLimit * (_burstFactor - 1.0);
-      final effectiveDeficit = max(0.0, deficit - burstAllowance);
-      waitMs = (effectiveDeficit / taskLimit * 1000.0).ceil();
-      _taskTokens[taskId] = 0;
-    }
-    _taskLastRefill[taskId] = now;
-    return waitMs.clamp(0, _maxThrottleWaitMs);
+    return 0;
   }
 
-  int _acquireGlobal(int bytes) {
-    _refill();
-    final share = perConsumerBytesPerSecond;
-    if (share <= 0) return _maxThrottleWaitMs;
-    _availableTokens -= bytes;
-    if (_availableTokens < 0) {
-      final deficit = -_availableTokens;
-      final waitMs = (deficit / share * 1000.0).ceil();
+  int _remainingBucketWait(
+    _TokenBucket bucket,
+    int rateBps, {
+    bool isGlobal = false,
+  }) {
+    _refillBucket(bucket, rateBps, isGlobal: isGlobal);
+    if (rateBps <= 0) return 0;
+    if (bucket.tokens < 0) {
+      final deficit = -bucket.tokens;
+      final waitMs = (deficit / rateBps * 1000.0).ceil();
       return waitMs.clamp(0, _maxThrottleWaitMs);
     }
     return 0;
   }
 
   void _refill() {
+    _refillBucket(_globalBucket, perConsumerBytesPerSecond, isGlobal: true);
+  }
+
+  void _refillBucket(
+    _TokenBucket bucket,
+    int rateBps, {
+    bool isGlobal = false,
+  }) {
     final now = DateTime.now();
-    final elapsedMs = now.difference(_lastRefill).inMilliseconds;
+    final elapsedUs = now.difference(bucket.lastRefill).inMicroseconds;
+    if (elapsedUs <= 0) return;
 
-    if (elapsedMs < _minRefillIntervalMs) return;
-    _lastRefill = now;
-    _lastRefillMs = now.millisecondsSinceEpoch;
-
-    final share = perConsumerBytesPerSecond;
-    if (share <= 0) {
-      _availableTokens = 0;
-      _lastRefill = now;
+    // Preserve FIX-08 (16ms refill throttle for unthrottled bursts on global
+    // bucket) while always refilling when paying off a deficit (< 0).
+    if (isGlobal &&
+        bucket.tokens >= 0 &&
+        elapsedUs < _minRefillIntervalMs * 1000) {
       return;
     }
 
-    final newTokens = share * elapsedMs / 1000.0;
+    bucket.lastRefill = now;
+    if (isGlobal) {
+      _lastRefillMs = now.millisecondsSinceEpoch;
+    }
 
-    _availableTokens = min(_availableTokens + newTokens, share * _burstFactor);
+    if (rateBps <= 0) {
+      bucket.tokens = 0;
+      return;
+    }
 
-    _lastRefill = now;
+    final newTokens = rateBps * (elapsedUs / 1000000.0);
+    bucket.tokens = min(bucket.tokens + newTokens, rateBps * _burstFactor);
   }
 
   // ---------------------------------------------------------------------------
@@ -284,6 +334,11 @@ class BandwidthGovernor {
   double getAverageSpeedForDomain(String domain) {
     return _domainStates[domain]?.averageSpeed ?? 0.0;
   }
+}
+
+class _TokenBucket {
+  double tokens = 0.0;
+  DateTime lastRefill = DateTime.now().subtract(const Duration(seconds: 1));
 }
 
 class _DomainState {
