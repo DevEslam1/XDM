@@ -3,7 +3,6 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:dio/io.dart';
 import 'package:dmx/core/domain/torrent_models.dart' show ProxyType;
 import 'package:dmx/core/services/download_engine.dart';
 import 'package:dmx/core/services/engine/engine_utils.dart';
@@ -298,33 +297,25 @@ class DioClientPool implements DisposableService, MemoryPressureListener {
   }
 
   /// Reconfigures [client]'s underlying dart:io [HttpClient] to route through
-  /// the configured HTTP proxy, preserving the debug-certificate override that
-  /// [buildTransferDio] installs. No-op unless an HTTP proxy is fully
-  /// configured (SOCKS5 is not supported on the dart HTTP path).
+  /// the configured HTTP proxy, preserving the transfer adapter invariants
+  /// (`autoUncompress = false`, `maxConnectionsPerHost`, `idleTimeout`, and
+  /// `badCertificateCallback`) via [configureTransferHttpClientAdapter].
+  /// No-op unless an HTTP proxy is fully configured (SOCKS5 is not supported
+  /// on the dart HTTP path).
+  // FIX P1-15: Share configureTransferHttpClientAdapter with buildTransferDio
+  // so rebuilding the factory never drops transfer HttpClient settings.
   void _applyProxy(Dio client, String? url) {
     final policy = DioNetworkPolicy.instance;
     if (!policy.httpProxyActive) return;
-    final adapter = client.httpClientAdapter;
-    if (adapter is! IOHttpClientAdapter) return;
-    final host = policy.proxyHost;
-    final port = policy.proxyPort;
-    final user = policy.proxyUsername;
-    final pass = policy.proxyPassword;
-    adapter.validateCertificate = null;
-    adapter.createHttpClient = () {
-      final httpClient = HttpClient();
-      httpClient.badCertificateCallback = DebugCertOverride.getCallback(url);
-      httpClient.findProxy = (_) => 'PROXY $host:$port';
-      if (user != null && user.isNotEmpty) {
-        httpClient.addProxyCredentials(
-          host,
-          port,
-          '',
-          HttpClientBasicCredentials(user, pass ?? ''),
-        );
-      }
-      return httpClient;
-    };
+    configureTransferHttpClientAdapter(
+      client,
+      url: url,
+      proxyType: 'http',
+      proxyHost: policy.proxyHost,
+      proxyPort: policy.proxyPort,
+      proxyUsername: policy.proxyUsername,
+      proxyPassword: policy.proxyPassword,
+    );
   }
 
   @visibleForTesting

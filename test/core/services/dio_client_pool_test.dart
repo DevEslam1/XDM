@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -27,6 +28,44 @@ class _RecordingAdapter implements HttpClientAdapter {
 }
 
 class _ThrowingCloseDio extends Mock implements Dio {}
+
+class _RecordingHttpClient extends Fake implements HttpClient {
+  @override
+  bool autoUncompress = true;
+
+  @override
+  int? maxConnectionsPerHost;
+
+  @override
+  Duration idleTimeout = const Duration(seconds: 15);
+
+  BadCertificateCallback? recordedBadCertCallback;
+  String Function(Uri url)? recordedFindProxy;
+  int proxyCredentialsCount = 0;
+
+  @override
+  set badCertificateCallback(BadCertificateCallback? callback) {
+    recordedBadCertCallback = callback;
+  }
+
+  @override
+  set findProxy(String Function(Uri url)? f) {
+    recordedFindProxy = f;
+  }
+
+  @override
+  void addProxyCredentials(
+    String host,
+    int port,
+    String realm,
+    HttpClientCredentials credentials,
+  ) {
+    proxyCredentialsCount++;
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -256,6 +295,81 @@ void main() {
         pool.idleClientsByHostForTesting.containsKey('cleanup.example.com'),
         isTrue,
       );
+    });
+
+    test(
+        'P1 #15: _applyProxy preserves autoUncompress=false, maxConnectionsPerHost, idleTimeout, and cert callback',
+        () async {
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = prevOverrides);
+
+      final proxySocket =
+          await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(proxySocket.close);
+      var proxyHit = false;
+      proxySocket.listen((Socket clientSock) {
+        proxyHit = true;
+        var responded = false;
+        clientSock.listen((_) async {
+          if (responded) return;
+          responded = true;
+          clientSock.write(
+              'HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nproxied');
+          await clientSock.flush();
+          await clientSock.close();
+        });
+      });
+
+      DioNetworkPolicy.instance.update(
+        httpsOnly: false,
+        enableProxy: true,
+        proxyType: ProxyType.http,
+        proxyHost: '127.0.0.1',
+        proxyPort: proxySocket.port,
+        proxyUsername: 'user',
+        proxyPassword: 'pass',
+      );
+
+      void assertTransferInvariants(Dio dioClient) {
+        final adapter = dioClient.httpClientAdapter as IOHttpClientAdapter;
+        // FIX-A invariant: validateCertificate must stay null so
+        // badCertificateCallback governs.
+        expect(adapter.validateCertificate, isNull);
+        expect(adapter.createHttpClient, isNotNull);
+
+        late _RecordingHttpClient spy;
+        final created = HttpOverrides.runZoned(
+          () => adapter.createHttpClient!(),
+          createHttpClient: (_) => spy = _RecordingHttpClient(),
+        );
+        expect(identical(created, spy), isTrue);
+        expect(spy.autoUncompress, isFalse);
+        expect(spy.maxConnectionsPerHost, equals(64));
+        expect(spy.idleTimeout, equals(const Duration(seconds: 30)));
+        expect(spy.recordedBadCertCallback, isNotNull);
+        expect(
+          spy.recordedFindProxy?.call(Uri.parse('https://example.com')),
+          equals('PROXY 127.0.0.1:${proxySocket.port}'),
+        );
+        expect(spy.proxyCredentialsCount, equals(1));
+      }
+
+      // Fresh acquire path
+      final client = pool.acquireClient(url: 'http://93.184.216.34/a.bin');
+      assertTransferInvariants(client);
+
+      // Verify proxy routing actually hits the configured proxy socket
+      final res = await client.get<String>('http://93.184.216.34/a.bin');
+      expect(res.statusCode, equals(200));
+      expect(res.data, equals('proxied'));
+      expect(proxyHit, isTrue);
+
+      // Release and re-acquire idle client for same host -> _applyProxy re-runs
+      pool.releaseClient(client);
+      final reused = pool.acquireClient(url: 'http://93.184.216.34/b.bin');
+      expect(identical(client, reused), isTrue);
+      assertTransferInvariants(reused);
     });
   });
 }

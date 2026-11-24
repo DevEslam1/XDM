@@ -176,10 +176,10 @@ Dio buildTransferDio({
           }
           final nextHeaders =
               Map<String, dynamic>.from(response.requestOptions.headers);
-          final sameOrigin = prevUri.scheme.toLowerCase() ==
-                  nextUri.scheme.toLowerCase() &&
-              prevUri.host.toLowerCase() == nextUri.host.toLowerCase() &&
-              prevUri.port == nextUri.port;
+          final sameOrigin =
+              prevUri.scheme.toLowerCase() == nextUri.scheme.toLowerCase() &&
+                  prevUri.host.toLowerCase() == nextUri.host.toLowerCase() &&
+                  prevUri.port == nextUri.port;
           if (!sameOrigin) {
             nextHeaders.removeWhere((k, _) {
               final lk = k.toLowerCase();
@@ -295,41 +295,68 @@ Dio buildTransferDio({
     });
   }
 
+  configureTransferHttpClientAdapter(
+    client,
+    url: url,
+    proxyType: proxyType,
+    proxyHost: proxyHost,
+    proxyPort: proxyPort,
+    proxyUsername: proxyUsername,
+    proxyPassword: proxyPassword,
+  );
+
+  return client;
+}
+
+/// Configures [client]'s [IOHttpClientAdapter] factory with unified transfer
+/// defaults (`autoUncompress = false`, `maxConnectionsPerHost = 64`,
+/// `idleTimeout = 30s`, `badCertificateCallback = DebugCertOverride.getCallback(url)`)
+/// and optional HTTP CONNECT proxy routing.
+///
+/// FIX P1-15: Shared by both [buildTransferDio] and `DioClientPool._applyProxy`
+/// so rebuilding the factory for proxy settings never drops those four invariants.
+void configureTransferHttpClientAdapter(
+  Dio client, {
+  String? url,
+  String? proxyType,
+  String? proxyHost,
+  int? proxyPort,
+  String? proxyUsername,
+  String? proxyPassword,
+}) {
+  final adapter = client.httpClientAdapter;
+  if (adapter is! IOHttpClientAdapter) return;
+
   final useHttpProxy = proxyType == 'http' &&
       proxyHost != null &&
       proxyHost.isNotEmpty &&
       (proxyPort ?? 0) > 0;
 
-  if (client.httpClientAdapter is IOHttpClientAdapter) {
-    final adapter = client.httpClientAdapter as IOHttpClientAdapter;
-    // FIX-A: validateCertificate conflicts with a custom createHttpClient
-    // (the adapter's default client creation consults it and can short-circuit
-    // the debug bypass). Null it out so only badCertificateCallback governs.
-    adapter.validateCertificate = null;
-    adapter.createHttpClient = () {
-      final httpClient = HttpClient();
-      httpClient.autoUncompress = false;
-      httpClient.maxConnectionsPerHost = 64;
-      httpClient.idleTimeout = const Duration(seconds: 30);
-      httpClient.badCertificateCallback = DebugCertOverride.getCallback(url);
-      if (useHttpProxy) {
-        // dart:io HttpClient supports HTTP CONNECT proxies only; SOCKS5 is
-        // handled natively by libtorrent, never here.
-        httpClient.findProxy = (_) => 'PROXY $proxyHost:$proxyPort';
-        if (proxyUsername != null && proxyUsername.isNotEmpty) {
-          httpClient.addProxyCredentials(
-            proxyHost,
-            proxyPort!,
-            '',
-            HttpClientBasicCredentials(proxyUsername, proxyPassword ?? ''),
-          );
-        }
+  // FIX-A: validateCertificate conflicts with a custom createHttpClient
+  // (the adapter's default client creation consults it and can short-circuit
+  // the debug bypass). Null it out so only badCertificateCallback governs.
+  adapter.validateCertificate = null;
+  adapter.createHttpClient = () {
+    final httpClient = HttpClient();
+    httpClient.autoUncompress = false;
+    httpClient.maxConnectionsPerHost = 64;
+    httpClient.idleTimeout = const Duration(seconds: 30);
+    httpClient.badCertificateCallback = DebugCertOverride.getCallback(url);
+    if (useHttpProxy) {
+      // dart:io HttpClient supports HTTP CONNECT proxies only; SOCKS5 is
+      // handled natively by libtorrent, never here.
+      httpClient.findProxy = (_) => 'PROXY $proxyHost:$proxyPort';
+      if (proxyUsername != null && proxyUsername.isNotEmpty) {
+        httpClient.addProxyCredentials(
+          proxyHost,
+          proxyPort!,
+          '',
+          HttpClientBasicCredentials(proxyUsername, proxyPassword ?? ''),
+        );
       }
-      return httpClient;
-    };
-  }
-
-  return client;
+    }
+    return httpClient;
+  };
 }
 
 class DebugCertOverride {
