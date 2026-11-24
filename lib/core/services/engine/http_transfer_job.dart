@@ -43,6 +43,7 @@ final _log = Logger('HttpTransferJob');
 
 int _workerGlobalLimitBps = 0;
 int _workerGlobalActive = 1;
+final Map<String, int> _workerJobGrants = {};
 final Map<String, HttpTransferJob> _runningJobs = {};
 final Random _rng = Random();
 
@@ -74,7 +75,7 @@ Future<void> workerEntry(SendPort poolPort) async {
         final reply = raw['reply'] as SendPort;
         final cmd = DownloadCommand.fromMap(
             Map<String, dynamic>.from(raw['cmd'] as Map));
-        final job = HttpTransferJob(cmd, reply);
+        final job = HttpTransferJob(cmd, reply, jobId: jobId);
         _runningJobs[jobId] = job;
         Future(() async {
           try {
@@ -83,6 +84,7 @@ Future<void> workerEntry(SendPort poolPort) async {
             job.sendUnhandledError(e, st);
           } finally {
             _runningJobs.remove(jobId);
+            _workerJobGrants.remove(jobId);
             poolPort.send({'t': 'idle', 'jobId': jobId, 'taskId': taskId});
           }
         });
@@ -117,9 +119,7 @@ Future<void> workerEntry(SendPort poolPort) async {
         });
         break;
       case 'limits':
-        _workerGlobalLimitBps = (raw['bps'] as num?)?.toInt() ?? 0;
-        _workerGlobalActive =
-            ((raw['active'] as num?)?.toInt() ?? 1).clamp(1, 1000);
+        applyWorkerLimitsMessage(raw);
         break;
       case 'shutdown':
         for (final job in _runningJobs.values) {
@@ -131,8 +131,35 @@ Future<void> workerEntry(SendPort poolPort) async {
   }
 }
 
+/// Applies a `'limits'` control message from [DownloadIsolatePool] to the
+/// isolate's per-job grants and active [HttpTransferJob] governors (FIX P0 #5).
+@visibleForTesting
+void applyWorkerLimitsMessage(Map raw) {
+  _workerGlobalLimitBps = (raw['bps'] as num?)?.toInt() ?? 0;
+  _workerGlobalActive = ((raw['active'] as num?)?.toInt() ?? 1).clamp(1, 1000);
+  final rawGrants = raw['grants'];
+  _workerJobGrants.clear();
+  if (rawGrants is Map) {
+    for (final entry in rawGrants.entries) {
+      final bps = (entry.value as num?)?.toInt();
+      if (bps != null) {
+        _workerJobGrants[entry.key.toString()] = bps;
+      }
+    }
+  }
+  final fallbackShare = _workerGlobalLimitBps > 0
+      ? (_workerGlobalLimitBps / _workerGlobalActive).floor()
+      : 0;
+  for (final entry in _runningJobs.entries) {
+    final grant = _workerJobGrants.containsKey(entry.key)
+        ? _workerJobGrants[entry.key]!
+        : fallbackShare;
+    entry.value.updateGlobalLimit(grant);
+  }
+}
+
 class HttpTransferJob {
-  HttpTransferJob(this.cmd, this.out) {
+  HttpTransferJob(this.cmd, this.out, {this.jobId}) {
     unawaited(_cancelToken.whenCancel.then((_) {
       _abortAllDelays();
       if (!_multiThreadCancelToken.isCancelled) {
@@ -145,6 +172,24 @@ class HttpTransferJob {
 
   final DownloadCommand cmd;
   final SendPort out;
+  final String? jobId;
+  BandwidthGovernor? _activeGovernor;
+
+  /// Updates the active [BandwidthGovernor]'s global limit dynamically when
+  /// [DownloadIsolatePool._rebalanceBandwidth] sends a per-job grant (P0 #5).
+  void updateGlobalLimit(int bytesPerSecond) {
+    _activeGovernor?.setGlobalLimit(bytesPerSecond);
+  }
+
+  @visibleForTesting
+  BandwidthGovernor? get activeGovernorForTesting => _activeGovernor;
+
+  @visibleForTesting
+  set activeGovernorForTesting(BandwidthGovernor? governor) =>
+      _activeGovernor = governor;
+
+  @visibleForTesting
+  static Map<String, HttpTransferJob> get runningJobsForTesting => _runningJobs;
   final CancelToken _cancelToken = CancelToken();
   CancelToken _multiThreadCancelToken = CancelToken();
   int _seq = 0;
@@ -1469,6 +1514,7 @@ class HttpTransferJob {
       1.0,
       cmd.throttleFactor,
     );
+    _activeGovernor = governor;
     governor.registerConsumer();
     if (cmd.speedLimitKbps > 0) {
       governor.setTaskLimit(cmd.taskId, cmd.speedLimitKbps * 125);
@@ -1565,6 +1611,7 @@ class HttpTransferJob {
       rethrow;
     } finally {
       _activeWriter = null;
+      _activeGovernor = null;
       governor.removeTaskLimit(cmd.taskId);
       governor.unregisterConsumer();
       governor.dispose();
@@ -2220,12 +2267,7 @@ class HttpTransferJob {
           await for (final piece in pieceController.stream) {
             _throwIfCancelled();
             _throwIfPersistenceFailed();
-            final sleepMs =
-                await governor.acquire(piece.length, taskId: cmd.taskId);
-            if (sleepMs > 0) {
-              await _cancellableDelay(Duration(milliseconds: sleepMs));
-              _throwIfCancelled();
-            }
+            await _throttlePiece(governor, piece.length);
             final pos = chunk.start + resumeFrom + sessionBytes;
             final remainingInChunk = chunk.size >= 0
                 ? chunk.size - (resumeFrom + sessionBytes)
@@ -2587,6 +2629,7 @@ class HttpTransferJob {
       1.0,
       cmd.throttleFactor,
     );
+    _activeGovernor = governor;
     governor.registerConsumer();
     if (cmd.speedLimitKbps > 0) {
       governor.setTaskLimit(cmd.taskId, cmd.speedLimitKbps * 125);
@@ -2920,12 +2963,7 @@ class HttpTransferJob {
             await for (final piece in stream) {
               _throwIfCancelled();
               _throwIfPersistenceFailed();
-              final sleepMs =
-                  await governor.acquire(piece.length, taskId: cmd.taskId);
-              if (sleepMs > 0) {
-                await _cancellableDelay(Duration(milliseconds: sleepMs));
-                _throwIfCancelled();
-              }
+              await _throttlePiece(governor, piece.length);
               try {
                 final streamRaf = raf;
                 await _streamRafLock
@@ -3220,6 +3258,7 @@ class HttpTransferJob {
       governor.removeTaskLimit(cmd.taskId);
       governor.unregisterConsumer();
     } finally {
+      _activeGovernor = null;
       governor.dispose();
     }
   }
@@ -3391,7 +3430,31 @@ class HttpTransferJob {
     }
   }
 
+  /// Enforces bandwidth governance for [byteCount], looping across the 1s
+  /// clamp via [BandwidthGovernor.acquireRemaining] so pieces larger than the
+  /// configured limit are properly paced while honoring cancellation (P0 #5).
+  Future<void> _throttlePiece(BandwidthGovernor governor, int byteCount) async {
+    var sleepMs = await governor.acquire(byteCount, taskId: cmd.taskId);
+    while (sleepMs > 0) {
+      await _cancellableDelay(Duration(milliseconds: sleepMs));
+      _throwIfCancelled();
+      sleepMs = await governor.acquireRemaining(taskId: cmd.taskId);
+    }
+  }
+
+  @visibleForTesting
+  Future<void> throttlePieceForTesting(
+          BandwidthGovernor governor, int byteCount) =>
+      _throttlePiece(governor, byteCount);
+
+  @visibleForTesting
+  int effectiveGlobalLimitForTesting() => _effectiveGlobalLimit();
+
   int _effectiveGlobalLimit() {
+    final jid = jobId;
+    if (jid != null && _workerJobGrants.containsKey(jid)) {
+      return _workerJobGrants[jid]!;
+    }
     if (_workerGlobalLimitBps > 0) {
       return (_workerGlobalLimitBps / _workerGlobalActive).floor();
     }

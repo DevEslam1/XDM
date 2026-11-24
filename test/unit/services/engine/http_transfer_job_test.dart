@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
+import 'package:dmx/core/services/bandwidth_governor.dart';
 import 'package:dmx/core/services/download_journal.dart';
 import 'package:dmx/core/services/engine/engine_exceptions.dart';
 import 'package:dmx/core/services/engine/engine_models.dart';
@@ -355,6 +356,113 @@ void main() {
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);
         }
+      }
+    });
+
+    test(
+        'P0-5 wire-up: applyWorkerLimitsMessage routes per-job grants and fallback to active governors',
+        () {
+      final p1 = ReceivePort();
+      final p2 = ReceivePort();
+      final p3 = ReceivePort();
+      const cmdBase = DownloadCommand(
+        taskId: 't1',
+        url: 'https://example.com/a.bin',
+        punyUrl: 'https://example.com/a.bin',
+        localFilePath: 'build/a.bin',
+        tempFilePath: 'build/a.tmp',
+        threadCount: 1,
+        knownFileSize: 1024,
+        supportsResume: true,
+      );
+      final job1 = HttpTransferJob(cmdBase, p1.sendPort, jobId: 'job-1');
+      final job2 = HttpTransferJob(cmdBase, p2.sendPort, jobId: 'job-2');
+      final jobFallback = HttpTransferJob(cmdBase, p3.sendPort, jobId: 'job-3');
+      final gov1 = BandwidthGovernor(0, 1.0, 1.0)..registerConsumer();
+      final gov2 = BandwidthGovernor(0, 1.0, 1.0)..registerConsumer();
+      final gov3 = BandwidthGovernor(0, 1.0, 1.0)..registerConsumer();
+      job1.activeGovernorForTesting = gov1;
+      job2.activeGovernorForTesting = gov2;
+      jobFallback.activeGovernorForTesting = gov3;
+      HttpTransferJob.runningJobsForTesting['job-1'] = job1;
+      HttpTransferJob.runningJobsForTesting['job-2'] = job2;
+      HttpTransferJob.runningJobsForTesting['job-3'] = jobFallback;
+
+      try {
+        applyWorkerLimitsMessage({
+          't': 'limits',
+          'bps': 90000,
+          'active': 3,
+          'grants': {
+            'job-1': 120000,
+            'job-2': 45000,
+          },
+        });
+
+        expect(gov1.globalBytesPerSecond, equals(120000));
+        expect(gov2.globalBytesPerSecond, equals(45000));
+        // job-3 is absent from grants -> falls back to bps ~/ active (30000).
+        expect(gov3.globalBytesPerSecond, equals(30000));
+
+        // New jobs starting later read the persisted per-job grant too.
+        expect(job1.effectiveGlobalLimitForTesting(), equals(120000));
+        expect(jobFallback.effectiveGlobalLimitForTesting(), equals(30000));
+      } finally {
+        HttpTransferJob.runningJobsForTesting.clear();
+        gov1.dispose();
+        gov2.dispose();
+        gov3.dispose();
+        p1.close();
+        p2.close();
+        p3.close();
+      }
+    });
+
+    test(
+        'P0-5 wire-up: _throttlePiece loops across 1s clamp via acquireRemaining and honors cancellation',
+        () async {
+      final port = ReceivePort();
+      const cmd = DownloadCommand(
+        taskId: 'throttle-loop',
+        url: 'https://example.com/b.bin',
+        punyUrl: 'https://example.com/b.bin',
+        localFilePath: 'build/b.bin',
+        tempFilePath: 'build/b.tmp',
+        threadCount: 1,
+        knownFileSize: 4096,
+        supportsResume: true,
+      );
+      final job = HttpTransferJob(cmd, port.sendPort, jobId: 'job-loop');
+      // 1000 B/s with burst=1.0; writing 2200 bytes creates 1.2s+ deficit
+      // (exceeding the 1000ms per-step clamp so >1 step is required).
+      final gov = BandwidthGovernor(1000, 1.0, 1.0)..registerConsumer();
+      try {
+        final sw = Stopwatch()..start();
+        await job.throttlePieceForTesting(gov, 2200);
+        sw.stop();
+        // Must wait beyond a single 1000ms clamp step.
+        expect(sw.elapsedMilliseconds, greaterThanOrEqualTo(1100));
+
+        // Cancellation interrupts the loop immediately instead of hanging.
+        final cancelGov = BandwidthGovernor(100, 1.0, 1.0)..registerConsumer();
+        try {
+          Future.delayed(const Duration(milliseconds: 50), () {
+            job.requestCancel();
+          });
+          await expectLater(
+            job.throttlePieceForTesting(cancelGov, 5000),
+            throwsA(isA<DioException>().having(
+              (e) => e.type,
+              'type',
+              DioExceptionType.cancel,
+            )),
+          );
+        } finally {
+          cancelGov.dispose();
+        }
+      } finally {
+        gov.dispose();
+        port.close();
       }
     });
   });
