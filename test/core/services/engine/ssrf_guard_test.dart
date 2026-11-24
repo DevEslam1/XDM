@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:dmx/core/services/engine/ssrf_guard.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -263,6 +264,151 @@ void main() {
         ),
         completes,
       );
+    });
+  });
+
+  group('SsrfGuard P2 #23 — connectionFactory IP pinning (TOCTOU defense)', () {
+    test(
+        'pins single validated InternetAddress per connection so dual-answer DNS rebinding cannot pivot socket',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        req.response.statusCode = 200;
+        req.response.write('pinned-ok');
+        await req.response.close();
+      });
+
+      var lookupCount = 0;
+      final connectedHosts = <Object>[];
+
+      final client = SsrfGuard.createPinnedHttpClient(
+        allowPrivate: true, // permits loopback in test, metadata stays blocked
+        lookupFn: (host) async {
+          lookupCount++;
+          // Dual-answer rebinding stub: lookup #1 returns loopback test server,
+          // lookup #2 (if a TOCTOU second lookup ever happened) returns 169.254.169.254.
+          if (lookupCount == 1) {
+            return [InternetAddress.loopbackIPv4];
+          }
+          return [InternetAddress('169.254.169.254')];
+        },
+        socketConnector: (host, port) {
+          connectedHosts.add(host);
+          return Socket.startConnect(host, port);
+        },
+      );
+      addTearDown(() => client.close(force: true));
+
+      final req = await client
+          .getUrl(Uri.parse('http://rebind.example.com:${server.port}/'));
+      final resp = await req.close();
+      final body = await utf8.decodeStream(resp);
+
+      expect(body, equals('pinned-ok'));
+      expect(lookupCount, equals(1),
+          reason: 'Connection must resolve host ONCE and pin the validated IP');
+      expect(connectedHosts, hasLength(1));
+      expect(connectedHosts.first, isA<InternetAddress>());
+      expect((connectedHosts.first as InternetAddress).address,
+          equals('127.0.0.1'));
+    });
+
+    test(
+        'dual-answer resolver returning public on preflight then metadata on connect is blocked before socket open',
+        () async {
+      var lookupCount = 0;
+      Future<List<InternetAddress>> dualAnswerLookup(String host) async {
+        lookupCount++;
+        if (lookupCount == 1) {
+          return [InternetAddress('93.184.216.34')];
+        }
+        return [InternetAddress('169.254.169.254')];
+      }
+
+      // Preflight sees public IP
+      await SsrfGuard.validateAsync(
+        Uri.parse('http://evil-rebind.example/secret'),
+        lookupFn: dualAnswerLookup,
+      );
+
+      var socketOpened = false;
+      final factory = SsrfGuard.createConnectionFactory(
+        lookupFn: dualAnswerLookup,
+        socketConnector: (host, port) {
+          socketOpened = true;
+          return Socket.startConnect(host, port);
+        },
+      );
+
+      // Connect-time lookup #2 sees 169.254.169.254 and aborts BEFORE opening socket
+      await expectLater(
+        factory(Uri.parse('http://evil-rebind.example/secret'), null, null),
+        throwsA(isA<SsrfBlockedException>()),
+      );
+      expect(socketOpened, isFalse);
+    });
+  });
+
+  group('SsrfGuard Gate D — full SSRF encoding & tunneling matrix', () {
+    const blockedLiterals = <String, String>{
+      'decimal int 127.0.0.1': '2130706433',
+      'decimal int 169.254.169.254': '2852039166',
+      'decimal int 10.0.0.1': '167772161',
+      'hex 127.0.0.1': '0x7f000001',
+      'hex 169.254.169.254': '0xA9FEA9FE',
+      'hex dotted 0x7f.1': '0x7f.1',
+      'hex dotted 0x7f.0.0.1': '0x7f.0.0.1',
+      'octal 127.0.0.1': '017700000001',
+      'octal dotted 0177.0.0.1': '0177.0.0.1',
+      'octal dotted 0177.1': '0177.1',
+      'octal metadata 169.254.169.254': '0251.0376.0251.0376',
+      'trailing dot 127.0.0.1.': '127.0.0.1.',
+      'IPv4-mapped loopback': '::ffff:127.0.0.1',
+      'IPv4-mapped metadata': '::ffff:169.254.169.254',
+      'IPv4-mapped hex': '::ffff:a9fe:a9fe',
+      'IPv4-translated metadata': '::ffff:0:169.254.169.254',
+      'NAT64 loopback': '64:ff9b::127.0.0.1',
+      'NAT64 metadata': '64:ff9b::169.254.169.254',
+      'NAT64 local-use metadata': '64:ff9b:1::169.254.169.254',
+      '6to4 loopback': '2002:7f00:0001::1',
+      '6to4 metadata': '2002:a9fe:a9fe::1',
+      'Teredo loopback (127.0.0.1 xor 0xff)': '2001:0000::80ff:fffe',
+      'Teredo metadata (169.254.169.254 xor 0xff)': '2001:0000::5601:5601',
+      'Teredo private (10.0.0.1 xor 0xff)': '2001:0000::f5ff:fffe',
+    };
+
+    for (final entry in blockedLiterals.entries) {
+      test('blocks ${entry.key} (${entry.value})', () {
+        expect(SsrfGuard.isBlockedHost(entry.value), isTrue,
+            reason: '${entry.key} (${entry.value})');
+        final hostForUri =
+            entry.value.contains(':') ? '[${entry.value}]' : entry.value;
+        expect(
+          () => SsrfGuard.validate(Uri.parse('http://$hostForUri/')),
+          throwsA(isA<SsrfBlockedException>()),
+          reason: entry.key,
+        );
+      });
+    }
+
+    test('blocks DNS resolution returning mapped/NAT64/6to4/Teredo IPv6',
+        () async {
+      for (final ip in [
+        '::ffff:169.254.169.254',
+        '64:ff9b::169.254.169.254',
+        '2002:a9fe:a9fe::1',
+        '2001:0000::5601:5601',
+      ]) {
+        await expectLater(
+          SsrfGuard.resolveAndValidate(
+            Uri.parse('https://rebind-v6.example/'),
+            lookupFn: (_) async => [InternetAddress(ip)],
+          ),
+          throwsA(isA<SsrfBlockedException>()),
+          reason: ip,
+        );
+      }
     });
   });
 }

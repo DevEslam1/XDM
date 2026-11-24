@@ -1,6 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+typedef SsrfLookupFn = Future<List<InternetAddress>> Function(String host);
+typedef SsrfSocketConnector = Future<ConnectionTask<Socket>> Function(
+  Object host,
+  int port,
+);
+
 /// Thrown when a request URL targets a scheme or host that is not allowed on
 /// the download path (SSRF / cleartext guard).
 class SsrfBlockedException implements Exception {
@@ -58,6 +64,193 @@ class SsrfGuard {
     }
   }
 
+  /// Resolves [uri] at most once (when not an IP literal), validates every
+  /// returned address against the SSRF policy, and returns the validated
+  /// [InternetAddress] list so connection-time callers can pin the exact
+  /// resolved IP and prevent DNS-rebinding TOCTOU (FIX P2 #23).
+  static Future<List<InternetAddress>> resolveAndValidate(
+    Uri uri, {
+    bool httpsOnly = false,
+    bool allowPrivate = false,
+    Duration lookupTimeout = const Duration(seconds: 3),
+    SsrfLookupFn? lookupFn,
+  }) async {
+    validate(uri, httpsOnly: httpsOnly, allowPrivate: allowPrivate);
+
+    var h = uri.host.trim();
+    if (h.startsWith('[') && h.endsWith(']')) {
+      h = h.substring(1, h.length - 1);
+    }
+    if (h.endsWith('.')) {
+      h = h.substring(0, h.length - 1);
+    }
+    final literal = _decodeIpv4Literal(h) ?? InternetAddress.tryParse(h);
+    if (literal != null) {
+      return List<InternetAddress>.unmodifiable([literal]);
+    }
+
+    final lookup = lookupFn ?? InternetAddress.lookup;
+    final addrs = await lookup(h).timeout(lookupTimeout);
+    if (addrs.isEmpty) {
+      throw SocketException('DNS lookup returned no addresses for "$h"');
+    }
+    for (final addr in addrs) {
+      _assertAddressAllowed(
+        addr,
+        host: uri.host,
+        uri: uri,
+        allowPrivate: allowPrivate,
+      );
+    }
+    return List<InternetAddress>.unmodifiable(addrs);
+  }
+
+  static void _assertAddressAllowed(
+    InternetAddress addr, {
+    required String host,
+    required Uri uri,
+    required bool allowPrivate,
+  }) {
+    if (addr.isLinkLocal || addr.isMulticast) {
+      throw SsrfBlockedException(
+        'Blocked request: host "$host" resolved to link-local/metadata address "${addr.address}".',
+        url: uri.toString(),
+      );
+    }
+    final raw = addr.rawAddress;
+    if (addr.type == InternetAddressType.IPv4 && raw.length == 4) {
+      if (_isBlockedIpv4(raw, allowPrivate: allowPrivate)) {
+        throw SsrfBlockedException(
+          'Blocked request: host "$host" resolved to blocked IP "${addr.address}".',
+          url: uri.toString(),
+        );
+      }
+    } else if (addr.type == InternetAddressType.IPv6 && raw.length == 16) {
+      if (addr.isLoopback && !allowPrivate) {
+        throw SsrfBlockedException(
+          'Blocked request: host "$host" resolved to loopback IPv6 "${addr.address}".',
+          url: uri.toString(),
+        );
+      }
+      if (_isBlockedIpv6(raw, allowPrivate: allowPrivate)) {
+        throw SsrfBlockedException(
+          'Blocked request: host "$host" resolved to blocked IPv6 "${addr.address}".',
+          url: uri.toString(),
+        );
+      }
+    }
+  }
+
+  /// FIX P2 #23: Returns an `HttpClient.connectionFactory` override that
+  /// resolves and validates the destination ONCE via [resolveAndValidate] and
+  /// connects directly to the pinned [InternetAddress] (with TLS SNI/hostname
+  /// preserved on `SecureSocket.secure`), closing the DNS-rebinding TOCTOU gap.
+  static Future<ConnectionTask<Socket>> Function(
+    Uri uri,
+    String? proxyHost,
+    int? proxyPort,
+  ) createConnectionFactory({
+    bool httpsOnly = false,
+    bool allowPrivate = false,
+    Duration lookupTimeout = const Duration(seconds: 3),
+    SsrfLookupFn? lookupFn,
+    SsrfSocketConnector? socketConnector,
+    SecurityContext? securityContext,
+    bool Function(X509Certificate cert)? onBadCertificate,
+  }) {
+    final connect = socketConnector ?? Socket.startConnect;
+    return (Uri uri, String? proxyHost, int? proxyPort) async {
+      final targetPort = proxyPort ??
+          (uri.hasPort
+              ? uri.port
+              : (uri.scheme.toLowerCase() == 'https' ? 443 : 80));
+
+      if (proxyHost != null && proxyHost.isNotEmpty) {
+        validate(uri, httpsOnly: httpsOnly, allowPrivate: allowPrivate);
+        final proxyUri = Uri(scheme: 'http', host: proxyHost, port: targetPort);
+        final proxyAddrs = await resolveAndValidate(
+          proxyUri,
+          allowPrivate: allowPrivate,
+          lookupTimeout: lookupTimeout,
+          lookupFn: lookupFn,
+        );
+        return connect(proxyAddrs.first, targetPort);
+      }
+
+      final pinnedAddresses = await resolveAndValidate(
+        uri,
+        httpsOnly: httpsOnly,
+        allowPrivate: allowPrivate,
+        lookupTimeout: lookupTimeout,
+        lookupFn: lookupFn,
+      );
+      final pinnedIp = pinnedAddresses.first;
+      final rawTask = await connect(pinnedIp, targetPort);
+      if (uri.scheme.toLowerCase() != 'https') {
+        return rawTask;
+      }
+
+      final secureFuture = rawTask.socket.then((rawSocket) {
+        return SecureSocket.secure(
+          rawSocket,
+          host: uri.host,
+          context: securityContext,
+          onBadCertificate: onBadCertificate,
+        );
+      });
+      return ConnectionTask.fromSocket(secureFuture, rawTask.cancel);
+    };
+  }
+
+  /// Configures [client] with an SSRF-pinning `connectionFactory` (FIX P2 #23).
+  static void configureHttpClient(
+    HttpClient client, {
+    bool httpsOnly = false,
+    bool allowPrivate = false,
+    Duration lookupTimeout = const Duration(seconds: 3),
+    SsrfLookupFn? lookupFn,
+    SsrfSocketConnector? socketConnector,
+    SecurityContext? securityContext,
+    bool Function(X509Certificate cert)? onBadCertificate,
+  }) {
+    client.connectionFactory = createConnectionFactory(
+      httpsOnly: httpsOnly,
+      allowPrivate: allowPrivate,
+      lookupTimeout: lookupTimeout,
+      lookupFn: lookupFn,
+      socketConnector: socketConnector,
+      securityContext: securityContext,
+      onBadCertificate: onBadCertificate,
+    );
+  }
+
+  /// Creates an [HttpClient] with SSRF IP-pinned connections (FIX P2 #23) and
+  /// strict TLS validation (`badCertificateCallback = false`).
+  static HttpClient createPinnedHttpClient({
+    bool httpsOnly = false,
+    bool allowPrivate = false,
+    Duration lookupTimeout = const Duration(seconds: 3),
+    SsrfLookupFn? lookupFn,
+    SsrfSocketConnector? socketConnector,
+    SecurityContext? securityContext,
+    bool Function(X509Certificate cert)? onBadCertificate,
+  }) {
+    final client = HttpClient(context: securityContext);
+    client.badCertificateCallback =
+        (X509Certificate cert, String host, int port) => false;
+    configureHttpClient(
+      client,
+      httpsOnly: httpsOnly,
+      allowPrivate: allowPrivate,
+      lookupTimeout: lookupTimeout,
+      lookupFn: lookupFn,
+      socketConnector: socketConnector,
+      securityContext: securityContext,
+      onBadCertificate: onBadCertificate,
+    );
+    return client;
+  }
+
   /// Asynchronously validates [uri], including DNS resolution for non-IP hostnames
   /// to prevent DNS rebinding attacks targeting loopback, link-local (cloud metadata),
   /// or internal addresses.
@@ -68,50 +261,14 @@ class SsrfGuard {
     Duration lookupTimeout = const Duration(seconds: 3),
     Future<List<InternetAddress>> Function(String host)? lookupFn,
   }) async {
-    validate(uri, httpsOnly: httpsOnly, allowPrivate: allowPrivate);
-
-    final host = uri.host;
-    var h = host;
-    if (h.startsWith('[') && h.endsWith(']')) {
-      h = h.substring(1, h.length - 1);
-    }
-    final isLiteral =
-        _decodeIpv4Literal(h) != null || InternetAddress.tryParse(h) != null;
-    if (isLiteral) return;
-
     try {
-      final lookup = lookupFn ?? InternetAddress.lookup;
-      final addrs = await lookup(h).timeout(lookupTimeout);
-      for (final addr in addrs) {
-        if (addr.isLinkLocal || addr.isMulticast) {
-          throw SsrfBlockedException(
-            'Blocked request: host "$host" resolved to link-local/metadata address "${addr.address}".',
-            url: uri.toString(),
-          );
-        }
-        final raw = addr.rawAddress;
-        if (addr.type == InternetAddressType.IPv4 && raw.length == 4) {
-          if (_isBlockedIpv4(raw, allowPrivate: allowPrivate)) {
-            throw SsrfBlockedException(
-              'Blocked request: host "$host" resolved to blocked IP "${addr.address}".',
-              url: uri.toString(),
-            );
-          }
-        } else if (addr.type == InternetAddressType.IPv6 && raw.length == 16) {
-          if (addr.isLoopback && !allowPrivate) {
-            throw SsrfBlockedException(
-              'Blocked request: host "$host" resolved to loopback IPv6 "${addr.address}".',
-              url: uri.toString(),
-            );
-          }
-          if (_isBlockedIpv6(raw, allowPrivate: allowPrivate)) {
-            throw SsrfBlockedException(
-              'Blocked request: host "$host" resolved to blocked IPv6 "${addr.address}".',
-              url: uri.toString(),
-            );
-          }
-        }
-      }
+      await resolveAndValidate(
+        uri,
+        httpsOnly: httpsOnly,
+        allowPrivate: allowPrivate,
+        lookupTimeout: lookupTimeout,
+        lookupFn: lookupFn,
+      );
     } on SsrfBlockedException {
       rethrow;
     } on SocketException catch (_) {
@@ -128,9 +285,12 @@ class SsrfGuard {
   /// 0.0.0.0 stay blocked.
   static bool isBlockedHost(String host, {bool allowPrivate = false}) {
     // Uri.host may keep the brackets around an IPv6 literal on some platforms.
-    var h = host;
+    var h = host.trim();
     if (h.startsWith('[') && h.endsWith(']')) {
       h = h.substring(1, h.length - 1);
+    }
+    if (h.endsWith('.')) {
+      h = h.substring(0, h.length - 1);
     }
     final addr = _decodeIpv4Literal(h) ?? InternetAddress.tryParse(h);
     if (addr == null) return false; // hostname, not an IP literal
@@ -269,17 +429,32 @@ class SsrfGuard {
         return true;
       }
     }
-    // NAT64 well-known prefix (64:ff9b::/96) — validate embedded IPv4 in bytes 12..15.
+    // NAT64 well-known prefix (64:ff9b::/96) and local-use (64:ff9b:1::/48)
     if (b[0] == 0x00 &&
         b[1] == 0x64 &&
         b[2] == 0xFF &&
         b[3] == 0x9B &&
-        b[4] == 0 &&
-        b[5] == 0 &&
+        ((b[4] == 0 && b[5] == 0) || (b[4] == 0 && b[5] == 1)) &&
         b[6] == 0 &&
         b[7] == 0 &&
         b[8] == 0 &&
         b[9] == 0 &&
+        b[10] == 0 &&
+        b[11] == 0) {
+      return _isBlockedIpv4([b[12], b[13], b[14], b[15]],
+          allowPrivate: allowPrivate);
+    }
+    // IPv4-translated (::ffff:0:a.b.c.d, RFC 2765)
+    if (b[0] == 0 &&
+        b[1] == 0 &&
+        b[2] == 0 &&
+        b[3] == 0 &&
+        b[4] == 0 &&
+        b[5] == 0 &&
+        b[6] == 0 &&
+        b[7] == 0 &&
+        b[8] == 0xFF &&
+        b[9] == 0xFF &&
         b[10] == 0 &&
         b[11] == 0) {
       return _isBlockedIpv4([b[12], b[13], b[14], b[15]],
