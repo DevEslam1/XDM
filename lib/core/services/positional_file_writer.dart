@@ -107,6 +107,12 @@ class PositionalFileWriter
     }
   }
 
+  /// Optional callback invoked after [bytes] for [bufferKey] at
+  /// [absolutePosition] have been written to the OS handle inside
+  /// [_flushBufferInternal] (P1 #16 incremental chunk prefix hashing).
+  void Function(int bufferKey, int absolutePosition, Uint8List bytes)?
+      onBytesFlushed;
+
   final Map<int, RandomAccessFile> _handles = {};
   final Map<int, Lock> _handleLocks = {};
   final Map<int, _ChunkBuffer> _buffers = {};
@@ -368,6 +374,7 @@ class PositionalFileWriter
         final end = pos + bytes.length;
         final existing = _flushedHighWater[bufferKey] ?? 0;
         if (end > existing) _flushedHighWater[bufferKey] = end;
+        onBytesFlushed?.call(bufferKey, pos, bytes);
       }
     } on FileSystemException catch (e) {
       buffer.add(pos, bytes);

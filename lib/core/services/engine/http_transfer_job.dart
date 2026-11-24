@@ -28,6 +28,7 @@ import 'cycle_state_resolver.dart';
 import 'engine_exceptions.dart';
 import 'engine_models.dart';
 import 'engine_utils.dart';
+import 'incremental_sha256.dart';
 import 'server_identity_cache.dart';
 
 export 'engine_exceptions.dart'
@@ -391,6 +392,74 @@ class HttpTransferJob {
   /// session only count toward persisted state once the writer confirms the
   /// OS write succeeded (see PositionalFileWriter.flushedHighWater).
   List<int> _chunkDurabilityBaselines = const [];
+
+  /// P1 #16: Per-chunk incremental SHA-256 hashers updated ONLY on flushed
+  /// bytes, enabling O(1) prefix digest snapshots at every durable save of an
+  /// incomplete chunk.
+  final Map<int, IncrementalSha256> _chunkHashers = {};
+
+  void _onChunkBytesFlushed(int chunkIndex, int absPos, Uint8List bytes) {
+    final st = _state;
+    if (st == null || chunkIndex < 0 || chunkIndex >= st.chunks.length) return;
+    final chunk = st.chunks[chunkIndex];
+    var hasher = _chunkHashers[chunkIndex];
+    if (hasher == null) {
+      if (absPos != chunk.start) return;
+      hasher = IncrementalSha256();
+      _chunkHashers[chunkIndex] = hasher;
+      hasher.add(bytes);
+      return;
+    }
+    final expectedPos = chunk.start + hasher.totalBytes;
+    if (absPos == expectedPos) {
+      hasher.add(bytes);
+    } else if (absPos < expectedPos && absPos + bytes.length > expectedPos) {
+      hasher.add(Uint8List.sublistView(bytes, expectedPos - absPos));
+    } else if (absPos > expectedPos) {
+      // Non-contiguous gap: drop incremental state so we never pair a wrong
+      // prefix hash with this chunk.
+      _chunkHashers.remove(chunkIndex);
+    }
+  }
+
+  Future<void> _seedChunkHasher(
+    int chunkIndex,
+    int start,
+    int length,
+    PositionalFileWriter? writer,
+  ) async {
+    if (length <= 0) {
+      _chunkHashers.remove(chunkIndex);
+      return;
+    }
+    final existing = _chunkHashers[chunkIndex];
+    if (existing != null && existing.totalBytes == length) return;
+    final hasher = IncrementalSha256();
+    if (writer != null) {
+      await writer.readRangeStreamed(start, length, hasher.add);
+    } else {
+      final raf = await File(cmd.tempFilePath).open(mode: FileMode.read);
+      try {
+        await raf.setPosition(start);
+        var remaining = length;
+        const bufSize = 64 * 1024;
+        while (remaining > 0) {
+          final bytes = await raf.read(min(remaining, bufSize));
+          if (bytes.isEmpty) break;
+          hasher.add(bytes);
+          remaining -= bytes.length;
+        }
+      } finally {
+        await raf.close();
+      }
+    }
+    if (hasher.totalBytes == length) {
+      _chunkHashers[chunkIndex] = hasher;
+    } else {
+      _chunkHashers.remove(chunkIndex);
+    }
+  }
+
   int _lastProgressBytes = 0;
   int _lastProgressTimeMs = 0;
   bool _stalledEmitted = false;
@@ -1508,6 +1577,7 @@ class HttpTransferJob {
     // F6: let requestCancel flush + clamp against this writer while the
     // transfer is running.
     _activeWriter = writer;
+    writer.onBytesFlushed = _onChunkBytesFlushed;
 
     final governor = BandwidthGovernor(
       _effectiveGlobalLimit(),
@@ -1522,6 +1592,12 @@ class HttpTransferJob {
 
     if (hasPriorBytes && cmd.resumeIntegrityCheck) {
       await spotCheckResumedBytes(dio, st, writer);
+    }
+    // P1 #16: verify recorded SHA-256 prefixes of resumed chunks (both partial
+    // and complete) BEFORE scheduling downloads, so any corrupted prefix is
+    // reset and ONLY that chunk is re-downloaded.
+    if (hasPriorBytes) {
+      await _verifyResumedChunkHashes(st, writer);
     }
 
     final failover = MirrorFailover([cmd.punyUrl, ...?cmd.mirrorUrls]);
@@ -1858,6 +1934,56 @@ class HttpTransferJob {
     }
   }
 
+  /// P1 #16: Finds all chunks whose on-disk prefix (complete or partial) fails
+  /// SHA-256 verification against [ChunkState.hash]. Shared by pre-resume
+  /// verification and post-transfer [_runIntegrityPipeline].
+  Future<List<int>> _findCorruptedChunks(TransferState st) async {
+    final corruptedChunks = <int>[];
+    for (var i = 0; i < st.chunks.length; i++) {
+      final chunk = st.chunks[i];
+      if (chunk.hash == null) continue;
+      final verifyLen = chunk.isComplete ? chunk.size : chunk.downloaded;
+      if (verifyLen <= 0) continue;
+      final diskHash = await _computeChunkDiskSha256(
+        cmd.tempFilePath,
+        chunk.start,
+        verifyLen,
+      );
+      if (diskHash.toLowerCase() != chunk.hash!.toLowerCase()) {
+        _log.warning(
+          '[IntegrityPipeline] Corrupted chunk detected at index $i '
+          '(range ${chunk.start}-${chunk.end}, verifiedLen=$verifyLen). '
+          'Expected hash: ${chunk.hash}, actual: $diskHash. '
+          'Triggering re-download of ONLY this chunk.',
+        );
+        corruptedChunks.add(i);
+      }
+    }
+    return corruptedChunks;
+  }
+
+  /// P1 #16: Verifies resumed chunks carrying a recorded partial/complete hash
+  /// before adaptive scheduling begins, resetting ONLY corrupted chunks so
+  /// healthy resumed chunks are never re-downloaded.
+  Future<void> _verifyResumedChunkHashes(
+    TransferState st,
+    PositionalFileWriter writer,
+  ) async {
+    final corrupted = await _findCorruptedChunks(st);
+    if (corrupted.isEmpty) return;
+    for (final i in corrupted) {
+      st.chunks[i].downloaded = 0;
+      st.chunks[i].hash = null;
+      _chunkHashers.remove(i);
+      if (i < _chunkDurabilityBaselines.length) {
+        _chunkDurabilityBaselines[i] = 0;
+      }
+      await writer.resetChunkHighWater(i);
+    }
+    await StateStore.save(cmd.tempFilePath, st,
+        durable: true, taskId: cmd.taskId, allowRegression: true);
+  }
+
   /// Mandatory multi-chunk integrity pipeline stage. Verifies on-disk chunk hashes
   /// against incremental hashes computed during writing.
   Future<void> _runIntegrityPipeline({
@@ -1879,31 +2005,7 @@ class HttpTransferJob {
 
     while (pass < maxIntegrityPasses) {
       pass++;
-      final corruptedChunks = <int>[];
-      for (var i = 0; i < st.chunks.length; i++) {
-        final chunk = st.chunks[i];
-        if (chunk.hash == null) continue;
-        // F17: an incomplete chunk that was resumed with data can carry a
-        // proven hash covering only its downloaded prefix (recorded at the
-        // chunk-boundary save). Digest exactly that prefix — hashing the
-        // full chunk size would compare against the un-downloaded tail and
-        // always fail, which is why incomplete chunks were previously
-        // excluded from verification altogether.
-        final verifyLen = chunk.isComplete ? chunk.size : chunk.downloaded;
-        if (verifyLen <= 0) continue;
-        final diskHash = await _computeChunkDiskSha256(
-          cmd.tempFilePath,
-          chunk.start,
-          verifyLen,
-        );
-        if (diskHash.toLowerCase() != chunk.hash!.toLowerCase()) {
-          _log.warning(
-            '[IntegrityPipeline] Corrupted chunk detected at index $i (range ${chunk.start}-${chunk.end}). '
-            'Expected hash: ${chunk.hash}, actual: $diskHash. Triggering re-download of ONLY this chunk.',
-          );
-          corruptedChunks.add(i);
-        }
-      }
+      final corruptedChunks = await _findCorruptedChunks(st);
 
       if (corruptedChunks.isEmpty) {
         _log.info(
@@ -1921,6 +2023,7 @@ class HttpTransferJob {
       for (final i in corruptedChunks) {
         st.chunks[i].downloaded = 0;
         st.chunks[i].hash = null;
+        _chunkHashers.remove(i);
         if (i < _chunkDurabilityBaselines.length) {
           _chunkDurabilityBaselines[i] = 0;
         }
@@ -2111,6 +2214,8 @@ class HttpTransferJob {
           });
           if (resumeFrom > 0) {
             chunk.downloaded = 0;
+            chunk.hash = null;
+            _chunkHashers.remove(chunkIndex);
             if (chunkIndex < _chunkDurabilityBaselines.length) {
               _chunkDurabilityBaselines[chunkIndex] = 0;
             }
@@ -2230,22 +2335,11 @@ class HttpTransferJob {
           );
         }
 
-        Digest? chunkDigest;
-        final innerDigestSink =
-            ChunkedConversionSink<Digest>.withCallback((results) {
-          chunkDigest = results.single;
-        });
-        final digestSink = sha256.startChunkedConversion(innerDigestSink);
-
         if (resumeFrom > 0) {
-          // F18: stream-hash the already-flushed prefix in 64 KB blocks so
-          // resuming multi-GB files never allocates the full prefix in RAM or
-          // holds _metaLock across the entire read.
-          await writer.readRangeStreamed(
-            chunk.start,
-            resumeFrom,
-            digestSink.add,
-          );
+          // F18 + P1 #16: seed the incremental chunk hasher once from the
+          // already-flushed prefix in 64 KB blocks so resuming multi-GB files
+          // never allocates the full prefix in RAM or re-reads on retries.
+          await _seedChunkHasher(chunkIndex, chunk.start, resumeFrom, writer);
         }
 
         var sessionBytes = 0;
@@ -2279,7 +2373,6 @@ class HttpTransferJob {
                 ? Uint8List.sublistView(piece, 0, remainingInChunk)
                 : piece;
             await writer.write(chunkIndex, pos, toWrite);
-            digestSink.add(toWrite);
             sessionBytes += toWrite.length;
             chunk.downloaded = resumeFrom + sessionBytes;
             _bytesSinceSave += toWrite.length;
@@ -2304,10 +2397,6 @@ class HttpTransferJob {
           // garbage-collected together with its buffered events.
           await sourceSub.cancel();
         }
-        digestSink.close();
-        if (chunkDigest != null && chunk.isComplete) {
-          chunk.hash = chunkDigest.toString();
-        }
 
         failover.reportSuccess();
         _emitProgress(_stopwatch.elapsedMilliseconds,
@@ -2318,10 +2407,19 @@ class HttpTransferJob {
           try {
             await _stateSaveLock.synchronized(() async {
               await writer.flushAll();
+              if (chunk.downloaded > 0 &&
+                  (_chunkHashers[chunkIndex]?.totalBytes ?? 0) !=
+                      chunk.downloaded) {
+                await _seedChunkHasher(
+                    chunkIndex, chunk.start, chunk.downloaded, writer);
+              }
+              final snap = _durableStateSnapshot(_state!, writer);
+              if (chunkIndex < snap.chunks.length) {
+                chunk.hash = snap.chunks[chunkIndex].hash;
+              }
               // FIX(C-2): durability-clamped snapshot (other workers keep
               // mutating the live state while we flush).
-              await StateStore.save(
-                  cmd.tempFilePath, _durableStateSnapshot(_state!, writer),
+              await StateStore.save(cmd.tempFilePath, snap,
                   durable: true, taskId: cmd.taskId);
               final journal = DownloadJournal(StateStore.journalPathFor(
                   cmd.tempFilePath,
@@ -2505,6 +2603,8 @@ class HttpTransferJob {
           // Reset chunk progress to 0 so fresh download starts from 0 without corrupting offsets.
           await response.data?.stream.listen((_) {}).cancel();
           chunk.downloaded = 0;
+          chunk.hash = null;
+          _chunkHashers.remove(chunkIndex);
           if (chunkIndex < _chunkDurabilityBaselines.length) {
             _chunkDurabilityBaselines[chunkIndex] = 0;
           }
@@ -2527,6 +2627,8 @@ class HttpTransferJob {
         if (netBytes.length != diskBytes.length ||
             !listEquals(netBytes, diskBytes)) {
           chunk.downloaded = 0;
+          chunk.hash = null;
+          _chunkHashers.remove(chunkIndex);
           if (chunkIndex < _chunkDurabilityBaselines.length) {
             _chunkDurabilityBaselines[chunkIndex] = 0;
           }
@@ -2633,6 +2735,26 @@ class HttpTransferJob {
     governor.registerConsumer();
     if (cmd.speedLimitKbps > 0) {
       governor.setTaskLimit(cmd.taskId, cmd.speedLimitKbps * 125);
+    }
+
+    if (chunk.downloaded > 0 && chunk.hash != null && await tempFile.exists()) {
+      final actualHash =
+          await _computeChunkDiskSha256(cmd.tempFilePath, 0, chunk.downloaded);
+      if (actualHash.toLowerCase() != chunk.hash!.toLowerCase()) {
+        _log.warning(
+          '[IntegrityPipeline] Corrupted single-stream prefix detected; '
+          'resetting chunk 0 from ${chunk.downloaded} to 0.',
+        );
+        chunk.downloaded = 0;
+        chunk.hash = null;
+        _chunkHashers.remove(0);
+        try {
+          await tempFile.delete();
+        } catch (_) {}
+      }
+    }
+    if (chunk.downloaded > 0 && await tempFile.exists()) {
+      await _seedChunkHasher(0, 0, chunk.downloaded, null);
     }
 
     // Spot-check for single-stream
@@ -2979,6 +3101,8 @@ class HttpTransferJob {
                 rethrow;
               }
               chunk.downloaded += piece.length;
+              final h0 = _chunkHashers[0] ??= IncrementalSha256();
+              h0.add(piece);
               _bytesSinceSave += piece.length;
               await _throttledSaveAndReport(
                 null,
@@ -3604,12 +3728,19 @@ class HttpTransferJob {
                 len.clamp(0, snap.totalSize > 0 ? snap.totalSize : len);
           }
         } catch (_) {}
+        final h0 = _chunkHashers[0];
+        final dl0 = snap.chunks[0].downloaded;
+        if (dl0 <= 0) {
+          snap.chunks[0].hash = null;
+        } else if (h0 != null && h0.totalBytes == dl0) {
+          snap.chunks[0].hash = h0.snapshotHex();
+        }
       }
       return snap;
     }
     final baselines = _chunkDurabilityBaselines;
-    if (baselines.isEmpty) return snap;
     final highWater = writer.snapshotFlushedHighWater();
+    if (baselines.isEmpty && highWater.isEmpty) return snap;
     for (var i = 0; i < snap.chunks.length; i++) {
       final c = snap.chunks[i];
       final baseline = i < baselines.length ? baselines[i] : 0;
@@ -3618,6 +3749,16 @@ class HttpTransferJob {
       if (durable < 0) durable = 0;
       if (durable > c.downloaded) durable = c.downloaded;
       c.downloaded = durable;
+      final hasher = _chunkHashers[i];
+      if (durable <= 0) {
+        c.hash = null;
+      } else if (hasher != null && hasher.totalBytes == durable) {
+        // P1 #16: record SHA-256 of the exact flushed prefix at every durable
+        // save (covering both incomplete and complete chunks).
+        c.hash = hasher.snapshotHex();
+      } else if (durable != baseline) {
+        c.hash = null;
+      }
     }
     return snap;
   }
