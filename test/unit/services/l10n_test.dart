@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dmx/core/utils/l10n/app_ar.dart';
 import 'package:dmx/core/utils/l10n/app_de.dart';
 import 'package:dmx/core/utils/l10n/app_en.dart';
@@ -150,6 +152,48 @@ void main() {
         expect(tabLimitMsg, contains('16'));
         expect(tabLimitMsg, isNot(contains('{max}')));
       }
+    });
+
+    test(
+        'P2-28: all l10n maps and source files are free of stray backslash runs',
+        () {
+      final allLocales = <String, Map<String, String>>{
+        'en': enTranslations,
+        'ar': arTranslations,
+        'de': deTranslations,
+        'es': esTranslations,
+        'fr': frTranslations,
+      };
+
+      for (final localeEntry in allLocales.entries) {
+        for (final entry in localeEntry.value.entries) {
+          expect(
+            entry.value,
+            isNot(contains(r'\')),
+            reason:
+                'Stray backslash in ${localeEntry.key}["${entry.key}"]: ${entry.value}',
+          );
+        }
+      }
+
+      // Also verify the raw Dart l10n files contain no doubled/stray backslash runs.
+      final l10nDir = Directory('lib/core/utils/l10n');
+      expect(l10nDir.existsSync(), isTrue);
+      for (final file in l10nDir.listSync().whereType<File>()) {
+        if (!file.path.endsWith('.dart')) continue;
+        final source = file.readAsStringSync();
+        expect(
+          RegExp(r'\\\\').hasMatch(source),
+          isFalse,
+          reason: 'Found stray backslash run (\\\\) in ${file.path}',
+        );
+      }
+
+      expect(
+        frTranslations['permission_permanently_denied'],
+        equals(
+            "Autorisation refusée de manière permanente. Veuillez l'activer dans les paramètres système."),
+      );
     });
   });
 }

@@ -394,8 +394,9 @@ const Map<String, String> frTranslations = {
       'Recevez une notification une fois les téléchargements terminés',
   'permission_notifications_title': 'Notifications',
   'permission_open_settings': 'Ouvrir les paramètres',
+  // FIX-P2-28: Single escaped apostrophe instead of over-escaped backslash run.
   'permission_permanently_denied':
-      'Autorisation refusée de manière permanente. Veuillez l\\\\\\\'activer dans les paramètres système.',
+      'Autorisation refusée de manière permanente. Veuillez l\'activer dans les paramètres système.',
   'permission_storage_desc':
       'Enregistrer les fichiers téléchargés sur votre appareil',
   'permission_storage_title': 'Stockage',
