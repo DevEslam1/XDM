@@ -151,5 +151,51 @@ void main() {
       FrameWatchdog.start();
       FrameWatchdog.stop();
     });
+
+    test(
+        'P1-10: stop() restores previous onMetricsChanged handler and keeps chain depth 1 across 100 start/stop cycles',
+        () async {
+      final originalHandler = PlatformDispatcher.instance.onMetricsChanged;
+      var baseCalls = 0;
+      void baseHandler() {
+        baseCalls++;
+      }
+
+      PlatformDispatcher.instance.onMetricsChanged = baseHandler;
+      try {
+        for (var i = 0; i < 100; i++) {
+          await FrameWatchdog.detectRefreshRate(force: true);
+          FrameWatchdog.start();
+
+          // While active, our chained wrapper must sit directly on top of baseHandler.
+          expect(
+            identical(
+                PlatformDispatcher.instance.onMetricsChanged, baseHandler),
+            isFalse,
+          );
+          final callsBefore = baseCalls;
+          PlatformDispatcher.instance.onMetricsChanged?.call();
+          await Future<void>.delayed(Duration.zero);
+          expect(baseCalls, equals(callsBefore + 1));
+
+          FrameWatchdog.stop();
+          expect(
+            identical(
+                PlatformDispatcher.instance.onMetricsChanged, baseHandler),
+            isTrue,
+            reason:
+                'stop() must restore the exact previous onMetricsChanged handler (cycle $i)',
+          );
+        }
+
+        // After 100 cycles, invoking onMetricsChanged hits baseHandler directly (depth 1).
+        final beforeFinal = baseCalls;
+        PlatformDispatcher.instance.onMetricsChanged?.call();
+        expect(baseCalls, equals(beforeFinal + 1));
+      } finally {
+        FrameWatchdog.stop();
+        PlatformDispatcher.instance.onMetricsChanged = originalHandler;
+      }
+    });
   });
 }

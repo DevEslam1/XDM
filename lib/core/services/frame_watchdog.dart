@@ -30,6 +30,8 @@ class FrameWatchdog {
   static void Function(double jankRatio)? onJankDetected;
   static double? _cachedRefreshRate;
   static bool _metricsListenerRegistered = false;
+  static VoidCallback? _previousMetricsHandler;
+  static VoidCallback? _installedMetricsHandler;
 
   @visibleForTesting
   static bool enableInReleaseForTesting = false;
@@ -40,12 +42,17 @@ class FrameWatchdog {
     }
     if (!_metricsListenerRegistered) {
       _metricsListenerRegistered = true;
-      // Task 3.5: Chain onto any existing handler rather than overwriting it.
+      // FIX-P1-10 (Task 3.5): Chain onto any existing handler and save it so
+      // stop() restores the original handler instead of leaking deeper chains.
       final previousHandler = PlatformDispatcher.instance.onMetricsChanged;
-      PlatformDispatcher.instance.onMetricsChanged = () {
+      _previousMetricsHandler = previousHandler;
+      void handler() {
         previousHandler?.call();
         detectRefreshRate(force: false);
-      };
+      }
+
+      _installedMetricsHandler = handler;
+      PlatformDispatcher.instance.onMetricsChanged = handler;
     }
     try {
       final display = await getDisplayRefreshRate();
@@ -206,16 +213,23 @@ class FrameWatchdog {
   }
 
   static void stop() {
+    if (_metricsListenerRegistered) {
+      if (identical(PlatformDispatcher.instance.onMetricsChanged,
+          _installedMetricsHandler)) {
+        PlatformDispatcher.instance.onMetricsChanged = _previousMetricsHandler;
+      }
+      _previousMetricsHandler = null;
+      _installedMetricsHandler = null;
+      _metricsListenerRegistered = false;
+    }
     if (!_isRunning) return;
     _isRunning = false;
     SchedulerBinding.instance.removeTimingsCallback(_onTimings);
-    _metricsListenerRegistered = false;
   }
 
   @visibleForTesting
   static void resetForTesting() {
     stop();
-    _metricsListenerRegistered = false;
     _cachedRefreshRate = null;
     _dropped = 0;
     _total = 0;
