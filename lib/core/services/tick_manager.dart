@@ -52,6 +52,19 @@ class TickManager implements DisposableService {
 
   bool _isPaused = false;
 
+  @visibleForTesting
+  DateTime Function() clockForTesting = DateTime.now;
+
+  @visibleForTesting
+  void triggerHeartbeatForTesting() {
+    final timer = _heartbeatTimer;
+    if (timer != null) {
+      _onHeartbeat(timer);
+    } else {
+      _onHeartbeat(_DummyTimer());
+    }
+  }
+
   void _startHeartbeat() {
     if (_subscribers.isEmpty) {
       _heartbeatTimer?.cancel();
@@ -101,7 +114,7 @@ class TickManager implements DisposableService {
   void _onHeartbeat(Timer timer) {
     if (_isPaused) return;
 
-    final now = DateTime.now();
+    final now = clockForTesting();
     final screenOff = PowerMonitor.screenOff;
     final hasActive = DownloadEngine.hasActiveDownloads;
     final isForeground = DownloadEngine.appInForeground;
@@ -154,4 +167,13 @@ class TickManager implements DisposableService {
     DownloadEngine.appInForegroundNotifier.removeListener(_onPowerStateChanged);
     _subscribers.clear();
   }
+}
+
+class _DummyTimer implements Timer {
+  @override
+  void cancel() {}
+  @override
+  bool get isActive => false;
+  @override
+  int get tick => 0;
 }

@@ -8,8 +8,8 @@ import 'package:path/path.dart' as p;
 
 import '../utils/crypto_utils.dart';
 import '../utils/url_utils.dart';
-import 'background_gate.dart';
 import 'logging_service.dart';
+import 'tick_manager.dart';
 
 class SingleInstanceService {
   static final SingleInstanceService _instance =
@@ -18,20 +18,34 @@ class SingleInstanceService {
   SingleInstanceService._internal();
 
   @visibleForTesting
-  factory SingleInstanceService.createForTest({File? customTokenFile}) {
+  factory SingleInstanceService.createForTest({
+    File? customTokenFile,
+    DateTime Function()? clock,
+  }) {
     final service = SingleInstanceService._internal();
     service._overrideTokenFile = customTokenFile;
+    if (clock != null) service._clock = clock;
     return service;
   }
 
   File? _overrideTokenFile;
+  DateTime Function() _clock = DateTime.now;
 
   static final _log = LoggingService.logger('SingleInstanceService');
   static const int _port = 37128;
 
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _serverSubscription;
-  Timer? _heartbeatTimer;
+  late final String _heartbeatTickId =
+      'single_instance_heartbeat_${identityHashCode(this)}';
+  bool _disposed = false;
+  Future<void>? _pendingTokenWrite;
+
+  @visibleForTesting
+  Future<void> flushPendingHeartbeatForTesting() async {
+    await _pendingTokenWrite;
+  }
+
   void Function(String url)? _onUrlListener;
   String? _initialUrl;
   String? _securityToken;
@@ -86,6 +100,7 @@ class SingleInstanceService {
   }
 
   Future<bool> initialize(List<String> args) async {
+    _disposed = false;
     final candidateUrl = extractLaunchUrl(args);
 
     if (kIsWeb ||
@@ -100,7 +115,7 @@ class SingleInstanceService {
     final primaryInfo = await _readTokenFile();
     if (primaryInfo != null) {
       final (token, port, timestamp) = primaryInfo;
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final nowMs = _clock().millisecondsSinceEpoch;
       final isHeartbeatStale = timestamp > 0 && (nowMs - timestamp > 90000);
 
       if (!isHeartbeatStale && await _isPrimaryAlive(port)) {
@@ -155,8 +170,7 @@ class SingleInstanceService {
         final tokenHeader = request.headers.value('X-DMX-Auth-Token');
         final tokenParam = request.uri.queryParameters['token'];
         final token = tokenHeader ?? tokenParam;
-        if (token == null ||
-            !timingSafeEqual(token, _securityToken!)) {
+        if (token == null || !timingSafeEqual(token, _securityToken!)) {
           request.response.statusCode = HttpStatus.forbidden;
           await request.response.close();
           return;
@@ -183,30 +197,46 @@ class SingleInstanceService {
     });
   }
 
+  // FIX-P0-4: Register heartbeat as TickPriority.critical with an unscaled
+  // 30s interval so screen-off / background scaling cannot cause the 90s
+  // staleness threshold to expire while the primary instance is alive.
   void _startHeartbeatTimer() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(
-        BackgroundGate.adaptInterval(const Duration(seconds: 30)), (_) async {
-      await _writeTokenFileWithLock();
-    });
+    TickManager.instance.unregisterTick(_heartbeatTickId);
+    TickManager.instance.registerTick(
+      id: _heartbeatTickId,
+      interval: const Duration(seconds: 30),
+      priority: TickPriority.critical,
+      callback: (_) {
+        if (_disposed || _pendingTokenWrite != null) return;
+        _pendingTokenWrite = _writeTokenFileWithLock().whenComplete(() {
+          _pendingTokenWrite = null;
+        });
+      },
+    );
   }
 
   // FIX-S4: Atomic token file with exclusive file lock
   Future<void> _writeTokenFileWithLock() async {
-    if (_securityToken == null) return;
+    if (_disposed || _securityToken == null) return;
     try {
       await _ensureTokenDirectory();
       final file = _tokenFile;
       final contents =
-          '$_securityToken\n${_server?.port ?? _port}\n${DateTime.now().millisecondsSinceEpoch}';
+          '$_securityToken\n${_server?.port ?? _port}\n${_clock().millisecondsSinceEpoch}';
 
       final raf = await file.open(mode: FileMode.write);
+      var locked = false;
       try {
         await raf.lock(FileLock.exclusive);
+        locked = true;
         await raf.writeString(contents);
         await raf.flush();
       } finally {
-        await raf.unlock();
+        if (locked) {
+          try {
+            await raf.unlock();
+          } catch (_) {}
+        }
         await raf.close();
       }
     } catch (e) {
@@ -306,8 +336,8 @@ class SingleInstanceService {
   }
 
   void dispose() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
+    _disposed = true;
+    TickManager.instance.unregisterTick(_heartbeatTickId);
     _serverSubscription?.cancel();
     _serverSubscription = null;
     _server?.close(force: true);
