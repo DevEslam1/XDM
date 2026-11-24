@@ -1196,13 +1196,18 @@ class TorrentResumeStore {
         if (meta is! Map) continue;
 
         final bitfieldRaw = meta['piecesBitfield'];
-        final piecesTotal = meta['piecesTotal'];
-        final storedPiecesDone = meta['piecesDone'];
+        final bitfield = (bitfieldRaw is List)
+            ? bitfieldRaw
+                .map((b) => b is bool ? b : (b as num).toInt() != 0)
+                .toList()
+            : null;
+        final piecesTotal =
+            (meta['piecesTotal'] as num?)?.toInt() ?? bitfield?.length ?? 0;
+        final storedPiecesDone = (meta['piecesDone'] as num?)?.toInt() ??
+            (bitfield?.where((b) => b).length);
 
-        if (bitfieldRaw != null &&
-            piecesTotal != null &&
-            (piecesTotal as num).toInt() > 0) {
-          return (storedPiecesDone as num?)?.toInt() != actualPiecesDone;
+        if (bitfield != null && bitfield.isNotEmpty && piecesTotal > 0) {
+          return storedPiecesDone != actualPiecesDone;
         }
         return false;
       }

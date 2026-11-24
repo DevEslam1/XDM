@@ -645,11 +645,13 @@ class LibtorrentNativeImpl implements ITorrentNative {
         try {
           final pieceBytes = handle.getPieces();
           if (pieceBytes.isNotEmpty) {
-            pieces = pieceBytes.map((b) => b != 0).toList(growable: false);
-            for (final have in pieces) {
-              if (have) piecesDone++;
-            }
-            if (numPieces <= 0) numPieces = pieces.length;
+            final decoded = decodePiecesAvailability(
+              pieceBytes,
+              expectedNumPieces: numPieces,
+            );
+            pieces = decoded.pieces;
+            piecesDone = decoded.piecesDone;
+            if (numPieces <= 0) numPieces = decoded.numPieces;
           }
         } catch (_) {}
       }
@@ -753,6 +755,62 @@ class LibtorrentNativeImpl implements ITorrentNative {
       }
     }
     return result;
+  }
+
+  /// Decodes piece availability bytes from `TorrentHandle.getPieces()`.
+  ///
+  /// FIX(17): Verified against `libtorrent_dart 1.2.0` source
+  /// (`lib/src/high_level/torrent_handle.dart` & `README.md`): `getPieces()`
+  /// returns one owned byte (`0` or `1`) per piece (`length == numPieces`).
+  /// If a caller or future bridge instead supplies an MSB-first packed
+  /// bitfield (`length == ceil(expectedNumPieces / 8) < expectedNumPieces`),
+  /// unpack bits so `pieces` and `piecesDone` remain exact.
+  static ({List<bool> pieces, int piecesDone, int numPieces})
+      decodePiecesAvailability(
+    Uint8List pieceBytes, {
+    int expectedNumPieces = 0,
+  }) {
+    if (pieceBytes.isEmpty) {
+      return (
+        pieces: const <bool>[],
+        piecesDone: 0,
+        numPieces: expectedNumPieces > 0 ? expectedNumPieces : 0,
+      );
+    }
+
+    final List<bool> pieces;
+    final packedByteLen =
+        expectedNumPieces > 0 ? (expectedNumPieces + 7) ~/ 8 : 0;
+    if (expectedNumPieces > 1 &&
+        pieceBytes.length < expectedNumPieces &&
+        pieceBytes.length == packedByteLen) {
+      // Unpack MSB-first bitfield (bit 0 of byte 0 is 0x80).
+      pieces = List<bool>.generate(expectedNumPieces, (i) {
+        final byte = pieceBytes[i >> 3];
+        final mask = 0x80 >> (i & 7);
+        return (byte & mask) != 0;
+      }, growable: false);
+    } else {
+      final count =
+          expectedNumPieces > 0 && pieceBytes.length > expectedNumPieces
+              ? expectedNumPieces
+              : pieceBytes.length;
+      pieces = List<bool>.generate(
+        count,
+        (i) => pieceBytes[i] != 0,
+        growable: false,
+      );
+    }
+
+    var done = 0;
+    for (final have in pieces) {
+      if (have) done++;
+    }
+    return (
+      pieces: pieces,
+      piecesDone: done,
+      numPieces: expectedNumPieces > 0 ? expectedNumPieces : pieces.length,
+    );
   }
 
   String _basename(String path) {

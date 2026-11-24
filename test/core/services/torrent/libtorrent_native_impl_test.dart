@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:dmx/core/services/torrent/libtorrent_native_impl.dart';
+import 'package:dmx/core/services/torrent_resume_store.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -99,6 +103,130 @@ void main() {
       await native.dispose();
       expect(await native.alertStream.isEmpty, isTrue);
       expect(await native.statusStream.isEmpty, isTrue);
+    });
+  });
+
+  group('FIX(17): getPieces decoding and needsRecheckAfterResume', () {
+    test('decodes libtorrent_dart 1.2.0 per-piece 0/1 byte arrays', () {
+      final raw = Uint8List.fromList([1, 0, 1, 1, 0, 0, 1, 0, 1, 0]);
+      final decoded = LibtorrentNativeImpl.decodePiecesAvailability(
+        raw,
+        expectedNumPieces: 10,
+      );
+      expect(decoded.numPieces, 10);
+      expect(decoded.piecesDone, 5);
+      expect(
+        decoded.pieces,
+        [true, false, true, true, false, false, true, false, true, false],
+      );
+    });
+
+    test('unpacks packed MSB-first bitfields for aligned and unaligned counts',
+        () {
+      // 8 pieces: 0xA5 = 1010_0101 -> [T, F, T, F, F, T, F, T] (4 done)
+      final aligned = LibtorrentNativeImpl.decodePiecesAvailability(
+        Uint8List.fromList([0xA5]),
+        expectedNumPieces: 8,
+      );
+      expect(aligned.numPieces, 8);
+      expect(aligned.piecesDone, 4);
+      expect(
+        aligned.pieces,
+        [true, false, true, false, false, true, false, true],
+      );
+
+      // 10 pieces: 0xB2 (1011_0010), 0x8F (1000_1111 -> only top 2 bits used: T, F)
+      final unaligned = LibtorrentNativeImpl.decodePiecesAvailability(
+        Uint8List.fromList([0xB2, 0x8F]),
+        expectedNumPieces: 10,
+      );
+      expect(unaligned.numPieces, 10);
+      expect(unaligned.piecesDone, 5);
+      expect(
+        unaligned.pieces,
+        [true, false, true, true, false, false, true, false, true, false],
+      );
+    });
+
+    test('handles empty piece buffer while preserving expectedNumPieces', () {
+      final empty = LibtorrentNativeImpl.decodePiecesAvailability(
+        Uint8List(0),
+        expectedNumPieces: 12,
+      );
+      expect(empty.pieces, isEmpty);
+      expect(empty.piecesDone, 0);
+      expect(empty.numPieces, 12);
+    });
+
+    test('needsRecheckAfterResume validates against decoded bitfield counts',
+        () async {
+      final tempDir =
+          await Directory.systemTemp.createTemp('dmx_recheck_bitfield_');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (call) async => tempDir.path,
+      );
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          null,
+        );
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      const sourceUrl =
+          'magnet:?xt=urn:btih:1717171717171717171717171717171717171717';
+      final decoded = LibtorrentNativeImpl.decodePiecesAvailability(
+        Uint8List.fromList([0xB2, 0x80]),
+        expectedNumPieces: 10,
+      );
+      expect(decoded.piecesDone, 5);
+
+      await TorrentResumeStore.saveAndWait(
+        torrentId: 901,
+        sourceUrl: sourceUrl,
+        fetchResumeData: () => Uint8List.fromList([9, 8, 7]),
+        pieceBitfield: decoded.pieces,
+        piecesTotal: decoded.numPieces,
+        piecesDone: decoded.piecesDone,
+      );
+
+      expect(
+        await TorrentResumeStore.needsRecheckAfterResume(
+          sourceUrl,
+          decoded.piecesDone,
+        ),
+        isFalse,
+      );
+      expect(
+        await TorrentResumeStore.needsRecheckAfterResume(
+          sourceUrl,
+          decoded.piecesDone - 1,
+        ),
+        isTrue,
+      );
+
+      // Also verify fallback derivation from bitfield when explicit counts are omitted.
+      const sourceUrlDerived =
+          'magnet:?xt=urn:btih:1818181818181818181818181818181818181818';
+      await TorrentResumeStore.saveAndWait(
+        torrentId: 902,
+        sourceUrl: sourceUrlDerived,
+        fetchResumeData: () => Uint8List.fromList([4, 5, 6]),
+        pieceBitfield: decoded.pieces,
+      );
+      expect(
+        await TorrentResumeStore.needsRecheckAfterResume(sourceUrlDerived, 5),
+        isFalse,
+      );
+      expect(
+        await TorrentResumeStore.needsRecheckAfterResume(sourceUrlDerived, 4),
+        isTrue,
+      );
     });
   });
 }
