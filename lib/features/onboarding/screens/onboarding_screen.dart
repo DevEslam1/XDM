@@ -1,11 +1,13 @@
 import 'dart:math';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
+import '../../../shared/design/dmx_motion.dart';
+import '../../../shared/mixins/pausable_loop_animation.dart';
 import '../../../shared/widgets/dmx_backdrop_filter.dart';
 import '../../../shared/widgets/geometric_grid_background.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
@@ -20,54 +22,67 @@ class OnboardingScreen extends StatefulWidget {
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen>
-    with TickerProviderStateMixin, WidgetsBindingObserver {
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        PausableLoopAnimation<OnboardingScreen> {
   final PageController _pageController = PageController(viewportFraction: 1.0);
   int _currentPage = 0;
   static const int _pageCount = 5;
 
-  late AnimationController _particleController;
-  late AnimationController _pulseController;
+  late final AnimationController _particleController;
+  final ValueNotifier<double> _particleProgress = ValueNotifier<double>(0.0);
+  DateTime _lastParticleFrame = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _reduceMotion = false;
+
+  @override
+  AnimationController get loopController => _particleController;
+
+  @override
+  bool get loopWanted => !_reduceMotion && super.loopWanted;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-
     _particleController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 6),
-    )..repeat(reverse: true);
+    )..addListener(_onParticleTick);
+    startPausableLoop();
+  }
 
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 3500),
-    )..repeat(reverse: true);
+  void _onParticleTick() {
+    if (_reduceMotion) return;
+    final now = DateTime.now();
+    // 30fps cap (~33ms minimum interval between layer repaints).
+    if (now.difference(_lastParticleFrame).inMilliseconds < 33) return;
+    final next = _particleController.value;
+    if ((next - _particleProgress.value).abs() < 0.02) return;
+    _lastParticleFrame = now;
+    _particleProgress.value = next;
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _particleController.stop();
-      _pulseController.stop();
-    } else if (state == AppLifecycleState.resumed) {
-      _particleController.repeat(reverse: true);
-      _pulseController.repeat(reverse: true);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = DmxMotion.shouldReduceMotion(context);
+    if (nextReduce != _reduceMotion) {
+      _reduceMotion = nextReduce;
+      syncPausableLoop();
     }
   }
 
   void _triggerHaptic(SettingsProvider settings) {
-    if (settings.vibration) {
-      HapticFeedback.lightImpact();
-    }
+    HapticHelper.lightImpact(settings);
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _pageController.dispose();
+    stopPausableLoop();
+    _particleController.removeListener(_onParticleTick);
     _particleController.dispose();
-    _pulseController.dispose();
+    _particleProgress.dispose();
+    _pageController.dispose();
     super.dispose();
   }
 
@@ -92,6 +107,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final isDark = settings.isDarkMode;
+    final reduceMotion = DmxMotion.shouldReduceMotion(context);
+    if (reduceMotion != _reduceMotion) {
+      _reduceMotion = reduceMotion;
+      syncPausableLoop();
+    }
     final secClr =
         isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary;
     final currentAccent = _getAccentColor(isDark, _currentPage);
@@ -112,101 +132,83 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 Expanded(
                   child: Stack(
                     children: [
-                      // Ambient floating particles
-                      AnimatedBuilder(
-                        animation: _particleController,
-                        builder: (context, _) {
-                          return CustomPaint(
-                            size: Size.infinite,
-                            painter: _FloatingParticlesPainter(
-                              progress: _particleController.value,
-                              color: currentAccent,
-                              isDark: isDark,
-                            ),
-                          );
-                        },
-                      ),
-
-                      // Ambient glow orb behind content
-                      AnimatedBuilder(
-                        animation: _pulseController,
-                        builder: (context, _) {
-                          return Center(
-                            child: Container(
-                              width: 260 + (_pulseController.value * 40),
-                              height: 260 + (_pulseController.value * 40),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: RadialGradient(
-                                  colors: [
-                                    currentAccent.withValues(alpha: 0.08),
-                                    currentAccent.withValues(alpha: 0.02),
-                                    Colors.transparent,
-                                  ],
-                                ),
+                      // Shared 30fps-capped, RepaintBoundary-isolated particle layer
+                      if (!reduceMotion)
+                        Positioned.fill(
+                          child: ExcludeSemantics(
+                            child: RepaintBoundary(
+                              child: ValueListenableBuilder<double>(
+                                valueListenable: _particleProgress,
+                                builder: (context, progress, _) {
+                                  return CustomPaint(
+                                    size: Size.infinite,
+                                    painter: OnboardingFloatingParticlesPainter(
+                                      progress: progress,
+                                      color: currentAccent,
+                                      isDark: isDark,
+                                    ),
+                                  );
+                                },
                               ),
                             ),
-                          );
-                        },
+                          ),
+                        ),
+
+                      // Ambient glow orb behind content (driven by shared layer)
+                      Positioned.fill(
+                        child: ExcludeSemantics(
+                          child: RepaintBoundary(
+                            child: ValueListenableBuilder<double>(
+                              valueListenable: _particleProgress,
+                              builder: (context, progress, _) {
+                                final pulse = reduceMotion
+                                    ? 0.0
+                                    : sin(progress * pi * 2).abs();
+                                return Center(
+                                  child: Container(
+                                    width: 260 + (pulse * 40),
+                                    height: 260 + (pulse * 40),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: RadialGradient(
+                                        colors: [
+                                          currentAccent.withValues(alpha: 0.08),
+                                          currentAccent.withValues(alpha: 0.02),
+                                          Colors.transparent,
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
                       ),
 
-                      // ─── Main PageView ───
-                      PageView(
+                      // ─── Main PageView.builder (per-page TickerMode gating) ───
+                      PageView.builder(
                         controller: _pageController,
+                        itemCount: _pageCount,
                         physics: const BouncingScrollPhysics(
                           parent: AlwaysScrollableScrollPhysics(),
                         ),
                         onPageChanged: (page) {
                           setState(() => _currentPage = page);
-                          _triggerHaptic(settings);
-                          if (settings.vibration) {
-                            HapticFeedback.selectionClick();
-                          }
+                          HapticHelper.selectionClick(settings);
                         },
-                        children: [
-                          _buildPage(
-                            title: L10n.of(context, 'onboarding_title_0'),
-                            subtitle: L10n.of(context, 'onboarding_sub_0'),
-                            accentColor: currentAccent,
-                            pageIndex: 0,
-                            graphic: _QuickSetupCard(
-                              accentColor: currentAccent,
+                        itemBuilder: (context, index) {
+                          final isActive = index == _currentPage;
+                          final pageAccent = _getAccentColor(isDark, index);
+                          return TickerMode(
+                            enabled: !reduceMotion && isActive,
+                            child: _buildPageForIndex(
+                              context,
+                              index,
+                              pageAccent,
                             ),
-                            tagline: 'PERSONALIZE',
-                          ),
-                          _buildPage(
-                            title: L10n.of(context, 'onboarding_title_1'),
-                            subtitle: L10n.of(context, 'onboarding_sub_1'),
-                            accentColor: currentAccent,
-                            pageIndex: 1,
-                            graphic: const _SpeedometerGraphic(),
-                            tagline: 'MULTI-THREADED ENGINE',
-                          ),
-                          _buildPage(
-                            title: L10n.of(context, 'onboarding_title_2'),
-                            subtitle: L10n.of(context, 'onboarding_sub_2'),
-                            accentColor: currentAccent,
-                            pageIndex: 2,
-                            graphic: const _PlatformGridGraphic(),
-                            tagline: 'YOUTUBE & BEYOND',
-                          ),
-                          _buildPage(
-                            title: L10n.of(context, 'onboarding_title_3'),
-                            subtitle: L10n.of(context, 'onboarding_sub_3'),
-                            accentColor: currentAccent,
-                            pageIndex: 3,
-                            graphic: const _TorrentGraphic(),
-                            tagline: 'BITTORRENT POWER',
-                          ),
-                          _buildPage(
-                            title: L10n.of(context, 'onboarding_title_4'),
-                            subtitle: L10n.of(context, 'onboarding_sub_4'),
-                            accentColor: currentAccent,
-                            pageIndex: 4,
-                            graphic: const _ControlPanelGraphic(),
-                            tagline: 'FULL CONTROL',
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -220,6 +222,55 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         ),
       ),
     );
+  }
+
+  Widget _buildPageForIndex(
+    BuildContext context,
+    int index,
+    Color pageAccent,
+  ) {
+    return switch (index) {
+      0 => _buildPage(
+          title: L10n.of(context, 'onboarding_title_0'),
+          subtitle: L10n.of(context, 'onboarding_sub_0'),
+          accentColor: pageAccent,
+          pageIndex: 0,
+          graphic: _QuickSetupCard(accentColor: pageAccent),
+          tagline: 'PERSONALIZE',
+        ),
+      1 => _buildPage(
+          title: L10n.of(context, 'onboarding_title_1'),
+          subtitle: L10n.of(context, 'onboarding_sub_1'),
+          accentColor: pageAccent,
+          pageIndex: 1,
+          graphic: const _SpeedometerGraphic(),
+          tagline: 'MULTI-THREADED ENGINE',
+        ),
+      2 => _buildPage(
+          title: L10n.of(context, 'onboarding_title_2'),
+          subtitle: L10n.of(context, 'onboarding_sub_2'),
+          accentColor: pageAccent,
+          pageIndex: 2,
+          graphic: const _PlatformGridGraphic(),
+          tagline: 'YOUTUBE & BEYOND',
+        ),
+      3 => _buildPage(
+          title: L10n.of(context, 'onboarding_title_3'),
+          subtitle: L10n.of(context, 'onboarding_sub_3'),
+          accentColor: pageAccent,
+          pageIndex: 3,
+          graphic: const _TorrentGraphic(),
+          tagline: 'BITTORRENT POWER',
+        ),
+      _ => _buildPage(
+          title: L10n.of(context, 'onboarding_title_4'),
+          subtitle: L10n.of(context, 'onboarding_sub_4'),
+          accentColor: pageAccent,
+          pageIndex: 4,
+          graphic: const _ControlPanelGraphic(),
+          tagline: 'FULL CONTROL',
+        ),
+    };
   }
 
   Widget _buildHeader(
@@ -237,9 +288,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           Row(
             children: [
               // Animated logo mark
-              AnimatedBuilder(
-                animation: _pulseController,
-                builder: (context, _) {
+              ValueListenableBuilder<double>(
+                valueListenable: _particleProgress,
+                builder: (context, progress, _) {
+                  final pulse =
+                      _reduceMotion ? 0.0 : sin(progress * pi * 2).abs();
                   return Container(
                     width: 28,
                     height: 28,
@@ -253,9 +306,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       boxShadow: [
                         BoxShadow(
                           color: accent.withValues(
-                            alpha: 0.3 + (_pulseController.value * 0.2),
+                            alpha: 0.3 + (pulse * 0.2),
                           ),
-                          blurRadius: 8 + (_pulseController.value * 4),
+                          blurRadius: 8 + (pulse * 4),
                           spreadRadius: 0,
                         ),
                       ],
@@ -386,8 +439,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       final isActive = _currentPage == index;
 
                       return AnimatedContainer(
-                        duration: const Duration(milliseconds: 400),
-                        curve: Curves.easeOutCubic,
+                        duration: DmxMotion.effectiveDuration(
+                          context,
+                          DmxMotion.slow,
+                        ),
+                        curve: DmxMotion.standard,
                         width: isActive ? 28 : 8,
                         height: 8,
                         margin: const EdgeInsetsDirectional.only(end: 6.0),
@@ -443,13 +499,22 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       ? (isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen)
                       : accent,
                   onPressed: () {
-                    _triggerHaptic(settings);
                     if (_currentPage < _pageCount - 1) {
-                      _pageController.nextPage(
-                        duration: const Duration(milliseconds: 500),
-                        curve: Curves.easeInOutCubicEmphasized,
+                      _triggerHaptic(settings);
+                      final duration = DmxMotion.effectiveDuration(
+                        context,
+                        DmxMotion.slow,
                       );
+                      if (duration == Duration.zero) {
+                        _pageController.jumpToPage(_currentPage + 1);
+                      } else {
+                        _pageController.nextPage(
+                          duration: duration,
+                          curve: DmxMotion.standard,
+                        );
+                      }
                     } else {
+                      HapticHelper.mediumImpact(settings);
                       settings.setShowOnboarding(false);
                       if (mounted) {
                         Navigator.of(context).pushReplacement(
@@ -675,7 +740,11 @@ class _LineData {
   const _LineData(this.x1, this.y1, this.x2, this.y2);
 }
 
-class _FloatingParticlesPainter extends CustomPainter {
+/// Shared ambient floating particles painter for [OnboardingScreen].
+///
+/// Repaints only when [progress] advances by at least `0.02` (or when
+/// [color] / [isDark] changes).
+class OnboardingFloatingParticlesPainter extends CustomPainter {
   final double progress;
   final Color color;
   final bool isDark;
@@ -705,7 +774,7 @@ class _FloatingParticlesPainter extends CustomPainter {
     });
   }();
 
-  _FloatingParticlesPainter({
+  OnboardingFloatingParticlesPainter({
     required this.progress,
     required this.color,
     required this.isDark,
@@ -755,7 +824,11 @@ class _FloatingParticlesPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant OnboardingFloatingParticlesPainter oldDelegate) {
+    return (progress - oldDelegate.progress).abs() >= 0.02 - 1e-9 ||
+        color != oldDelegate.color ||
+        isDark != oldDelegate.isDark;
+  }
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -1273,152 +1346,155 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
         final netProgress = _networkController.value;
         final dlProgress = _progressController.value;
 
-        return SizedBox(
-          width: 250,
-          height: 210,
-          child: Column(
-            children: [
-              // Network visualization
-              SizedBox(
-                height: 75,
-                child: CustomPaint(
-                  size: const Size(250, 75),
-                  painter: _TorrentNetworkPainter(
-                    progress: netProgress,
-                    color: color,
-                    isDark: isDark,
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(
+            width: 300,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Network visualization
+                SizedBox(
+                  height: 75,
+                  child: CustomPaint(
+                    size: const Size(250, 75),
+                    painter: _TorrentNetworkPainter(
+                      progress: netProgress,
+                      color: color,
+                      isDark: isDark,
+                    ),
                   ),
                 ),
-              ),
 
-              const SizedBox(height: 8),
+                const SizedBox(height: 8),
 
-              // Stats row
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _buildStatChip(
-                    Icons.arrow_upward_rounded,
-                    '${(netProgress * 42).floor()}',
-                    'SEEDS',
-                    color,
-                    isDark,
-                  ),
-                  const SizedBox(width: 12),
-                  _buildStatChip(
-                    Icons.arrow_downward_rounded,
-                    '${(netProgress * 28).floor()}',
-                    'PEERS',
-                    color,
-                    isDark,
-                  ),
-                  const SizedBox(width: 12),
-                  _buildStatChip(
-                    Icons.speed_rounded,
-                    (netProgress * 18.4).toStringAsFixed(1),
-                    'MB/S',
-                    color,
-                    isDark,
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 8),
-
-              // Download progress bar
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: color.withValues(alpha: 0.15),
-                    width: 0.8,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                // Stats row
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.insert_drive_file_rounded,
-                              color: color,
-                              size: 14,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'ubuntu_24.04.iso',
-                              style: TextStyle(
-                                fontFamily: 'Space Grotesk',
-                                fontSize: 9,
-                                fontWeight: FontWeight.w600,
-                                color: isDark
-                                    ? AppTheme.textPrimary
-                                    : AppTheme.lightTextPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          '${(dlProgress * 100).toStringAsFixed(0)}%',
-                          style: TextStyle(
-                            fontFamily: 'Space Grotesk',
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            color: color,
-                          ),
-                        ),
-                      ],
+                    _buildStatChip(
+                      Icons.arrow_upward_rounded,
+                      '${(netProgress * 42).floor()}',
+                      'SEEDS',
+                      color,
+                      isDark,
                     ),
-                    const SizedBox(height: 8),
-                    // Progress bar
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: SizedBox(
-                        height: 5,
-                        child: LinearProgressIndicator(
-                          value: dlProgress,
-                          backgroundColor: color.withValues(alpha: 0.1),
-                          valueColor: AlwaysStoppedAnimation<Color>(color),
-                        ),
-                      ),
+                    const SizedBox(width: 10),
+                    _buildStatChip(
+                      Icons.arrow_downward_rounded,
+                      '${(netProgress * 28).floor()}',
+                      'PEERS',
+                      color,
+                      isDark,
                     ),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '${(dlProgress * 4.7).toStringAsFixed(1)} / 4.7 GB',
-                          style: TextStyle(
-                            fontFamily: 'Space Grotesk',
-                            fontSize: 8,
-                            color: (isDark
-                                    ? AppTheme.textMuted
-                                    : AppTheme.lightTextMuted)
-                                .withValues(alpha: 0.7),
-                          ),
-                        ),
-                        Text(
-                          'ETA: ${((1 - dlProgress) * 12).toStringAsFixed(0)} min',
-                          style: TextStyle(
-                            fontFamily: 'Space Grotesk',
-                            fontSize: 8,
-                            color: (isDark
-                                    ? AppTheme.textMuted
-                                    : AppTheme.lightTextMuted)
-                                .withValues(alpha: 0.7),
-                          ),
-                        ),
-                      ],
+                    const SizedBox(width: 10),
+                    _buildStatChip(
+                      Icons.speed_rounded,
+                      (netProgress * 18.4).toStringAsFixed(1),
+                      'MB/S',
+                      color,
+                      isDark,
                     ),
                   ],
                 ),
-              ),
-            ],
+
+                const SizedBox(height: 8),
+
+                // Download progress bar
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: color.withValues(alpha: 0.15),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.insert_drive_file_rounded,
+                                color: color,
+                                size: 14,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'ubuntu_24.04.iso',
+                                style: TextStyle(
+                                  fontFamily: 'Space Grotesk',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? AppTheme.textPrimary
+                                      : AppTheme.lightTextPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            '${(dlProgress * 100).toStringAsFixed(0)}%',
+                            style: TextStyle(
+                              fontFamily: 'Space Grotesk',
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: color,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      // Progress bar
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: SizedBox(
+                          height: 5,
+                          child: LinearProgressIndicator(
+                            value: dlProgress,
+                            backgroundColor: color.withValues(alpha: 0.1),
+                            valueColor: AlwaysStoppedAnimation<Color>(color),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${(dlProgress * 4.7).toStringAsFixed(1)} / 4.7 GB',
+                            style: TextStyle(
+                              fontFamily: 'Space Grotesk',
+                              fontSize: 11,
+                              color: (isDark
+                                      ? AppTheme.textMuted
+                                      : AppTheme.lightTextMuted)
+                                  .withValues(alpha: 0.7),
+                            ),
+                          ),
+                          Text(
+                            'ETA: ${((1 - dlProgress) * 12).toStringAsFixed(0)} min',
+                            style: TextStyle(
+                              fontFamily: 'Space Grotesk',
+                              fontSize: 11,
+                              color: (isDark
+                                      ? AppTheme.textMuted
+                                      : AppTheme.lightTextMuted)
+                                  .withValues(alpha: 0.7),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -1444,13 +1520,13 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: color, size: 10),
+              Icon(icon, color: color, size: 11),
               const SizedBox(width: 3),
               Text(
                 value,
                 style: TextStyle(
                   fontFamily: 'Space Grotesk',
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: FontWeight.w800,
                   color:
                       isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
@@ -1463,11 +1539,11 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
             label,
             style: TextStyle(
               fontFamily: 'Space Grotesk',
-              fontSize: 6.5,
+              fontSize: 11,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.8,
+              letterSpacing: 0.6,
               color: (isDark ? AppTheme.textMuted : AppTheme.lightTextMuted)
-                  .withValues(alpha: 0.6),
+                  .withValues(alpha: 0.7),
             ),
           ),
         ],
@@ -1498,7 +1574,8 @@ class _TorrentNetworkPainter extends CustomPainter {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
     canvas.drawCircle(center, 6, centerPaint);
 
-    final innerPaint = Paint()..color = isDark ? Colors.black : Colors.white;
+    final innerPaint = Paint()
+      ..color = isDark ? AppTheme.background : AppTheme.lightSurface;
     canvas.drawCircle(center, 3, innerPaint);
 
     // Peer nodes
@@ -1656,7 +1733,7 @@ class _ControlPanelGraphicState extends State<_ControlPanelGraphic>
                               _controls[index].label,
                               style: TextStyle(
                                 fontFamily: 'Space Grotesk',
-                                fontSize: 7,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: isActive
                                     ? color
@@ -1686,82 +1763,92 @@ class _ControlPanelGraphicState extends State<_ControlPanelGraphic>
                       width: 0.8,
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Category icons with sequential highlight
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: List.generate(_categoryIcons.length, (index) {
-                          final highlightStart = index * 0.18;
-                          final highlightEnd = highlightStart + 0.15;
-                          final isHighlighted = progress >= highlightStart &&
-                              progress <= highlightEnd;
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: 220,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Category icons with sequential highlight
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children:
+                                List.generate(_categoryIcons.length, (index) {
+                              final highlightStart = index * 0.18;
+                              final highlightEnd = highlightStart + 0.15;
+                              final isHighlighted =
+                                  progress >= highlightStart &&
+                                      progress <= highlightEnd;
 
-                          return AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.all(7),
-                            decoration: BoxDecoration(
-                              color: isHighlighted
-                                  ? color.withValues(alpha: 0.15)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isHighlighted
-                                    ? color.withValues(alpha: 0.5)
-                                    : color.withValues(alpha: 0.08),
-                                width: 0.8,
-                              ),
-                              boxShadow: isHighlighted
-                                  ? [
-                                      BoxShadow(
-                                        color: color.withValues(alpha: 0.15),
-                                        blurRadius: 6,
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Icon(
-                              _categoryIcons[index],
-                              color: isHighlighted
-                                  ? color
-                                  : (isDark
-                                          ? AppTheme.textMuted
-                                          : AppTheme.lightTextMuted)
-                                      .withValues(alpha: 0.4),
-                              size: 16,
-                            ),
-                          );
-                        }),
-                      ),
+                              return AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: isHighlighted
+                                      ? color.withValues(alpha: 0.15)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isHighlighted
+                                        ? color.withValues(alpha: 0.5)
+                                        : color.withValues(alpha: 0.08),
+                                    width: 0.8,
+                                  ),
+                                  boxShadow: isHighlighted
+                                      ? [
+                                          BoxShadow(
+                                            color:
+                                                color.withValues(alpha: 0.15),
+                                            blurRadius: 6,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                                child: Icon(
+                                  _categoryIcons[index],
+                                  color: isHighlighted
+                                      ? color
+                                      : (isDark
+                                              ? AppTheme.textMuted
+                                              : AppTheme.lightTextMuted)
+                                          .withValues(alpha: 0.4),
+                                  size: 16,
+                                ),
+                              );
+                            }),
+                          ),
 
-                      const SizedBox(height: 12),
+                          const SizedBox(height: 12),
 
-                      // Toggle rows
-                      _buildToggleRow(
-                        Icons.wifi_rounded,
-                        'Wi-Fi only',
-                        toggleVal > 0.5,
-                        color,
-                        isDark,
+                          // Toggle rows
+                          _buildToggleRow(
+                            Icons.wifi_rounded,
+                            'Wi-Fi only',
+                            toggleVal > 0.5,
+                            color,
+                            isDark,
+                          ),
+                          const SizedBox(height: 8),
+                          _buildToggleRow(
+                            Icons.nightlight_rounded,
+                            'Night: 11PM – 7AM',
+                            toggleVal <= 0.5,
+                            color,
+                            isDark,
+                          ),
+                          const SizedBox(height: 8),
+                          _buildToggleRow(
+                            Icons.fingerprint_rounded,
+                            'Biometric lock',
+                            true,
+                            color,
+                            isDark,
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                      _buildToggleRow(
-                        Icons.nightlight_rounded,
-                        'Night: 11PM – 7AM',
-                        toggleVal <= 0.5,
-                        color,
-                        isDark,
-                      ),
-                      const SizedBox(height: 8),
-                      _buildToggleRow(
-                        Icons.fingerprint_rounded,
-                        'Biometric lock',
-                        true,
-                        color,
-                        isDark,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1788,7 +1875,7 @@ class _ControlPanelGraphicState extends State<_ControlPanelGraphic>
             label,
             style: TextStyle(
               fontFamily: 'Space Grotesk',
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w500,
               color:
                   isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary,
@@ -1818,7 +1905,9 @@ class _ControlPanelGraphicState extends State<_ControlPanelGraphic>
           ),
           child: AnimatedAlign(
             duration: const Duration(milliseconds: 300),
-            alignment: isOn ? Alignment.centerRight : Alignment.centerLeft,
+            alignment: isOn
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
             child: Container(
               width: 11,
               height: 11,
@@ -1853,7 +1942,7 @@ class _QuickSetupCard extends StatelessWidget {
   const _QuickSetupCard({required this.accentColor});
 
   void _haptic(SettingsProvider settings) {
-    if (settings.vibration) HapticFeedback.selectionClick();
+    HapticHelper.selectionClick(settings);
   }
 
   @override
@@ -1963,7 +2052,7 @@ class _QuickSetupCard extends StatelessWidget {
       text,
       style: TextStyle(
         fontFamily: 'Space Grotesk',
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 1.2,
         color: color,
@@ -1998,11 +2087,12 @@ class _SegmentedSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final unselectedClr =
         isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary;
+    final selectedInk = AppTheme.inkOn(accent);
 
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: (isDark ? Colors.white : Colors.black).withValues(
+        color: AppTheme.textPrimaryOf(isDark).withValues(
           alpha: isDark ? 0.04 : 0.03,
         ),
         borderRadius: BorderRadius.circular(12),
@@ -2016,8 +2106,8 @@ class _SegmentedSelector extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: () => onSelected(o.value),
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
+                duration: DmxMotion.effectiveDuration(context, DmxMotion.base),
+                curve: DmxMotion.standard,
                 margin: const EdgeInsets.symmetric(horizontal: 2),
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: BoxDecoration(
@@ -2045,7 +2135,7 @@ class _SegmentedSelector extends StatelessWidget {
                           o.icon,
                           size: 13,
                           color: selected
-                              ? Colors.white
+                              ? selectedInk
                               : unselectedClr.withValues(alpha: 0.7),
                         ),
                         const SizedBox(width: 5),
@@ -2056,7 +2146,7 @@ class _SegmentedSelector extends StatelessWidget {
                           fontFamily: 'Space Grotesk',
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: selected ? Colors.white : unselectedClr,
+                          color: selected ? selectedInk : unselectedClr,
                         ),
                       ),
                     ],
@@ -2069,4 +2159,4 @@ class _SegmentedSelector extends StatelessWidget {
       ),
     );
   }
-}
+}

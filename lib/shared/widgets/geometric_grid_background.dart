@@ -1,5 +1,4 @@
-// FIX-P1: GeometricGridBackground — Pause animation when backgrounded and guard ref counting
-import 'dart:async';
+// FIX-P1: GeometricGridBackground — Pause animation when backgrounded
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -13,128 +12,6 @@ import '../../core/services/performance_monitor.dart';
 import '../../core/services/power_monitor.dart';
 import '../../features/downloads/provider/download_provider.dart';
 import '../../features/settings/provider/settings_provider.dart';
-
-/// Shared ambient animation state — one timer drives all background instances.
-class AmbientProgress with WidgetsBindingObserver {
-  AmbientProgress() {
-    WidgetsBinding.instance.addObserver(this);
-    PowerMonitor.throttleFactorNotifier.addListener(_onPowerThrottleChanged);
-    _screenStateSub = PowerMonitor.screenStateStream.listen((screenOn) {
-      if (!screenOn) {
-        _stopTimer();
-      } else if (_refCount > 0 &&
-          !_isBackgrounded &&
-          !DownloadEngine.isInBackground) {
-        _startTimer();
-      }
-    });
-  }
-
-  static final AmbientProgress instance = AmbientProgress();
-
-  final ValueNotifier<double> progress = ValueNotifier<double>(0);
-  Timer? _timer;
-  StreamSubscription<bool>? _screenStateSub;
-  int _refCount = 0;
-  int get refCount => _refCount;
-  final _startTime = DateTime.now();
-  bool _isBackgrounded = false;
-
-  void _onPowerThrottleChanged() {
-    if (_timer != null) {
-      _stopTimer();
-      _startTimer();
-    }
-  }
-
-  void addRef() {
-    _refCount++;
-    _startTimer();
-  }
-
-  void stopAll() {
-    _stopTimer();
-  }
-
-  void restartIfMounted() {
-    if (_refCount > 0 &&
-        !_isBackgrounded &&
-        !PowerMonitor.screenOff &&
-        !DownloadEngine.isInBackground) {
-      _startTimer();
-    }
-  }
-
-  void _startTimer() {
-    if (!BackgroundGate.allowHeavyOps ||
-        _isBackgrounded ||
-        DownloadEngine.isInBackground ||
-        PowerMonitor.screenOff ||
-        _refCount <= 0) {
-      _stopTimer();
-      return;
-    }
-    // FIX P1-1: Reduce repaint frequency from 1s to 30s
-    const int intervalMs = 30000;
-    _timer ??= Timer.periodic(const Duration(milliseconds: intervalMs), (_) {
-      if (!BackgroundGate.allowHeavyOps ||
-          _isBackgrounded ||
-          DownloadEngine.isInBackground ||
-          PowerMonitor.screenOff ||
-          _refCount <= 0) {
-        _stopTimer();
-        return;
-      }
-      final elapsed =
-          DateTime.now().difference(_startTime).inMilliseconds / 1000;
-      final newVal = (elapsed / 30) % 1.0;
-      if ((newVal - progress.value).abs() >= 0.05) {
-        progress.value = newVal;
-      }
-    });
-  }
-
-  void removeRef() {
-    if (_refCount <= 0) {
-      // Already zero — do NOT go negative (FIX-03 regression guard)
-      return;
-    }
-    _refCount--;
-    if (_refCount == 0) {
-      _stopTimer();
-    }
-  }
-
-  void _stopTimer() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
-  void dispose() {
-    _stopTimer();
-    _screenStateSub?.cancel();
-    _screenStateSub = null;
-    WidgetsBinding.instance.removeObserver(this);
-    PowerMonitor.throttleFactorNotifier.removeListener(_onPowerThrottleChanged);
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached) {
-      dispose();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.hidden) {
-      _isBackgrounded = true;
-      _stopTimer();
-    } else if (state == AppLifecycleState.resumed) {
-      _isBackgrounded = false;
-      if (_refCount > 0 && !PowerMonitor.screenOff) {
-        _startTimer();
-      }
-    }
-  }
-}
 
 class GeometricGridBackground extends StatefulWidget {
   static bool enabled = true;
@@ -289,7 +166,8 @@ class _GeometricGridBackgroundState extends State<GeometricGridBackground>
               child: AnimatedBuilder(
                 animation: _controller,
                 builder: (context, _) {
-                  return CustomPaint(
+                  return ExcludeSemantics(
+                      child: CustomPaint(
                     painter: _AmbientBlobPainter(
                       progress: _controller.value,
                       isDark: isDark,
@@ -299,7 +177,7 @@ class _GeometricGridBackgroundState extends State<GeometricGridBackground>
                       blueClr: blueClr,
                     ),
                     size: Size.infinite,
-                  );
+                  ));
                 },
               ),
             ),

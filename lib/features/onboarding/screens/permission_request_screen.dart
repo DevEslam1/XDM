@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -12,13 +11,72 @@ import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/permission_service.dart';
+import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/widgets/geometric_grid_background.dart';
 import '../../../shared/widgets/main_navigation_container.dart';
 import '../../settings/provider/settings_provider.dart';
 
 class PermissionRequestScreen extends StatefulWidget {
-  const PermissionRequestScreen({super.key});
+  @visibleForTesting
+  final Future<Uri?> Function({String? dialogTitle, String? initialDirectory})?
+      pickDirectoryOverride;
+
+  const PermissionRequestScreen({
+    super.key,
+    this.pickDirectoryOverride,
+  });
+
+  /// Resolves a picked [Uri] from `FilePicker.pickDirectory` into a usable
+  /// local directory path when possible, or preserves the `content://` URI
+  /// without ever throwing on `Directory('content://...')`.
+  @visibleForTesting
+  static Future<String> resolvePickedDirectoryPath(
+    Uri uri, {
+    Future<bool> Function(String path)? ensureDirectoryExists,
+  }) async {
+    Future<bool> checkOrCreate(String path) async {
+      if (ensureDirectoryExists != null) {
+        return ensureDirectoryExists(path);
+      }
+      try {
+        final dir = Directory(path);
+        if (await dir.exists()) return true;
+        await dir.create(recursive: true);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (uri.scheme == 'file') {
+      final path = uri.toFilePath();
+      await checkOrCreate(path);
+      return path;
+    }
+
+    if (uri.scheme == 'content' &&
+        uri.authority == 'com.android.externalstorage.documents') {
+      final segments = uri.pathSegments;
+      final treeIdx = segments.indexOf('tree');
+      if (treeIdx != -1 && treeIdx + 1 < segments.length) {
+        final docId = segments[treeIdx + 1];
+        final colonIdx = docId.indexOf(':');
+        if (colonIdx > 0) {
+          final volume = docId.substring(0, colonIdx);
+          final rel = docId.substring(colonIdx + 1);
+          final base =
+              volume == 'primary' ? '/storage/emulated/0' : '/storage/$volume';
+          final candidate = rel.isEmpty ? base : '$base/$rel';
+          if (await checkOrCreate(candidate)) {
+            return candidate;
+          }
+        }
+      }
+    }
+
+    return uri.toString();
+  }
 
   @override
   State<PermissionRequestScreen> createState() =>
@@ -87,19 +145,21 @@ class _PermissionRequestScreenState extends State<PermissionRequestScreen>
       if (!kIsWeb && Platform.isAndroid) {
         initialDir = '/storage/emulated/0/Download';
       } else {
-        final dl = await getDownloadsDirectory();
-        initialDir = dl?.path;
+        try {
+          final dl = await getDownloadsDirectory();
+          initialDir = dl?.path;
+        } catch (_) {
+          initialDir = null;
+        }
       }
-      final uri = await FilePicker.pickDirectory(
+      final picker = widget.pickDirectoryOverride ?? FilePicker.pickDirectory;
+      final uri = await picker(
         dialogTitle: dialogTitle,
         initialDirectory: initialDir,
       );
       if (uri != null && mounted) {
-        final xdmPath = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
-        final xdmDir = Directory(xdmPath);
-        if (!await xdmDir.exists()) {
-          await xdmDir.create(recursive: true);
-        }
+        final xdmPath =
+            await PermissionRequestScreen.resolvePickedDirectoryPath(uri);
         await settingsProvider.setCustomDownloadPath(xdmPath);
         if (mounted) setState(() => _downloadPath = xdmPath);
       }
@@ -247,9 +307,7 @@ class _PermissionRequestScreenState extends State<PermissionRequestScreen>
   void _continueToApp() {
     if (_isNavigating || !_folderChosen) return;
     _isNavigating = true;
-    if (context.read<SettingsProvider>().vibration) {
-      HapticFeedback.mediumImpact();
-    }
+    HapticHelper.mediumImpact(context.read<SettingsProvider>());
     if (mounted) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const MainNavigationContainer()),
@@ -569,7 +627,8 @@ class _PermissionCard extends StatelessWidget {
                   ),
                 ],
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
                   child: ElevatedButton(
                     onPressed:
                         isPermanentlyDenied ? openAppSettings : onRequest,

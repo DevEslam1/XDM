@@ -140,8 +140,8 @@ class TorrentSessionManager {
 
     int newId = -1;
     if (task.url.startsWith('magnet:')) {
-      newId = _torrentService.addMagnet(task.url, saveDir,
-          resumeData: resumeBytes);
+      newId =
+          _torrentService.addMagnet(task.url, saveDir, resumeData: resumeBytes);
     } else {
       String torrentPath = task.url;
       if (torrentPath.startsWith('file://')) {

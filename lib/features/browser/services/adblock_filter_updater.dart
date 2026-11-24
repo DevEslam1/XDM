@@ -287,9 +287,8 @@ class AdBlockFilterUpdater {
   Set<String> get allTrackingDomains => _downloadedTrackingDomains;
 
   /// User-configured Site Shield allowlist (sites where the user disabled ad blocking).
-  Set<String> get userAllowListedDomains =>
-      _cachedUserAllowListedDomains ??=
-          Set.unmodifiable(_userAllowListedDomains);
+  Set<String> get userAllowListedDomains => _cachedUserAllowListedDomains ??=
+      Set.unmodifiable(_userAllowListedDomains);
 
   /// Combined allowlist (user allowlist + global filter-list `@@||host^` exceptions).
   /// Cached and invalidated only on mutation to avoid O(N) set allocation per request.
@@ -448,7 +447,8 @@ class AdBlockFilterUpdater {
     final (normalized, _) = normalizeHostAndPath(domain);
     if (normalized.isEmpty) return;
     final removedNormalized = _userAllowListedDomains.remove(normalized);
-    final removedRaw = _userAllowListedDomains.remove(domain.trim().toLowerCase());
+    final removedRaw =
+        _userAllowListedDomains.remove(domain.trim().toLowerCase());
     if (removedNormalized || removedRaw) {
       _invalidateAllowListCaches();
       unawaited(persistUserAllowList());
@@ -1031,7 +1031,8 @@ class AdBlockFilterUpdater {
 
     staging.urlPatterns.addAll(parsed.urlPatterns);
     staging.exactPathPatterns.addAll(parsed.exactPathPatterns);
-    changedPatterns.addAll(parsed.urlPatterns.where((pat) => pat.contains('*')));
+    changedPatterns
+        .addAll(parsed.urlPatterns.where((pat) => pat.contains('*')));
   }
 
   Future<({Set<String> blocked, Set<String> excepted})> _parseFilterLines(

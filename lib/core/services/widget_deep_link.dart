@@ -8,9 +8,12 @@ import '../../features/downloads/models/download_task.dart';
 import '../../features/downloads/provider/download_provider.dart';
 import '../../features/settings/provider/settings_provider.dart';
 import '../../features/settings/screens/settings_screen.dart';
+import '../../shared/widgets/dmx_bottom_sheet.dart';
 import '../../shared/widgets/themed_snackbar.dart';
 import '../app_theme.dart';
 import '../utils/file_opener.dart';
+import '../utils/haptic_helper.dart';
+import '../utils/localization.dart';
 import '../utils/url_utils.dart';
 import 'share_url_handler.dart';
 import 'widget_data_bridge.dart';
@@ -253,7 +256,7 @@ class WidgetDeepLinkHandler {
       case 'apks':
         normalizedName = 'APK';
         icon = Icons.android_outlined;
-        color = const Color(0xFFF15BB5);
+        color = AppTheme.accentMagenta;
         break;
       default:
         normalizedName = categoryName;
@@ -341,14 +344,94 @@ class WidgetDeepLinkHandler {
     ShareUrlHandler.handle(ctx, url, isShareLaunch: false, prefilledName: name);
   }
 
-  static void _toggleAll({required bool pause}) {
+  static Future<void> _toggleAll({required bool pause}) async {
     final ctx = navigatorKey?.currentContext;
     if (ctx == null) return;
     final provider = Provider.of<DownloadProvider>(ctx, listen: false);
+    final settings = Provider.of<SettingsProvider>(ctx, listen: false);
+    final affectedCount = pause
+        ? provider.tasks
+            .where((t) =>
+                t.status == DownloadStatus.downloading ||
+                t.status == DownloadStatus.queued ||
+                t.status == DownloadStatus.merging)
+            .length
+        : provider.tasks.where((t) => t.status == DownloadStatus.paused).length;
+    if (affectedCount == 0) return;
+
+    if (affectedCount > 3) {
+      final isDark = settings.isDarkMode;
+      final isAmoled = settings.isAmoledMode;
+      final isRtl = L10n.isRtl(ctx);
+      final accent = pause
+          ? (isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber)
+          : (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue);
+      final title = pause
+          ? (isRtl
+              ? 'إيقاف $affectedCount تنزيلات مؤقتاً؟'
+              : 'Pause $affectedCount Downloads?')
+          : (isRtl
+              ? 'استئناف $affectedCount تنزيلات؟'
+              : 'Resume $affectedCount Downloads?');
+      final message = pause
+          ? (isRtl
+              ? 'سيتم إيقاف جميع $affectedCount تنزيلات نشطة مؤقتاً.'
+              : 'This will pause all $affectedCount active downloads.')
+          : (isRtl
+              ? 'سيتم استئناف جميع $affectedCount تنزيلات متوقفة مؤقتاً.'
+              : 'This will resume all $affectedCount paused downloads.');
+      final primaryLabel = pause
+          ? (isRtl ? 'إيقاف الكل' : 'PAUSE ALL')
+          : (isRtl ? 'استئناف الكل' : 'RESUME ALL');
+
+      final confirmed = await showDmxModalBottomSheet<bool>(
+        context: ctx,
+        builder: (sheetCtx) => DmxSheetContainer(
+          isDark: isDark,
+          isAmoled: isAmoled,
+          accentColor: accent,
+          header: DmxSheetHeader(
+            title: title,
+            icon: pause
+                ? Icons.pause_circle_outline_rounded
+                : Icons.play_circle_outline_rounded,
+            accentColor: accent,
+            isDark: isDark,
+          ),
+          footer: DmxSheetActionBar(
+            isDark: isDark,
+            isAmoled: isAmoled,
+            secondaryLabel: L10n.of(ctx, 'cancel_btn'),
+            onSecondary: () => Navigator.of(sheetCtx).pop(false),
+            primaryLabel: primaryLabel,
+            primaryIcon:
+                pause ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            onPrimary: () => Navigator.of(sheetCtx).pop(true),
+          ),
+          child: DmxSheetSection(
+            isDark: isDark,
+            isAmoled: isAmoled,
+            accentColor: accent,
+            child: Text(
+              message,
+              style: TextStyle(
+                fontFamily: AppTheme.fontBody,
+                fontSize: 13,
+                height: 1.45,
+                color: AppTheme.textSecondaryOf(isDark),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (confirmed != true) return;
+      HapticHelper.mediumImpact(settings);
+    }
+
     if (pause) {
-      provider.pauseAllTasks();
+      await provider.pauseAllTasks();
     } else {
-      provider.resumeAllTasks();
+      await provider.resumeAllTasks();
     }
   }
 

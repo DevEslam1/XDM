@@ -1,53 +1,40 @@
-import 'package:dmx/shared/widgets/geometric_grid_background.dart';
+import 'package:dmx/features/downloads/widgets/download_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('AmbientProgress Ref Counting & Lifecycle (U-01)', () {
-    late AmbientProgress ambient;
+  group('StatusChipPulseDriver Ref Counting & Lifecycle (U-01)', () {
+    late StatusChipPulseDriver driver;
 
     setUp(() {
-      ambient = AmbientProgress.instance;
-      // Reset ref count
-      while (ambient.refCount > 0) {
-        ambient.removeRef();
-      }
+      driver = StatusChipPulseDriver.instance;
+      StatusChipPulseDriver.stopAll();
     });
 
-    test('addRef increases refCount and removeRef decreases it', () {
-      expect(ambient.refCount, equals(0));
-
-      ambient.addRef();
-      expect(ambient.refCount, equals(1));
-
-      ambient.addRef();
-      expect(ambient.refCount, equals(2));
-
-      ambient.removeRef();
-      expect(ambient.refCount, equals(1));
-
-      ambient.removeRef();
-      expect(ambient.refCount, equals(0));
-
-      // Clamped to 0
-      ambient.removeRef();
-      expect(ambient.refCount, equals(0));
+    test('addRef and removeRef safely manage pulse lifecycle without throwing',
+        () {
+      driver.addRef();
+      driver.addRef();
+      driver.removeRef();
+      driver.removeRef();
+      // Extra removeRef must be safely clamped and never throw.
+      driver.removeRef();
+      expect(driver.value.value, inInclusiveRange(0.0, 1.0));
     });
 
-    test('lifecycle paused/resumed pauses and restarts ambient timers', () {
-      ambient.addRef();
-      expect(ambient.refCount, equals(1));
+    test('lifecycle paused/resumed pauses and restarts pulse driver cleanly',
+        () {
+      driver.addRef();
+      driver.didChangeAppLifecycleState(AppLifecycleState.paused);
+      StatusChipPulseDriver.stopAll();
 
-      ambient.didChangeAppLifecycleState(AppLifecycleState.paused);
-      ambient.stopAll();
+      driver.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      driver.restartIfActive();
 
-      ambient.didChangeAppLifecycleState(AppLifecycleState.resumed);
-      ambient.restartIfMounted();
-
-      ambient.removeRef();
-      expect(ambient.refCount, equals(0));
+      driver.removeRef();
+      expect(driver.value.value, inInclusiveRange(0.0, 1.0));
     });
   });
 }

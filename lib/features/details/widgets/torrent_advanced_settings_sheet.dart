@@ -632,7 +632,7 @@ class _TorrentAdvancedSettingsSheetState
                           'SSL Active',
                           style: TextStyle(
                             fontFamily: AppTheme.fontDisplay,
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                             color: green,
                           ),
@@ -773,7 +773,7 @@ class _TorrentAdvancedSettingsSheetState
             IconButton(
               icon: Icon(Icons.close_rounded, size: 16, color: mutedClr),
               onPressed: onClear,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               padding: EdgeInsets.zero,
             ),
           const SizedBox(width: 4),
@@ -784,8 +784,8 @@ class _TorrentAdvancedSettingsSheetState
               side:
                   BorderSide(color: accent.withValues(alpha: 0.45), width: 0.8),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              minimumSize: const Size(48, 48),
+              tapTargetSize: MaterialTapTargetSize.padded,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
               ),

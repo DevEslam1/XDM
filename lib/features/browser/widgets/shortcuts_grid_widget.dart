@@ -64,9 +64,8 @@ class ShortcutsGridWidget extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: subtitle != null && subtitle.isNotEmpty
-          ? '$title, $subtitle'
-          : title,
+      label:
+          subtitle != null && subtitle.isNotEmpty ? '$title, $subtitle' : title,
       onLongPressHint: longPressHint,
       child: Tooltip(
         message: longPressHint != null ? '$title ($longPressHint)' : title,
@@ -232,14 +231,12 @@ class ShortcutsGridWidget extends StatelessWidget {
             title: title.isNotEmpty
                 ? title
                 : (shortHost.isNotEmpty ? shortHost : 'Shortcut'),
-            subtitle: shortHost.isNotEmpty && shortHost != title
-                ? shortHost
-                : null,
+            subtitle:
+                shortHost.isNotEmpty && shortHost != title ? shortHost : null,
             url: url,
             icon: Icons.link_rounded,
             color: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
-            longPressHint:
-                isRtl ? 'اضغط مطولاً للحذف' : 'Long-press to remove',
+            longPressHint: isRtl ? 'اضغط مطولاً للحذف' : 'Long-press to remove',
             onLongPress: () => onRemoveShortcut(sc),
           );
         }),

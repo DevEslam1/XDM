@@ -175,7 +175,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
                 // Segmented platform switcher
                 if (!hideTabSwitcher)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
                       DmxTokens.sheetHorizontalPadding,
                       14,
                       DmxTokens.sheetHorizontalPadding,
@@ -186,8 +186,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         color: panelBg,
-                        borderRadius:
-                            BorderRadius.circular(DmxTokens.radiusMd),
+                        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
                         border: Border.all(color: hairline, width: 0.8),
                       ),
                       child: Row(
@@ -343,7 +342,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
     ];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
+      padding: const EdgeInsetsDirectional.fromSTEB(
         DmxTokens.sheetHorizontalPadding,
         6,
         DmxTokens.sheetHorizontalPadding,
@@ -426,7 +425,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
     ];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
+      padding: const EdgeInsetsDirectional.fromSTEB(
         DmxTokens.sheetHorizontalPadding,
         6,
         DmxTokens.sheetHorizontalPadding,

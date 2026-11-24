@@ -266,10 +266,12 @@ class NotificationCoordinator {
     }
 
     final now = DateTime.now();
-    _lastNotifActionTime.removeWhere((_, time) => now.difference(time).inSeconds > 10);
+    _lastNotifActionTime
+        .removeWhere((_, time) => now.difference(time).inSeconds > 10);
     if (_lastNotifActionTime.length > 200) {
       final sortedKeys = _lastNotifActionTime.keys.toList()
-        ..sort((a, b) => _lastNotifActionTime[a]!.compareTo(_lastNotifActionTime[b]!));
+        ..sort((a, b) =>
+            _lastNotifActionTime[a]!.compareTo(_lastNotifActionTime[b]!));
       for (int i = 0; i < min(50, sortedKeys.length); i++) {
         _lastNotifActionTime.remove(sortedKeys[i]);
       }

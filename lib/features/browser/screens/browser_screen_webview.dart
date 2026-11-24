@@ -344,7 +344,10 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     _stallCheckTimers[tab.id] = Timer(
       const Duration(seconds: 5),
       () async {
-        if (!mounted || tab.isDisposed || !tab.isLoading || tab.progress < 0.45) {
+        if (!mounted ||
+            tab.isDisposed ||
+            !tab.isLoading ||
+            tab.progress < 0.45) {
           return;
         }
         try {
@@ -1108,10 +1111,23 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       final req = await _faviconHttpClient.getUrl(Uri.parse(faviconUrl));
       final resp = await req.close().timeout(const Duration(seconds: 5));
       if (resp.statusCode == 200) {
-        final chunks = await resp
-            .fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk));
+        if (resp.contentLength > BrowserTabUiState.maxFaviconBytes) {
+          await resp.drain<void>();
+          return;
+        }
+        final chunks = <int>[];
+        var oversized = false;
+        await for (final chunk in resp) {
+          if (chunks.length + chunk.length >
+              BrowserTabUiState.maxFaviconBytes) {
+            oversized = true;
+            break;
+          }
+          chunks.addAll(chunk);
+        }
+        if (oversized || chunks.isEmpty) return;
         final bytes = Uint8List.fromList(chunks);
-        if (bytes.isNotEmpty && mounted) {
+        if (mounted) {
           setState(() {
             tab.faviconBytes = bytes;
           });

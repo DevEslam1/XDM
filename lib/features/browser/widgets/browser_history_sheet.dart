@@ -55,7 +55,7 @@ class _BrowserHistorySheetState extends State<BrowserHistorySheet>
 
   late final AnimationController _tabSlide = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 240),
+    duration: DmxMotion.base,
   );
 
   @override
@@ -451,8 +451,8 @@ class _BrowserHistorySheetState extends State<BrowserHistorySheet>
                                         Expanded(
                                           child: _tabButton(
                                             1,
-                                            L10n.of(
-                                                context, 'browser_downloads_tab'),
+                                            L10n.of(context,
+                                                'browser_downloads_tab'),
                                             accent,
                                             isDark,
                                           ),
@@ -546,8 +546,8 @@ class _BrowserHistorySheetState extends State<BrowserHistorySheet>
                                         tooltip: L10n.of(
                                             context, 'browser_clear_search'),
                                         constraints: const BoxConstraints(
-                                          minWidth: 40,
-                                          minHeight: 40,
+                                          minWidth: 48,
+                                          minHeight: 48,
                                         ),
                                         padding: EdgeInsets.zero,
                                         icon: Icon(
@@ -780,8 +780,8 @@ class _BrowserHistorySheetState extends State<BrowserHistorySheet>
         final item = trimmed[i];
         if (item is _DateGroupHeader) {
           return Padding(
-            padding:
-                const EdgeInsets.only(top: 14, bottom: 8, left: 2, right: 2),
+            padding: const EdgeInsetsDirectional.only(
+                top: 14, bottom: 8, start: 2, end: 2),
             child: Row(
               children: [
                 Text(
@@ -1102,8 +1102,7 @@ class _BrowserHistorySheetState extends State<BrowserHistorySheet>
             _safePop(url);
           },
           child: Padding(
-            padding:
-                const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
             child: Row(
               children: [
                 Container(
@@ -1471,7 +1470,7 @@ class _HeaderAction extends StatelessWidget {
             onTap: onTap,
             borderRadius: BorderRadius.circular(DmxTokens.badgeRadius),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               child: Center(
                 child: Container(
                   width: 36,
@@ -1532,7 +1531,7 @@ class _TileAction extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             child: Center(
               child: Icon(icon, size: 16, color: color),
             ),

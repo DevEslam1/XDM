@@ -122,7 +122,13 @@ class AdvancedSettingsPage extends StatefulWidget {
         categoryIndex: 4,
         title: L10n.of(context, 'settings_use_remote_backend'),
         subtitle: L10n.of(context, 'settings_use_remote_backend_sub'),
-        keywords: const ['backend', 'remote', 'youtube', 'yt-dlp', 'extraction'],
+        keywords: const [
+          'backend',
+          'remote',
+          'youtube',
+          'yt-dlp',
+          'extraction'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -140,7 +146,13 @@ class AdvancedSettingsPage extends StatefulWidget {
         categoryIndex: 4,
         title: L10n.of(context, 'settings_use_local_yt_fallback'),
         subtitle: L10n.of(context, 'settings_use_local_yt_fallback_sub'),
-        keywords: const ['youtube', 'yt-dlp', 'local', 'fallback', 'extraction'],
+        keywords: const [
+          'youtube',
+          'yt-dlp',
+          'local',
+          'fallback',
+          'extraction'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -156,9 +168,7 @@ class AdvancedSettingsPage extends StatefulWidget {
         id: 'advanced.send_cookies_to_backend',
         categoryTitle: catTitle,
         categoryIndex: 4,
-        title: isRtl
-            ? 'إرسال كوكيز المتصفح للخادم'
-            : 'Send Cookies to Backend',
+        title: isRtl ? 'إرسال كوكيز المتصفح للخادم' : 'Send Cookies to Backend',
         subtitle: isRtl
             ? 'إرفاق جلسات المتصفح للوصول للفيديوهات الخاصة والمقيدة'
             : 'Send browser session cookies for age-restricted / private media',
@@ -205,7 +215,8 @@ class AdvancedSettingsPage extends StatefulWidget {
         categoryTitle: catTitle,
         categoryIndex: 4,
         title: isRtl ? 'وقت بداية الجدولة' : 'Schedule Start Time',
-        subtitle: isRtl ? 'بداية جدولة السرعة' : 'Bandwidth schedule start time',
+        subtitle:
+            isRtl ? 'بداية جدولة السرعة' : 'Bandwidth schedule start time',
         keywords: const ['schedule', 'start', 'time', 'bandwidth'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -249,7 +260,9 @@ class AdvancedSettingsPage extends StatefulWidget {
         categoryTitle: catTitle,
         categoryIndex: 4,
         title: isRtl ? 'سرعة الجدولة' : 'Scheduled Speed Limit',
-        subtitle: isRtl ? 'الحد الأقصى للسرعة أثناء الجدولة' : 'Speed cap during schedule',
+        subtitle: isRtl
+            ? 'الحد الأقصى للسرعة أثناء الجدولة'
+            : 'Speed cap during schedule',
         keywords: const ['schedule', 'speed', 'limit', 'bandwidth'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -296,7 +309,8 @@ class AdvancedSettingsPage extends StatefulWidget {
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => ActionSettingTile(
             accentColor: accent,
-            title: isRtl ? 'استعادة النسخة الاحتياطية' : 'Import Settings Backup',
+            title:
+                isRtl ? 'استعادة النسخة الاحتياطية' : 'Import Settings Backup',
             subtitle: 'Restore settings and bookmarks from a backup file',
             buttonText: 'IMPORT',
             onTap: () => BackupHelper.importBackup(ctx, s),
@@ -457,9 +471,9 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.only(
-        left: 12.0,
-        right: 12.0,
+      padding: EdgeInsetsDirectional.only(
+        start: 12.0,
+        end: 12.0,
         top: 16.0,
         bottom: isTablet(context) ? 108.0 : 88.0,
       ),

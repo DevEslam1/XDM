@@ -467,7 +467,7 @@ class _HomeScreenState extends State<HomeScreen>
                 boxShadow: [
                   BoxShadow(
                     color: AppTheme.amoledBackground
-                  .withValues(alpha: isDark ? 0.48 : 0.14),
+                        .withValues(alpha: isDark ? 0.48 : 0.14),
                     blurRadius: 18,
                     offset: const Offset(0, 6),
                   ),
@@ -484,6 +484,7 @@ class _HomeScreenState extends State<HomeScreen>
           hint: 'Double tap to create a new download',
           child: FloatingActionButton(
             heroTag: 'home_fab',
+            tooltip: L10n.of(context, 'add_download'),
             backgroundColor: classicUi ? accentClr : Colors.transparent,
             foregroundColor: classicUi ? AppTheme.inkOn(accentClr) : accentClr,
             elevation: classicUi ? 3 : 0,

@@ -59,10 +59,12 @@ class ReaderHtmlBuilder {
 
     final metaParts = <String>[];
     if (article.domain.trim().isNotEmpty) {
-      metaParts.add('<span>${HtmlSanitizer.escapeHtml(article.domain.trim())}</span>');
+      metaParts.add(
+          '<span>${HtmlSanitizer.escapeHtml(article.domain.trim())}</span>');
     }
     if (article.author != null && article.author!.trim().isNotEmpty) {
-      metaParts.add('<span>${HtmlSanitizer.escapeHtml(article.author!.trim())}</span>');
+      metaParts.add(
+          '<span>${HtmlSanitizer.escapeHtml(article.author!.trim())}</span>');
     }
     if (article.publishedDate != null &&
         article.publishedDate!.trim().isNotEmpty) {

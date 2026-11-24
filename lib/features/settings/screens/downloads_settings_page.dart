@@ -47,7 +47,13 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
         categoryIndex: 1,
         title: L10n.of(context, 'settings_max_channels'),
         subtitle: L10n.of(context, 'settings_max_channels_sub'),
-        keywords: const ['max', 'concurrent', 'downloads', 'channels', 'parallel'],
+        keywords: const [
+          'max',
+          'concurrent',
+          'downloads',
+          'channels',
+          'parallel'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => DropdownTile<int>(
@@ -140,7 +146,14 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
         categoryIndex: 1,
         title: L10n.of(context, 'settings_auto_verify_checksum'),
         subtitle: L10n.of(context, 'settings_auto_verify_checksum_sub'),
-        keywords: const ['checksum', 'hash', 'sha256', 'md5', 'verify', 'integrity'],
+        keywords: const [
+          'checksum',
+          'hash',
+          'sha256',
+          'md5',
+          'verify',
+          'integrity'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -178,7 +191,8 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
         id: 'downloads.auto_retry',
         categoryTitle: catTitle,
         categoryIndex: 1,
-        title: isRtl ? 'إعادة المحاولة التلقائية' : 'Auto-retry Failed Downloads',
+        title:
+            isRtl ? 'إعادة المحاولة التلقائية' : 'Auto-retry Failed Downloads',
         subtitle: isRtl
             ? 'إعادة محاولة التحميلات الفاشلة تلقائياً بزيادة زمنية'
             : 'Automatically retry failed HTTP connections with exponential backoff',
@@ -203,7 +217,8 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 1,
         title: isRtl ? 'أقصى عدد لمحاولات الإعادة' : 'Max Retry Attempts',
-        subtitle: isRtl ? 'عدد محاولات إعادة التحميل' : 'Maximum retry attempts',
+        subtitle:
+            isRtl ? 'عدد محاولات إعادة التحميل' : 'Maximum retry attempts',
         keywords: const ['retry', 'retries', 'attempts', 'max'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -246,7 +261,9 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 1,
         title: isRtl ? 'مجلد التحميل الافتراضي' : 'Default Download Folder',
-        subtitle: isRtl ? 'مسار حفظ الملفات المحملة' : 'Custom download save directory',
+        subtitle: isRtl
+            ? 'مسار حفظ الملفات المحملة'
+            : 'Custom download save directory',
         keywords: const ['folder', 'path', 'directory', 'storage', 'save'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -255,7 +272,9 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
             title: isRtl ? 'مجلد التحميل الافتراضي' : 'Default Download Folder',
             subtitle: s.customDownloadPath?.isNotEmpty == true
                 ? s.customDownloadPath!
-                : (isRtl ? 'تلقائي (Downloads/XDM)' : 'Default (Downloads/XDM)'),
+                : (isRtl
+                    ? 'تلقائي (Downloads/XDM)'
+                    : 'Default (Downloads/XDM)'),
             onTap: () async {
               final uri = await FilePicker.pickDirectory();
               final result = uri == null
@@ -279,7 +298,13 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
         subtitle: isRtl
             ? 'حفظ الملفات تلقائياً في مجلدات فرعية (Videos, Music, Documents...)'
             : 'Automatically organize completed files into subfolders by category',
-        keywords: const ['category', 'subfolder', 'folder', 'organize', 'storage'],
+        keywords: const [
+          'category',
+          'subfolder',
+          'folder',
+          'organize',
+          'storage'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -298,7 +323,9 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 1,
         title: isRtl ? 'التنظيف التلقائي للسجلات' : 'Auto-cleanup Logs',
-        subtitle: isRtl ? 'حذف السجلات القديمة تلقائياً' : 'Automatically clean old history logs',
+        subtitle: isRtl
+            ? 'حذف السجلات القديمة تلقائياً'
+            : 'Automatically clean old history logs',
         keywords: const ['cleanup', 'logs', 'history', 'retention', 'days'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -324,7 +351,9 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
         title: isRtl
             ? 'أقصى ملفات متزامنة لكل تورنت'
             : 'Max Concurrent Files Per Torrent',
-        subtitle: isRtl ? 'حد الملفات المتزامنة في التورنت' : 'Concurrent file limit per torrent',
+        subtitle: isRtl
+            ? 'حد الملفات المتزامنة في التورنت'
+            : 'Concurrent file limit per torrent',
         keywords: const ['concurrent', 'files', 'torrent', 'storage'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -389,9 +418,9 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.only(
-        left: 12.0,
-        right: 12.0,
+      padding: EdgeInsetsDirectional.only(
+        start: 12.0,
+        end: 12.0,
         top: 16.0,
         bottom: isTablet(context) ? 108.0 : 88.0,
       ),

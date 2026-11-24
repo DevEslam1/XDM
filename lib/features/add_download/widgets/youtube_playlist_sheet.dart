@@ -1,6 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
@@ -12,7 +12,6 @@ import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
-import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../settings/provider/settings_provider.dart';
 
@@ -35,11 +34,14 @@ class YoutubePlaylistSheet extends StatefulWidget {
     dynamic pageToken,
     int pageSize,
   })? fetchPlaylistDetails;
+  @visibleForTesting
+  final Duration batchItemDelay;
 
   const YoutubePlaylistSheet({
     super.key,
     required this.playlistUrl,
     this.fetchPlaylistDetails,
+    this.batchItemDelay = const Duration(milliseconds: 500),
   });
 
   /// Normalizes raw playlist video entries so every entry has an explicit
@@ -53,6 +55,7 @@ class YoutubePlaylistSheet extends StatefulWidget {
       return map;
     }).toList();
   }
+
   static bool _isShowing = false;
   static Future<PlaylistDownloadResult?> show(
     BuildContext context,
@@ -82,6 +85,11 @@ class _YoutubePlaylistSheetState extends State<YoutubePlaylistSheet> {
   List<Map<String, dynamic>> _videos = [];
   bool _isLoading = true;
   bool _isLoadingMore = false;
+  bool _isBatchEnqueueing = false;
+  bool _cancelBatchRequested = false;
+  int _batchProcessed = 0;
+  int _batchTotal = 0;
+  String? _batchSummary;
   bool _hasMoreVideos = true;
   dynamic _nextPageToken;
   String? _errorMessage;
@@ -245,97 +253,156 @@ class _YoutubePlaylistSheetState extends State<YoutubePlaylistSheet> {
   }
 
   Future<void> _startBatchDownload() async {
+    if (_isBatchEnqueueing) return;
     final provider = context.read<DownloadProvider>();
     final settings = context.read<SettingsProvider>();
     final isDark = settings.isDarkMode;
-    String savePath;
-    try {
-      savePath = settings.customDownloadPath?.isNotEmpty == true
-          ? settings.customDownloadPath!
-          : await PermissionService().defaultDownloadDirectory();
-    } catch (e) {
-      if (!mounted) return;
-      ThemedSnackbar.show(
-        context,
-        message: L10n.isRtl(context)
-            ? 'مطلوب إذن التخزين أو يتعذر تحديد المجلد الافتراضي'
-            : 'Storage permission required or default directory unavailable',
-        color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
-        icon: Icons.error_outline,
-        isDarkMode: isDark,
-      );
-      return;
-    }
-    final playlistId = YoutubeService.extractPlaylistId(widget.playlistUrl) ??
-        widget.playlistUrl;
-    final playlistTitle = _playlistInfo?['title'] as String? ?? 'Playlist';
+    final isRtl = L10n.isRtl(context);
     final selectedVideos = _videos.where((v) => v['selected'] == true).toList();
     if (selectedVideos.isEmpty) return;
-    final batchTasks = <DownloadTask>[];
-    final now = DateTime.now();
-    for (int i = 0; i < selectedVideos.length; i++) {
-      final video = selectedVideos[i];
-      final videoId = video['id'] as String? ?? '';
-      if (videoId.isEmpty) continue;
-      final videoTitle = video['title'] as String? ?? 'video_$videoId';
-      final videoThumbnail =
-          video['thumbnailUrl'] ?? video['thumbnail'] ?? video['thumbnail_url'];
-      final videoUrl = YoutubeService.videoUrl(videoId);
-      final ext = _qualityPreset == 'audio_only' ? 'm4a' : 'mp4';
-      final displayQuality =
-          _qualityPreset == 'audio_only' ? 'Audio' : _qualityPreset;
-      final fileName = safeFileName('$videoTitle [$displayQuality].$ext');
-      batchTasks.add(DownloadTask(
-        id: '${now.microsecondsSinceEpoch}_$i',
-        fileName: fileName,
-        url: videoUrl,
-        fileSize: 0,
-        downloadedBytes: 0,
-        speed: 0,
-        category: _qualityPreset == 'audio_only' ? 'Audio' : 'Video',
-        status: DownloadStatus.queued,
-        savePath: savePath,
-        localFilePath: p.join(savePath, fileName),
-        tempFilePath: p.join(savePath, '.tmp_$fileName'),
-        threadCount: settings.defaultThreadCount,
-        createdAt: now,
-        updatedAt: now,
-        supportsResume: true,
-        speedLimitKbps: 0,
-        seedingEnabled: false,
-        seedingLimited: false,
-        seedingLimitKbps: 500,
-        downloadPageUrl: videoUrl,
-        youtubeQualityPreset: _qualityPreset,
-        playlistId: playlistId,
-        playlistTitle: playlistTitle,
-        thumbnailUrl: videoThumbnail?.toString(),
-        isAppUpdate: false,
-        priority: 0,
-        pausedByUser: false,
-        audioProgress: 0.0,
-        audioSize: 0,
-      ));
+
+    setState(() {
+      _isBatchEnqueueing = true;
+      _cancelBatchRequested = false;
+      _batchProcessed = 0;
+      _batchTotal = selectedVideos.length;
+      _batchSummary = null;
+    });
+
+    var addedCount = 0;
+    var skippedCount = 0;
+    var failedCount = 0;
+    var wasCancelled = false;
+    final playlistTitle = _playlistInfo?['title'] as String? ?? 'Playlist';
+
+    try {
+      String savePath;
+      try {
+        savePath = settings.customDownloadPath?.isNotEmpty == true
+            ? settings.customDownloadPath!
+            : await PermissionService().defaultDownloadDirectory();
+      } catch (e) {
+        if (!mounted) return;
+        final msg = isRtl
+            ? 'مطلوب إذن التخزين أو يتعذر تحديد المجلد الافتراضي'
+            : 'Storage permission required or default directory unavailable';
+        setState(() => _batchSummary = msg);
+        ThemedSnackbar.show(
+          context,
+          message: msg,
+          color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
+          icon: Icons.error_outline,
+          isDarkMode: isDark,
+        );
+        return;
+      }
+
+      final existingUrls = provider.tasks.map((t) => t.url.trim()).toSet();
+
+      for (var i = 0; i < selectedVideos.length; i++) {
+        if (_cancelBatchRequested || !mounted) {
+          wasCancelled = _cancelBatchRequested;
+          break;
+        }
+        if (i > 0 && widget.batchItemDelay > Duration.zero) {
+          await Future.delayed(widget.batchItemDelay);
+          if (_cancelBatchRequested || !mounted) {
+            wasCancelled = _cancelBatchRequested;
+            break;
+          }
+        }
+
+        final video = selectedVideos[i];
+        final videoId = (video['id'] as String? ?? '').trim();
+        if (videoId.isEmpty) {
+          skippedCount++;
+          if (mounted) setState(() => _batchProcessed = i + 1);
+          continue;
+        }
+
+        final videoUrl = YoutubeService.videoUrl(videoId);
+        if (existingUrls.contains(videoUrl)) {
+          skippedCount++;
+          if (mounted) setState(() => _batchProcessed = i + 1);
+          continue;
+        }
+
+        final videoTitle = video['title'] as String? ?? 'video_$videoId';
+        final videoThumbnail = video['thumbnailUrl'] ??
+            video['thumbnail'] ??
+            video['thumbnail_url'];
+        final ext = _qualityPreset == 'audio_only' ? 'm4a' : 'mp4';
+        final displayQuality =
+            _qualityPreset == 'audio_only' ? 'Audio' : _qualityPreset;
+        final fileName = safeFileName('$videoTitle [$displayQuality].$ext');
+
+        try {
+          await provider.addDownload(
+            name: fileName,
+            url: videoUrl,
+            size: 0,
+            category: _qualityPreset == 'audio_only' ? 'Audio' : 'Video',
+            savePath: savePath,
+            threadCount: settings.defaultThreadCount,
+            downloadPageUrl: videoUrl,
+            youtubeQualityPreset: _qualityPreset,
+            thumbnailUrl: videoThumbnail?.toString(),
+          );
+          if (provider.lastError != null) {
+            failedCount++;
+          } else {
+            addedCount++;
+            existingUrls.add(videoUrl);
+          }
+        } catch (_) {
+          failedCount++;
+        }
+
+        if (mounted) {
+          setState(() => _batchProcessed = i + 1);
+        }
+      }
+
+      if (!mounted) return;
+      final summary = isRtl
+          ? '${wasCancelled ? 'تم الإلغاء: ' : ''}$addedCount تمت إضافته، $skippedCount تم تخطيه، $failedCount فشل'
+          : '${wasCancelled ? 'Cancelled: ' : ''}$addedCount added, $skippedCount skipped, $failedCount failed';
+
+      setState(() => _batchSummary = summary);
+      ThemedSnackbar.show(
+        context,
+        message: summary,
+        color: failedCount > 0
+            ? (isDark ? AppTheme.neonRed : AppTheme.lightNeonRed)
+            : (wasCancelled
+                ? (isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber)
+                : (isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen)),
+        icon: failedCount > 0
+            ? Icons.error_outline
+            : (wasCancelled
+                ? Icons.cancel_outlined
+                : Icons.check_circle_outline),
+        isDarkMode: isDark,
+      );
+
+      if (!wasCancelled && addedCount > 0 && failedCount == 0) {
+        if (HapticHelper.isSupported && settings.vibration) {
+          HapticFeedback.mediumImpact();
+        }
+        Navigator.of(context).pop(PlaylistDownloadResult(
+          selectedVideos: selectedVideos,
+          qualityPreset: _qualityPreset,
+          playlistTitle: playlistTitle,
+        ));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isBatchEnqueueing = false;
+          _cancelBatchRequested = false;
+        });
+      }
     }
-    await provider.addBatchDownloads(
-      tasks: batchTasks,
-      savePath: savePath,
-    );
-    if (!mounted) return;
-    ThemedSnackbar.show(
-      context,
-      message: L10n.isRtl(context)
-          ? 'بدأ تحميل ${batchTasks.length} فيديو'
-          : 'Downloading ${batchTasks.length} videos',
-      color: isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-      icon: Icons.check_circle_outline,
-      isDarkMode: isDark,
-    );
-    Navigator.of(context).pop(PlaylistDownloadResult(
-      selectedVideos: selectedVideos,
-      qualityPreset: _qualityPreset,
-      playlistTitle: playlistTitle,
-    ));
   }
 
   @override
@@ -1043,36 +1110,120 @@ class _YoutubePlaylistSheetState extends State<YoutubePlaylistSheet> {
                     ],
                   ),
                 ),
+              if (_batchSummary != null && !_isBatchEnqueueing)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
+                    key: const Key('playlist_batch_summary'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: amber.withValues(alpha: isDark ? 0.14 : 0.10),
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                      border: Border.all(
+                        color: amber.withValues(alpha: 0.35),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      _batchSummary!,
+                      style: TextStyle(
+                        fontFamily: AppTheme.fontBody,
+                        color: textClr,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _selectedCount == 0 ? null : _startBatchDownload,
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: Text(
-                  isRtl
-                      ? 'تحميل $_selectedCount فيديو'
-                      : 'DOWNLOAD $_selectedCount VIDEO${_selectedCount != 1 ? 'S' : ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: AppTheme.fontDisplay,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
+              if (_isBatchEnqueueing)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '$_batchProcessed / $_batchTotal',
+                            key: const Key('playlist_batch_progress'),
+                            style: AppTheme.dataStyle(
+                              isDark: isDark,
+                              size: 12,
+                              weight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          key: const Key('playlist_batch_cancel_btn'),
+                          onPressed: () {
+                            setState(() => _cancelBatchRequested = true);
+                          },
+                          icon: Icon(
+                            Icons.stop_circle_outlined,
+                            size: 16,
+                            color: isDark
+                                ? AppTheme.neonRed
+                                : AppTheme.lightNeonRed,
+                          ),
+                          label: Text(
+                            isRtl ? 'إلغاء' : 'Cancel',
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontDisplay,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppTheme.neonRed
+                                  : AppTheme.lightNeonRed,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(
+                      value: _batchTotal > 0
+                          ? (_batchProcessed / _batchTotal).clamp(0.0, 1.0)
+                          : null,
+                      color: accent,
+                      backgroundColor: hairline,
+                      minHeight: 4,
+                    ),
+                  ],
+                )
+              else
+                FilledButton.icon(
+                  onPressed: _selectedCount == 0 ? null : _startBatchDownload,
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: Text(
+                    isRtl
+                        ? 'تحميل $_selectedCount فيديو'
+                        : 'DOWNLOAD $_selectedCount VIDEO${_selectedCount != 1 ? 'S' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: AppTheme.fontDisplay,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 48),
+                    backgroundColor: accent,
+                    foregroundColor: AppTheme.inkOn(accent),
+                    disabledBackgroundColor: accent.withValues(alpha: 0.35),
+                    disabledForegroundColor:
+                        AppTheme.inkOn(accent).withValues(alpha: 0.7),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                    ),
                   ),
                 ),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 48),
-                  backgroundColor: accent,
-                  foregroundColor: AppTheme.inkOn(accent),
-                  disabledBackgroundColor: accent.withValues(alpha: 0.35),
-                  disabledForegroundColor:
-                      AppTheme.inkOn(accent).withValues(alpha: 0.7),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                  ),
-                ),
-              ),
               if (_selectedCount == 0)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),

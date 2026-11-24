@@ -30,12 +30,32 @@ import 'torrent_health_indicator.dart';
 import 'torrent_stats_dashboard.dart';
 import 'tracker_panel.dart';
 
+const int detailsNativeFilesCacheMaxEntries = 32;
+
 final Map<int, List<TorrentFileItem>> _detailsNativeFilesCache = {};
 final Map<int, DateTime> _detailsNativeFilesCacheAt = {};
 
-/// Cached fallback for native torrent file queries (max 1 query per 10s per torrentId).
-List<TorrentFileItem> cachedDetailsNativeFiles(int torrentId) {
-  final now = DateTime.now();
+@visibleForTesting
+int get detailsNativeFilesCacheLength => _detailsNativeFilesCache.length;
+
+@visibleForTesting
+bool detailsNativeFilesCacheContains(int torrentId) =>
+    _detailsNativeFilesCache.containsKey(torrentId);
+
+@visibleForTesting
+void clearDetailsNativeFilesCache() {
+  _detailsNativeFilesCache.clear();
+  _detailsNativeFilesCacheAt.clear();
+}
+
+/// Cached fallback for native torrent file queries (max 1 query per 10s per torrentId,
+/// strictly capped at [detailsNativeFilesCacheMaxEntries] = 32 with FIFO/oldest eviction).
+List<TorrentFileItem> cachedDetailsNativeFiles(
+  int torrentId, {
+  @visibleForTesting List<TorrentFileItem> Function(int)? fetcher,
+  @visibleForTesting DateTime? nowOverride,
+}) {
+  final now = nowOverride ?? DateTime.now();
   final fetchedAt = _detailsNativeFilesCacheAt[torrentId];
   final cached = _detailsNativeFilesCache[torrentId];
   if (cached != null &&
@@ -43,10 +63,10 @@ List<TorrentFileItem> cachedDetailsNativeFiles(int torrentId) {
       now.difference(fetchedAt) < const Duration(seconds: 10)) {
     return cached;
   }
-  final fresh = TorrentService.getFiles(torrentId);
+  final fresh = (fetcher ?? TorrentService.getFiles)(torrentId);
   _detailsNativeFilesCache[torrentId] = fresh;
   _detailsNativeFilesCacheAt[torrentId] = now;
-  if (_detailsNativeFilesCache.length > 32) {
+  if (_detailsNativeFilesCache.length > detailsNativeFilesCacheMaxEntries) {
     final staleIds = _detailsNativeFilesCacheAt.entries
         .where(
             (entry) => now.difference(entry.value) > const Duration(minutes: 2))
@@ -56,9 +76,10 @@ List<TorrentFileItem> cachedDetailsNativeFiles(int torrentId) {
       _detailsNativeFilesCache.remove(staleId);
       _detailsNativeFilesCacheAt.remove(staleId);
     }
-    while (_detailsNativeFilesCache.length > 32) {
+    while (
+        _detailsNativeFilesCache.length > detailsNativeFilesCacheMaxEntries) {
       final oldest = _detailsNativeFilesCacheAt.entries
-          .reduce((a, b) => a.value.isBefore(b.value) ? a : b);
+          .reduce((a, b) => !b.value.isBefore(a.value) ? a : b);
       _detailsNativeFilesCache.remove(oldest.key);
       _detailsNativeFilesCacheAt.remove(oldest.key);
     }
@@ -87,8 +108,7 @@ class DetailsChannelsPanel extends StatelessWidget with HapticHelper {
       showDetailsThreadResetDialog(
         context: context,
         settings: settings,
-        onConfirmReset: () =>
-            provider.updateTaskThreadCount(task.id, newCount),
+        onConfirmReset: () => provider.updateTaskThreadCount(task.id, newCount),
       );
     } else {
       provider.updateTaskThreadCount(task.id, newCount);
@@ -154,7 +174,8 @@ class DetailsChannelsPanel extends StatelessWidget with HapticHelper {
                     width: 28,
                     height: 28,
                     decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: isDark ? 0.14 : 0.10),
+                      color:
+                          statusColor.withValues(alpha: isDark ? 0.14 : 0.10),
                       borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
                     ),
                     child: Icon(
@@ -186,7 +207,8 @@ class DetailsChannelsPanel extends StatelessWidget with HapticHelper {
                 downloaded: videoDl,
                 total: videoSize,
                 progress: videoProgress,
-                accentColor: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+                accentColor:
+                    isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
                 trackBg: trackBg,
                 isDark: isDark,
                 isRtl: isRtl,
@@ -242,7 +264,8 @@ class DetailsChannelsPanel extends StatelessWidget with HapticHelper {
                     color: statusColor.withValues(alpha: isDark ? 0.14 : 0.10),
                     borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
                     border: Border.all(
-                      color: statusColor.withValues(alpha: isDark ? 0.28 : 0.22),
+                      color:
+                          statusColor.withValues(alpha: isDark ? 0.28 : 0.22),
                       width: DmxTokens.borderThin,
                     ),
                   ),
@@ -263,7 +286,8 @@ class DetailsChannelsPanel extends StatelessWidget with HapticHelper {
               decoration: BoxDecoration(
                 color: AppTheme.panelBg(isDark, isAmoled: isAmoled),
                 borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                border: Border.all(color: borderClr, width: DmxTokens.borderThin),
+                border:
+                    Border.all(color: borderClr, width: DmxTokens.borderThin),
               ),
               child: Row(
                 children: [
@@ -281,6 +305,7 @@ class DetailsChannelsPanel extends StatelessWidget with HapticHelper {
                   const SizedBox(width: 6),
                   _ChannelStepButton(
                     icon: Icons.remove_rounded,
+                    label: L10n.of(context, 'channels_decrease_action'),
                     color: statusColor,
                     isDark: isDark,
                     onPressed: isBatterySaver
@@ -310,6 +335,7 @@ class DetailsChannelsPanel extends StatelessWidget with HapticHelper {
                   ),
                   _ChannelStepButton(
                     icon: Icons.add_rounded,
+                    label: L10n.of(context, 'channels_increase_action'),
                     color: statusColor,
                     isDark: isDark,
                     onPressed: isBatterySaver
@@ -524,12 +550,14 @@ class _StreamProgressBar extends StatelessWidget {
 
 class _ChannelStepButton extends StatelessWidget {
   final IconData icon;
+  final String label;
   final Color color;
   final bool isDark;
   final VoidCallback? onPressed;
 
   const _ChannelStepButton({
     required this.icon,
+    required this.label,
     required this.color,
     required this.isDark,
     required this.onPressed,
@@ -543,6 +571,8 @@ class _ChannelStepButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: !disabled,
+      label: label,
+      excludeSemantics: true,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -719,11 +749,15 @@ class _DetailsSpeedGraphPanelState extends State<DetailsSpeedGraphPanel> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      isRtl ? 'مخطط السرعة' : 'TRANSFER SPEED CHART',
-                      style: AppTheme.microLabel(
-                        isDark: isDark,
-                        color: textSecondary,
+                    Flexible(
+                      child: Text(
+                        isRtl ? 'مخطط السرعة' : 'TRANSFER SPEED CHART',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.microLabel(
+                          isDark: isDark,
+                          color: textSecondary,
+                        ),
                       ),
                     ),
                   ],
@@ -898,7 +932,8 @@ class _DetailsSpeedGraphPanelState extends State<DetailsSpeedGraphPanel> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              primaryClr.withValues(alpha: isDark ? 0.22 : 0.16),
+                              primaryClr.withValues(
+                                  alpha: isDark ? 0.22 : 0.16),
                               primaryClr.withValues(alpha: 0.0),
                             ],
                           ),
@@ -1067,7 +1102,8 @@ class _DetailsBandwidthPanelState extends State<DetailsBandwidthPanel>
               decoration: BoxDecoration(
                 color: AppTheme.panelBg(isDark, isAmoled: isAmoled),
                 borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                border: Border.all(color: borderClr, width: DmxTokens.borderThin),
+                border:
+                    Border.all(color: borderClr, width: DmxTokens.borderThin),
               ),
               child: Column(
                 children: [
@@ -1676,7 +1712,9 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
                   child: OutlinedButton.icon(
                     onPressed: () => setState(() => _showPeers = !_showPeers),
                     icon: Icon(
-                      _showPeers ? Icons.expand_less : Icons.people_alt_outlined,
+                      _showPeers
+                          ? Icons.expand_less
+                          : Icons.people_alt_outlined,
                       size: 15,
                       color: blueClr,
                     ),

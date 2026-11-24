@@ -8,6 +8,7 @@ import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
 import '../models/settings_search_entry.dart';
 import '../provider/settings_provider.dart';
+import '../widgets/settings_highlight_target.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
 
@@ -132,7 +133,9 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 0,
         title: isRtl ? 'شفافية شبكة الخلفية' : 'Background Grid Opacity',
-        subtitle: isRtl ? 'تعديل وضوح شبكة الخلفية' : 'Adjust background grid opacity',
+        subtitle: isRtl
+            ? 'تعديل وضوح شبكة الخلفية'
+            : 'Adjust background grid opacity',
         keywords: const ['grid', 'opacity', 'background', 'visual'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -156,7 +159,13 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
         subtitle: isRtl
             ? 'تعطيل الخلفيات المتحركة لتوفير الأداء'
             : 'Disable animated grid lines and background blur for max performance',
-        keywords: const ['reduce', 'visual', 'animation', 'blur', 'performance'],
+        keywords: const [
+          'reduce',
+          'visual',
+          'animation',
+          'blur',
+          'performance'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -176,7 +185,14 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
         categoryIndex: 0,
         title: L10n.of(context, 'settings_language'),
         subtitle: L10n.of(context, 'settings_language_sub'),
-        keywords: const ['language', 'locale', 'arabic', 'english', 'rtl', 'translation'],
+        keywords: const [
+          'language',
+          'locale',
+          'arabic',
+          'english',
+          'rtl',
+          'translation'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => DropdownTile<String>(
@@ -184,13 +200,10 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
             title: L10n.of(ctx, 'settings_language'),
             subtitle: L10n.of(ctx, 'settings_language_sub'),
             value: s.languageCode,
-            items: const ['en', 'ar', 'de', 'es', 'fr'],
+            items: const ['en', 'ar'],
             itemLabels: const {
               'en': 'ENGLISH',
               'ar': 'العربية',
-              'de': 'DEUTSCH',
-              'es': 'ESPAÑOL',
-              'fr': 'FRANÇAIS',
             },
             onChanged: (val) {
               if (val != null) s.setLanguageCode(val);
@@ -253,7 +266,13 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
         categoryIndex: 0,
         title: L10n.of(context, 'settings_haptics'),
         subtitle: L10n.of(context, 'settings_haptics_sub'),
-        keywords: const ['haptic', 'haptics', 'vibration', 'vibrate', 'feedback'],
+        keywords: const [
+          'haptic',
+          'haptics',
+          'vibration',
+          'vibrate',
+          'feedback'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -273,7 +292,15 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
         subtitle: isRtl
             ? 'كتم أصوات الإشعارات تلقائياً خلال الفترة المحددة'
             : 'Mute sounds and alert chimes during scheduled sleeping hours',
-        keywords: const ['quiet', 'hours', 'mute', 'silent', 'sleep', 'night', 'dnd'],
+        keywords: const [
+          'quiet',
+          'hours',
+          'mute',
+          'silent',
+          'sleep',
+          'night',
+          'dnd'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -292,7 +319,8 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 0,
         title: isRtl ? 'وقت البدء' : 'Quiet Hours Start',
-        subtitle: isRtl ? 'بداية فترة ساعات الهدوء' : 'Start time for Quiet Hours',
+        subtitle:
+            isRtl ? 'بداية فترة ساعات الهدوء' : 'Start time for Quiet Hours',
         keywords: const ['quiet', 'hours', 'start', 'time', 'sleep'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -314,7 +342,8 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 0,
         title: isRtl ? 'وقت الانتهاء' : 'Quiet Hours End',
-        subtitle: isRtl ? 'نهاية فترة ساعات الهدوء' : 'End time for Quiet Hours',
+        subtitle:
+            isRtl ? 'نهاية فترة ساعات الهدوء' : 'End time for Quiet Hours',
         keywords: const ['quiet', 'hours', 'end', 'time', 'sleep'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -364,9 +393,9 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.only(
-        left: 12.0,
-        right: 12.0,
+      padding: EdgeInsetsDirectional.only(
+        start: 12.0,
+        end: 12.0,
         top: 16.0,
         bottom: isTablet(context) ? 108.0 : 88.0,
       ),
@@ -460,13 +489,10 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
                 title: L10n.of(context, 'settings_language'),
                 subtitle: L10n.of(context, 'settings_language_sub'),
                 value: settings.languageCode,
-                items: const ['en', 'ar', 'de', 'es', 'fr'],
+                items: const ['en', 'ar'],
                 itemLabels: const {
                   'en': 'ENGLISH',
                   'ar': 'العربية',
-                  'de': 'DEUTSCH',
-                  'es': 'ESPAÑOL',
-                  'fr': 'FRANÇAIS',
                 },
                 onChanged: (val) {
                   if (val != null) {
@@ -534,17 +560,20 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
           SettingsSectionGroup(
             accentColor: accent,
             children: [
-              SwitchTile(
-                accentColor: accent,
-                title: isRtl ? 'تفعيل ساعات الهدوء' : 'Enable Quiet Hours',
-                subtitle: isRtl
-                    ? 'كتم أصوات الإشعارات تلقائياً خلال الفترة المحددة'
-                    : 'Mute sounds and alert chimes during scheduled sleeping hours',
-                value: settings.quietHoursEnabled,
-                onChanged: (val) {
-                  settings.setQuietHoursEnabled(val);
-                  triggerHaptic(settings);
-                },
+              SettingsHighlightTarget(
+                settingId: 'appearance.quiet_hours',
+                child: SwitchTile(
+                  accentColor: accent,
+                  title: isRtl ? 'تفعيل ساعات الهدوء' : 'Enable Quiet Hours',
+                  subtitle: isRtl
+                      ? 'كتم أصوات الإشعارات تلقائياً خلال الفترة المحددة'
+                      : 'Mute sounds and alert chimes during scheduled sleeping hours',
+                  value: settings.quietHoursEnabled,
+                  onChanged: (val) {
+                    settings.setQuietHoursEnabled(val);
+                    triggerHaptic(settings);
+                  },
+                ),
               ),
               if (settings.quietHoursEnabled) ...[
                 ActionSettingTile(

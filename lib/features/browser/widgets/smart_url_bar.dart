@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dmx/core/services/logging_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -10,6 +11,7 @@ import '../../../core/app_theme.dart';
 import '../../../core/services/database_service.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
+import '../../../shared/design/dmx_motion.dart';
 import '../../../shared/widgets/dmx_backdrop_filter.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../services/search_engine_config.dart';
@@ -42,6 +44,7 @@ class SmartUrlBar extends StatefulWidget {
   final void Function(String url) onNavigate;
   final bool isLoading;
   final double progress;
+  final ValueListenable<double>? progressListenable;
   final VoidCallback? onReload;
   final VoidCallback? onStopLoading;
   final VoidCallback? onShieldPressed;
@@ -55,6 +58,7 @@ class SmartUrlBar extends StatefulWidget {
     required this.onNavigate,
     this.isLoading = false,
     this.progress = 0.0,
+    this.progressListenable,
     this.onReload,
     this.onStopLoading,
     this.onShieldPressed,
@@ -97,7 +101,8 @@ class SmartUrlBar extends StatefulWidget {
     }
 
     // Reject unknown schemes like `foo:bar` unless it is `host:port`.
-    final schemeMatch = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$').firstMatch(text);
+    final schemeMatch =
+        RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$').firstMatch(text);
     if (schemeMatch != null) {
       final afterColon = schemeMatch.group(2)!;
       final portHead = afterColon.split(RegExp(r'[/?#]')).first;
@@ -277,14 +282,31 @@ class _SmartUrlBarState extends State<SmartUrlBar>
   bool _lastCacheComplete = false;
   List<_Suggestion> _cachedSuggestions = [];
 
+  void _onProgressListenableChanged() {
+    if (!mounted) return;
+    final p = widget.progressListenable?.value ?? widget.progress;
+    if (widget.isLoading) {
+      if (DmxMotion.shouldReduceMotion(context)) {
+        _progressAnimController.value = p.clamp(0.05, 1.0);
+      } else {
+        _progressAnimController.animateTo(
+          p.clamp(0.05, 1.0),
+          curve: DmxMotion.decelerate,
+        );
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    final initialProgress = widget.progressListenable?.value ?? widget.progress;
     _progressAnimController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 250),
-      value: widget.isLoading ? widget.progress.clamp(0.05, 1.0) : 0.0,
+      duration: DmxMotion.base,
+      value: widget.isLoading ? initialProgress.clamp(0.05, 1.0) : 0.0,
     );
+    widget.progressListenable?.addListener(_onProgressListenableChanged);
     _wasFocused = widget.focusNode.hasFocus;
     widget.controller.addListener(_onTextChanged);
     widget.focusNode.addListener(_onFocusChanged);
@@ -293,6 +315,11 @@ class _SmartUrlBarState extends State<SmartUrlBar>
   @override
   void didUpdateWidget(SmartUrlBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.progressListenable != widget.progressListenable) {
+      oldWidget.progressListenable
+          ?.removeListener(_onProgressListenableChanged);
+      widget.progressListenable?.addListener(_onProgressListenableChanged);
+    }
     if (oldWidget.controller != widget.controller) {
       try {
         oldWidget.controller.removeListener(_onTextChanged);
@@ -314,12 +341,16 @@ class _SmartUrlBarState extends State<SmartUrlBar>
       _wasFocused = widget.focusNode.hasFocus;
       widget.focusNode.addListener(_onFocusChanged);
     }
+    final effectiveProgress =
+        widget.progressListenable?.value ?? widget.progress;
+    final oldProgress =
+        oldWidget.progressListenable?.value ?? oldWidget.progress;
     if (widget.isLoading != oldWidget.isLoading ||
-        widget.progress != oldWidget.progress) {
+        effectiveProgress != oldProgress) {
       if (widget.isLoading) {
         _progressAnimController.animateTo(
-          widget.progress.clamp(0.05, 1.0),
-          curve: Curves.easeOutCubic,
+          effectiveProgress.clamp(0.05, 1.0),
+          curve: DmxMotion.decelerate,
         );
       } else {
         _progressAnimController.animateTo(1.0).then((_) {
@@ -333,6 +364,9 @@ class _SmartUrlBarState extends State<SmartUrlBar>
 
   @override
   void dispose() {
+    try {
+      widget.progressListenable?.removeListener(_onProgressListenableChanged);
+    } catch (_) {}
     _progressAnimController.dispose();
     _debounce?.cancel();
     _searchCount++;
@@ -602,12 +636,10 @@ class _SmartUrlBarState extends State<SmartUrlBar>
         final isAmoled = isDark && (settings?.isAmoledMode ?? false);
 
         final renderBox = context.findRenderObject() as RenderBox?;
-        final targetOffset =
-            renderBox != null && renderBox.attached
-                ? renderBox.localToGlobal(Offset.zero)
-                : Offset.zero;
-        final barBottom =
-            targetOffset.dy + (renderBox?.size.height ?? 42) + 8;
+        final targetOffset = renderBox != null && renderBox.attached
+            ? renderBox.localToGlobal(Offset.zero)
+            : Offset.zero;
+        final barBottom = targetOffset.dy + (renderBox?.size.height ?? 42) + 8;
 
         final mq = MediaQuery.of(ctx);
         final viewInsets = mq.viewInsets.bottom;
@@ -639,199 +671,202 @@ class _SmartUrlBarState extends State<SmartUrlBar>
                     },
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 680),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: DmxBackdropFilter(
-                        sigmaX: 16,
-                        sigmaY: 16,
-                        child: Material(
-                          elevation: 20,
-                          shadowColor: Colors.black.withValues(alpha: 0.5),
-                          borderRadius: BorderRadius.circular(20),
-                          color: isDark
-                              ? (isAmoled
-                                  ? const Color(0xFF0F0F14)
-                                      .withValues(alpha: 0.98)
-                                  : const Color(0xFF1A1A26)
-                                      .withValues(alpha: 0.94))
-                              : Colors.white.withValues(alpha: 0.96),
-                          child: Container(
-                            constraints: BoxConstraints(
-                              maxHeight: maxDropdownHeight,
-                            ),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: isDark
-                                    ? (isAmoled
-                                        ? AppTheme.amoledBorder
-                                        : AppTheme.glassBorder)
-                                    : AppTheme.lightGlassBorder,
-                                width: 1.0,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: DmxBackdropFilter(
+                          sigmaX: 16,
+                          sigmaY: 16,
+                          child: Material(
+                            elevation: 20,
+                            shadowColor: AppTheme.amoledBackground
+                                .withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(20),
+                            color: isDark
+                                ? (isAmoled
+                                    ? AppTheme.amoledSurface
+                                        .withValues(alpha: 0.98)
+                                    : AppTheme.surfaceRaised
+                                        .withValues(alpha: 0.94))
+                                : AppTheme.lightSurface.withValues(alpha: 0.96),
+                            child: Container(
+                              constraints: BoxConstraints(
+                                maxHeight: maxDropdownHeight,
                               ),
-                            ),
-                            child: ListView.separated(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 8),
-                              shrinkWrap: true,
-                              itemCount: _suggestions.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 4),
-                              itemBuilder: (context, index) {
-                                final s = _suggestions[index];
-                                final badgeColor = switch (s.type) {
-                                  SuggestionType.search => isDark
-                                      ? AppTheme.neonViolet
-                                      : AppTheme.lightNeonViolet,
-                                  SuggestionType.bookmark => isDark
-                                      ? AppTheme.neonAmber
-                                      : AppTheme.lightNeonAmber,
-                                  SuggestionType.history => isDark
-                                      ? AppTheme.neonBlue
-                                      : AppTheme.lightNeonBlue,
-                                  SuggestionType.url => isDark
-                                      ? AppTheme.neonGreen
-                                      : AppTheme.lightNeonGreen,
-                                };
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: isDark
+                                      ? (isAmoled
+                                          ? AppTheme.amoledBorder
+                                          : AppTheme.glassBorder)
+                                      : AppTheme.lightGlassBorder,
+                                  width: 1.0,
+                                ),
+                              ),
+                              child: ListView.separated(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 8),
+                                shrinkWrap: true,
+                                itemCount: _suggestions.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 4),
+                                itemBuilder: (context, index) {
+                                  final s = _suggestions[index];
+                                  final badgeColor = switch (s.type) {
+                                    SuggestionType.search => isDark
+                                        ? AppTheme.neonViolet
+                                        : AppTheme.lightNeonViolet,
+                                    SuggestionType.bookmark => isDark
+                                        ? AppTheme.neonAmber
+                                        : AppTheme.lightNeonAmber,
+                                    SuggestionType.history => isDark
+                                        ? AppTheme.neonBlue
+                                        : AppTheme.lightNeonBlue,
+                                    SuggestionType.url => isDark
+                                        ? AppTheme.neonGreen
+                                        : AppTheme.lightNeonGreen,
+                                  };
 
-                                return Container(
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? (isAmoled
-                                            ? AppTheme.amoledCardBg
-                                            : Colors.white
-                                                .withValues(alpha: 0.04))
-                                        : Colors.black.withValues(alpha: 0.03),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
+                                  return Container(
+                                    decoration: BoxDecoration(
                                       color: isDark
-                                          ? Colors.white.withValues(alpha: 0.06)
-                                          : Colors.black.withValues(alpha: 0.05),
-                                      width: 0.5,
-                                    ),
-                                  ),
-                                  child: Material(
-                                    color: Colors.transparent,
-                                    borderRadius: BorderRadius.circular(14),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
+                                          ? (isAmoled
+                                              ? AppTheme.amoledCardBg
+                                              : AppTheme.glassSurface)
+                                          : AppTheme.lightGlassBg,
                                       borderRadius: BorderRadius.circular(14),
-                                      onTap: () {
-                                        widget.focusNode.unfocus();
-                                        _removeOverlay();
-                                        widget.onNavigate(s.url);
-                                      },
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          minHeight: 48,
-                                        ),
-                                        child: Padding(
-                                          padding: const EdgeInsetsDirectional
-                                              .fromSTEB(12, 8, 4, 8),
-                                          child: Row(
-                                            children: [
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.all(8),
-                                                decoration: BoxDecoration(
-                                                  color: badgeColor.withValues(
-                                                      alpha: 0.14),
-                                                  shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: isDark
+                                            ? AppTheme.borderSubtle
+                                            : AppTheme.lightBorderSubtle,
+                                        width: 0.5,
+                                      ),
+                                    ),
+                                    child: Material(
+                                      color: Colors.transparent,
+                                      borderRadius: BorderRadius.circular(14),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(14),
+                                        onTap: () {
+                                          widget.focusNode.unfocus();
+                                          _removeOverlay();
+                                          widget.onNavigate(s.url);
+                                        },
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            minHeight: 48,
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsetsDirectional
+                                                .fromSTEB(12, 8, 4, 8),
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.all(8),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        badgeColor.withValues(
+                                                            alpha: 0.14),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                  child: Icon(
+                                                    s.icon,
+                                                    size: 16,
+                                                    color: badgeColor,
+                                                  ),
                                                 ),
-                                                child: Icon(
-                                                  s.icon,
-                                                  size: 16,
-                                                  color: badgeColor,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 12),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Text(
-                                                      s.title,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 13,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: isDark
-                                                            ? AppTheme
-                                                                .textPrimary
-                                                            : AppTheme
-                                                                .lightTextPrimary,
-                                                      ),
-                                                    ),
-                                                    if (s.title != s.url &&
-                                                        s.type !=
-                                                            SuggestionType
-                                                                .search) ...[
-                                                      const SizedBox(height: 2),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
                                                       Text(
-                                                        s.url,
+                                                        s.title,
                                                         maxLines: 1,
                                                         overflow: TextOverflow
                                                             .ellipsis,
                                                         style: TextStyle(
-                                                          fontSize: 11,
+                                                          fontSize: 13,
+                                                          fontWeight:
+                                                              FontWeight.w600,
                                                           color: isDark
                                                               ? AppTheme
-                                                                  .textMuted
+                                                                  .textPrimary
                                                               : AppTheme
-                                                                  .lightTextMuted,
+                                                                  .lightTextPrimary,
                                                         ),
                                                       ),
+                                                      if (s.title != s.url &&
+                                                          s.type !=
+                                                              SuggestionType
+                                                                  .search) ...[
+                                                        const SizedBox(
+                                                            height: 2),
+                                                        Text(
+                                                          s.url,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            color: isDark
+                                                                ? AppTheme
+                                                                    .textMuted
+                                                                : AppTheme
+                                                                    .lightTextMuted,
+                                                          ),
+                                                        ),
+                                                      ],
                                                     ],
-                                                  ],
-                                                ),
-                                              ),
-                                              Tooltip(
-                                                message: isRtl
-                                                    ? 'ملء شريط العنوان'
-                                                    : 'Fill into address bar',
-                                                child: IconButton(
-                                                  constraints:
-                                                      const BoxConstraints(
-                                                    minWidth: 40,
-                                                    minHeight: 40,
                                                   ),
-                                                  padding: EdgeInsets.zero,
-                                                  icon: Icon(
-                                                    Icons.north_west_rounded,
-                                                    size: 15,
-                                                    color: isDark
-                                                        ? AppTheme.textMuted
-                                                        : AppTheme
-                                                            .lightTextMuted,
-                                                  ),
-                                                  onPressed: () {
-                                                    widget.controller.value =
-                                                        TextEditingValue(
-                                                      text: s.fillValue,
-                                                      selection: TextSelection
-                                                          .collapsed(
-                                                        offset:
-                                                            s.fillValue.length,
-                                                      ),
-                                                    );
-                                                    _generateSuggestions(
-                                                        s.fillValue);
-                                                  },
                                                 ),
-                                              ),
-                                            ],
+                                                Tooltip(
+                                                  message: isRtl
+                                                      ? 'ملء شريط العنوان'
+                                                      : 'Fill into address bar',
+                                                  child: IconButton(
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                      minWidth: 48,
+                                                      minHeight: 48,
+                                                    ),
+                                                    padding: EdgeInsets.zero,
+                                                    icon: Icon(
+                                                      Icons.north_west_rounded,
+                                                      size: 15,
+                                                      color: isDark
+                                                          ? AppTheme.textMuted
+                                                          : AppTheme
+                                                              .lightTextMuted,
+                                                    ),
+                                                    onPressed: () {
+                                                      widget.controller.value =
+                                                          TextEditingValue(
+                                                        text: s.fillValue,
+                                                        selection: TextSelection
+                                                            .collapsed(
+                                                          offset: s
+                                                              .fillValue.length,
+                                                        ),
+                                                      );
+                                                      _generateSuggestions(
+                                                          s.fillValue);
+                                                    },
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                );
+                                  );
                                 },
                               ),
                             ),
@@ -876,7 +911,7 @@ class _SmartUrlBarState extends State<SmartUrlBar>
                 ? AppTheme.surfaceRaised
                 : AppTheme.surfaceRaised.withValues(alpha: 0.78)))
         : (isFocused
-            ? Colors.white
+            ? AppTheme.lightSurface
             : AppTheme.lightSurfaceRaised.withValues(alpha: 0.88));
 
     final capsuleBorder = highContrast
@@ -899,304 +934,304 @@ class _SmartUrlBarState extends State<SmartUrlBar>
         child: CompositedTransformTarget(
           link: _layerLink,
           child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          height: 40,
-          decoration: BoxDecoration(
-            color: capsuleBg,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: capsuleBorder,
-              width: highContrast ? 1.6 : (isFocused ? 1.4 : 0.9),
+            duration: DmxMotion.effectiveDuration(context, DmxMotion.base),
+            curve: DmxMotion.standard,
+            height: 50,
+            decoration: BoxDecoration(
+              color: capsuleBg,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: capsuleBorder,
+                width: highContrast ? 1.6 : (isFocused ? 1.4 : 0.9),
+              ),
+              boxShadow: isFocused && !highContrast
+                  ? [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.16),
+                        blurRadius: 8,
+                        spreadRadius: 0.5,
+                      ),
+                    ]
+                  : [
+                      BoxShadow(
+                        color: AppTheme.amoledBackground.withValues(
+                            alpha: isDark ? (isAmoled ? 0.0 : 0.15) : 0.03),
+                        blurRadius: 3,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
             ),
-            boxShadow: isFocused && !highContrast
-                ? [
-                    BoxShadow(
-                      color: accent.withValues(alpha: 0.16),
-                      blurRadius: 8,
-                      spreadRadius: 0.5,
-                    ),
-                  ]
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                          alpha: isDark ? (isAmoled ? 0.0 : 0.15) : 0.03),
-                      blurRadius: 3,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: Stack(
-              children: [
-                // Bottom Progress Bar
-                if (widget.isLoading || _progressAnimController.value > 0.0)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: AnimatedBuilder(
-                      animation: _progressAnimController,
-                      builder: (context, _) {
-                        final val = _progressAnimController.value;
-                        if (val <= 0.0) return const SizedBox.shrink();
-                        return Container(
-                          height: 2.5,
-                          alignment: isRtl
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          child: FractionallySizedBox(
-                            widthFactor: val.clamp(0.0, 1.0),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    accent,
-                                    isDark
-                                        ? AppTheme.neonGreen
-                                        : AppTheme.lightNeonGreen,
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-
-                // Interactive Text Field & Icons
-                Center(
-                  child: ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: widget.controller,
-                    builder: (context, value, child) {
-                      final trimmedText = value.text.trim();
-                      final lowerText = trimmedText.toLowerCase();
-                      final hasText = value.text.isNotEmpty;
-
-                      // Accurate SSL / protocol security badge resolution
-                      final isExplicitHttp = lowerText.startsWith('http://');
-                      final isExplicitHttps = lowerText.startsWith('https://');
-                      final isSecureHttps = !isExplicitHttp &&
-                          (isExplicitHttps || widget.isHttps);
-
-                      final IconData prefixIconData;
-                      final String prefixKey;
-                      final Color prefixColor;
-                      final String prefixTooltip;
-
-                      if (isFocused) {
-                        prefixIconData = Icons.search_rounded;
-                        prefixKey = 'search';
-                        prefixColor = accent;
-                        prefixTooltip = isRtl
-                            ? 'ابحث أو أدخل عنوان URL'
-                            : 'Search or enter URL';
-                      } else if (isSecureHttps) {
-                        prefixIconData = Icons.lock_rounded;
-                        prefixKey = 'https';
-                        prefixColor = isDark
-                            ? AppTheme.neonGreen
-                            : AppTheme.lightNeonGreen;
-                        prefixTooltip = isRtl
-                            ? 'اتصال HTTPS آمن — إعدادات الحماية'
-                            : 'Secure HTTPS connection — Site Shield';
-                      } else if (isExplicitHttp) {
-                        prefixIconData = Icons.lock_open_rounded;
-                        prefixKey = 'http_insecure';
-                        prefixColor = isDark
-                            ? AppTheme.neonAmber
-                            : AppTheme.lightNeonAmber;
-                        prefixTooltip = isRtl
-                            ? 'اتصال HTTP غير مشفر — إعدادات الحماية'
-                            : 'Not secure (HTTP) — Site Shield';
-                      } else {
-                        prefixIconData = Icons.shield_outlined;
-                        prefixKey = 'http';
-                        prefixColor = muted;
-                        prefixTooltip = isRtl
-                            ? 'إعدادات حماية الموقع'
-                            : 'Site Shield settings';
-                      }
-
-                      final String suffixKey;
-                      final IconData suffixIcon;
-                      final String suffixTooltip;
-
-                      if (widget.isLoading) {
-                        suffixKey = 'close';
-                        suffixIcon = Icons.close_rounded;
-                        suffixTooltip =
-                            isRtl ? 'إلغاء التحميل' : 'Stop loading';
-                      } else if (isFocused && hasText) {
-                        suffixKey = 'clear';
-                        suffixIcon = Icons.close_rounded;
-                        suffixTooltip = isRtl ? 'مسح' : 'Clear';
-                      } else if (isFocused && !hasText) {
-                        suffixKey = 'paste_go';
-                        suffixIcon = Icons.content_paste_go_rounded;
-                        suffixTooltip =
-                            isRtl ? 'لصق والانتقال' : 'Paste & Go';
-                      } else {
-                        suffixKey = 'refresh';
-                        suffixIcon = Icons.refresh_rounded;
-                        suffixTooltip = isRtl ? 'إعادة تحميل' : 'Refresh';
-                      }
-
-                      return TextField(
-                        controller: widget.controller,
-                        focusNode: widget.focusNode,
-                        keyboardType: TextInputType.url,
-                        textInputAction: TextInputAction.go,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        textAlignVertical: TextAlignVertical.center,
-                        onTap: () {
-                          if (_pendingSelectAllOnTap &&
-                              widget.controller.text.isNotEmpty) {
-                            _pendingSelectAllOnTap = false;
-                            _selectAllControllerText();
-                          }
-                          if (widget.controller.text.trim().isNotEmpty) {
-                            _generateSuggestions(widget.controller.text);
-                          }
-                        },
-                        contextMenuBuilder: (ctx, editableTextState) {
-                          final items =
-                              editableTextState.contextMenuButtonItems;
-                          final pasteAndGoItem = ContextMenuButtonItem(
-                            label: isRtl ? 'لصق والانتقال' : 'Paste & Go',
-                            onPressed: () {
-                              ContextMenuController.removeAny();
-                              _pasteAndGo();
-                            },
-                          );
-                          return AdaptiveTextSelectionToolbar.buttonItems(
-                            anchors: editableTextState.contextMenuAnchors,
-                            buttonItems: [...items, pasteAndGoItem],
-                          );
-                        },
-                        cursorColor: accent,
-                        cursorWidth: 1.8,
-                        cursorRadius: const Radius.circular(2),
-                        style: TextStyle(
-                          color: isDark
-                              ? AppTheme.textPrimary
-                              : AppTheme.lightTextPrimary,
-                          fontSize: 13.5,
-                          fontWeight:
-                              isFocused ? FontWeight.w500 : FontWeight.w400,
-                          letterSpacing: -0.1,
-                        ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          hintText: isRtl
-                              ? 'ابحث أو أدخل عنوان URL...'
-                              : 'Search or enter URL...',
-                          hintStyle: TextStyle(
-                            color: muted.withValues(alpha: 0.8),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.normal,
-                          ),
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 2, vertical: 8),
-                          prefixIconConstraints:
-                              const BoxConstraints(minWidth: 40, minHeight: 40),
-                          prefixIcon: Semantics(
-                            button: widget.onShieldPressed != null && !isFocused,
-                            label: prefixTooltip,
-                            child: Tooltip(
-                              message: prefixTooltip,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  if (!isFocused &&
-                                      widget.onShieldPressed != null) {
-                                    _triggerHapticSafely();
-                                    widget.onShieldPressed!();
-                                  } else {
-                                    widget.focusNode.requestFocus();
-                                  }
-                                },
-                                child: Container(
-                                  margin: const EdgeInsetsDirectional.only(
-                                      start: 6, end: 4),
-                                  padding: const EdgeInsets.all(6),
-                                  child: Icon(
-                                    prefixIconData,
-                                    key: ValueKey(prefixKey),
-                                    size: 16,
-                                    color: prefixColor,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Stack(
+                children: [
+                  // Bottom Progress Bar
+                  if (widget.isLoading || _progressAnimController.value > 0.0)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: AnimatedBuilder(
+                        animation: _progressAnimController,
+                        builder: (context, _) {
+                          final val = _progressAnimController.value;
+                          if (val <= 0.0) return const SizedBox.shrink();
+                          return Container(
+                            height: 2.5,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: FractionallySizedBox(
+                              widthFactor: val.clamp(0.0, 1.0),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      accent,
+                                      isDark
+                                          ? AppTheme.neonGreen
+                                          : AppTheme.lightNeonGreen,
+                                    ],
                                   ),
                                 ),
                               ),
                             ),
+                          );
+                        },
+                      ),
+                    ),
+
+                  // Interactive Text Field & Icons
+                  Center(
+                    child: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: widget.controller,
+                      builder: (context, value, child) {
+                        final trimmedText = value.text.trim();
+                        final lowerText = trimmedText.toLowerCase();
+                        final hasText = value.text.isNotEmpty;
+
+                        // Accurate SSL / protocol security badge resolution
+                        final isExplicitHttp = lowerText.startsWith('http://');
+                        final isExplicitHttps =
+                            lowerText.startsWith('https://');
+                        final isSecureHttps = !isExplicitHttp &&
+                            (isExplicitHttps || widget.isHttps);
+
+                        final IconData prefixIconData;
+                        final String prefixKey;
+                        final Color prefixColor;
+                        final String prefixTooltip;
+
+                        if (isFocused) {
+                          prefixIconData = Icons.search_rounded;
+                          prefixKey = 'search';
+                          prefixColor = accent;
+                          prefixTooltip = isRtl
+                              ? 'ابحث أو أدخل عنوان URL'
+                              : 'Search or enter URL';
+                        } else if (isSecureHttps) {
+                          prefixIconData = Icons.lock_rounded;
+                          prefixKey = 'https';
+                          prefixColor = isDark
+                              ? AppTheme.neonGreen
+                              : AppTheme.lightNeonGreen;
+                          prefixTooltip = isRtl
+                              ? 'اتصال HTTPS آمن — إعدادات الحماية'
+                              : 'Secure HTTPS connection — Site Shield';
+                        } else if (isExplicitHttp) {
+                          prefixIconData = Icons.lock_open_rounded;
+                          prefixKey = 'http_insecure';
+                          prefixColor = isDark
+                              ? AppTheme.neonAmber
+                              : AppTheme.lightNeonAmber;
+                          prefixTooltip = isRtl
+                              ? 'اتصال HTTP غير مشفر — إعدادات الحماية'
+                              : 'Not secure (HTTP) — Site Shield';
+                        } else {
+                          prefixIconData = Icons.shield_outlined;
+                          prefixKey = 'http';
+                          prefixColor = muted;
+                          prefixTooltip = isRtl
+                              ? 'إعدادات حماية الموقع'
+                              : 'Site Shield settings';
+                        }
+
+                        final String suffixKey;
+                        final IconData suffixIcon;
+                        final String suffixTooltip;
+
+                        if (widget.isLoading) {
+                          suffixKey = 'close';
+                          suffixIcon = Icons.close_rounded;
+                          suffixTooltip =
+                              isRtl ? 'إلغاء التحميل' : 'Stop loading';
+                        } else if (isFocused && hasText) {
+                          suffixKey = 'clear';
+                          suffixIcon = Icons.close_rounded;
+                          suffixTooltip = isRtl ? 'مسح' : 'Clear';
+                        } else if (isFocused && !hasText) {
+                          suffixKey = 'paste_go';
+                          suffixIcon = Icons.content_paste_go_rounded;
+                          suffixTooltip =
+                              isRtl ? 'لصق والانتقال' : 'Paste & Go';
+                        } else {
+                          suffixKey = 'refresh';
+                          suffixIcon = Icons.refresh_rounded;
+                          suffixTooltip = isRtl ? 'إعادة تحميل' : 'Refresh';
+                        }
+
+                        return TextField(
+                          controller: widget.controller,
+                          focusNode: widget.focusNode,
+                          keyboardType: TextInputType.url,
+                          textInputAction: TextInputAction.go,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          textAlignVertical: TextAlignVertical.center,
+                          onTap: () {
+                            if (_pendingSelectAllOnTap &&
+                                widget.controller.text.isNotEmpty) {
+                              _pendingSelectAllOnTap = false;
+                              _selectAllControllerText();
+                            }
+                            if (widget.controller.text.trim().isNotEmpty) {
+                              _generateSuggestions(widget.controller.text);
+                            }
+                          },
+                          contextMenuBuilder: (ctx, editableTextState) {
+                            final items =
+                                editableTextState.contextMenuButtonItems;
+                            final pasteAndGoItem = ContextMenuButtonItem(
+                              label: isRtl ? 'لصق والانتقال' : 'Paste & Go',
+                              onPressed: () {
+                                ContextMenuController.removeAny();
+                                _pasteAndGo();
+                              },
+                            );
+                            return AdaptiveTextSelectionToolbar.buttonItems(
+                              anchors: editableTextState.contextMenuAnchors,
+                              buttonItems: [...items, pasteAndGoItem],
+                            );
+                          },
+                          cursorColor: accent,
+                          cursorWidth: 1.8,
+                          cursorRadius: const Radius.circular(2),
+                          style: TextStyle(
+                            color: isDark
+                                ? AppTheme.textPrimary
+                                : AppTheme.lightTextPrimary,
+                            fontSize: 13.5,
+                            fontWeight:
+                                isFocused ? FontWeight.w500 : FontWeight.w400,
+                            letterSpacing: -0.1,
                           ),
-                          suffixIconConstraints:
-                              const BoxConstraints(minWidth: 40, minHeight: 40),
-                          suffixIcon: Padding(
-                            padding: const EdgeInsetsDirectional.only(
-                                end: 4, start: 4),
-                            child: IconButton(
-                              key: ValueKey(suffixKey),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                  minWidth: 36, minHeight: 36),
-                              style: IconButton.styleFrom(
-                                tapTargetSize: MaterialTapTargetSize.padded,
-                              ),
-                              icon: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: (isFocused && hasText)
-                                    ? BoxDecoration(
-                                        color: muted.withValues(alpha: 0.15),
-                                        shape: BoxShape.circle,
-                                      )
-                                    : null,
-                                child: Icon(
-                                  suffixIcon,
-                                  size: (isFocused && hasText) ? 14 : 17,
-                                  color: isFocused
-                                      ? (hasText ? textClr(isDark) : accent)
-                                      : muted,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: isRtl
+                                ? 'ابحث أو أدخل عنوان URL...'
+                                : 'Search or enter URL...',
+                            hintStyle: TextStyle(
+                              color: muted.withValues(alpha: 0.8),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.normal,
+                            ),
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 2, vertical: 8),
+                            prefixIconConstraints: const BoxConstraints(
+                                minWidth: 48, minHeight: 48),
+                            prefixIcon: Semantics(
+                              button:
+                                  widget.onShieldPressed != null && !isFocused,
+                              label: prefixTooltip,
+                              child: Tooltip(
+                                message: prefixTooltip,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    if (!isFocused &&
+                                        widget.onShieldPressed != null) {
+                                      _triggerHapticSafely();
+                                      widget.onShieldPressed!();
+                                    } else {
+                                      widget.focusNode.requestFocus();
+                                    }
+                                  },
+                                  child: Container(
+                                    margin: const EdgeInsetsDirectional.only(
+                                        start: 6, end: 4),
+                                    padding: const EdgeInsets.all(6),
+                                    child: Icon(
+                                      prefixIconData,
+                                      key: ValueKey(prefixKey),
+                                      size: 16,
+                                      color: prefixColor,
+                                    ),
+                                  ),
                                 ),
                               ),
-                              tooltip: suffixTooltip,
-                              onPressed: () {
-                                if (widget.isLoading) {
-                                  _triggerHapticSafely();
-                                  widget.onStopLoading?.call();
-                                } else if (isFocused && hasText) {
-                                  _triggerHapticSafely();
-                                  _debounce?.cancel();
-                                  _searchCount++;
-                                  widget.controller.clear();
-                                  _suggestions = [];
-                                  _removeOverlay();
-                                  widget.focusNode.requestFocus();
-                                } else if (isFocused && !hasText) {
-                                  _pasteAndGo();
-                                } else {
-                                  _triggerHapticSafely();
-                                  widget.onReload?.call();
-                                }
-                              },
+                            ),
+                            suffixIconConstraints: const BoxConstraints(
+                                minWidth: 48, minHeight: 48),
+                            suffixIcon: Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                  end: 4, start: 4),
+                              child: IconButton(
+                                key: ValueKey(suffixKey),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                    minWidth: 48, minHeight: 48),
+                                style: IconButton.styleFrom(
+                                  tapTargetSize: MaterialTapTargetSize.padded,
+                                ),
+                                icon: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: (isFocused && hasText)
+                                      ? BoxDecoration(
+                                          color: muted.withValues(alpha: 0.15),
+                                          shape: BoxShape.circle,
+                                        )
+                                      : null,
+                                  child: Icon(
+                                    suffixIcon,
+                                    size: (isFocused && hasText) ? 14 : 17,
+                                    color: isFocused
+                                        ? (hasText ? textClr(isDark) : accent)
+                                        : muted,
+                                  ),
+                                ),
+                                tooltip: suffixTooltip,
+                                onPressed: () {
+                                  if (widget.isLoading) {
+                                    _triggerHapticSafely();
+                                    widget.onStopLoading?.call();
+                                  } else if (isFocused && hasText) {
+                                    _triggerHapticSafely();
+                                    _debounce?.cancel();
+                                    _searchCount++;
+                                    widget.controller.clear();
+                                    _suggestions = [];
+                                    _removeOverlay();
+                                    widget.focusNode.requestFocus();
+                                  } else if (isFocused && !hasText) {
+                                    _pasteAndGo();
+                                  } else {
+                                    _triggerHapticSafely();
+                                    widget.onReload?.call();
+                                  }
+                                },
+                              ),
                             ),
                           ),
-                        ),
-                        onSubmitted: _submitInput,
-                      );
-                    },
+                          onSubmitted: _submitInput,
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           ),
         ),
       ),

@@ -6,9 +6,11 @@ import '../../../core/di/injection.dart';
 import '../../../core/domain/subscription/subscription_plan.dart';
 import '../../../core/services/subscription/purchase_service.dart';
 import '../../../core/services/subscription/subscription_service.dart';
+import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
+import '../../settings/provider/settings_provider.dart';
 import '../provider/subscription_provider.dart';
 import '../widgets/feature_comparison_table.dart';
 import '../widgets/plan_card.dart';
@@ -120,7 +122,10 @@ class _SubscriptionView extends StatelessWidget {
                     child: PlanCard(
                       plan: plan,
                       isSelected: provider.selectedPlan?.id == plan.id,
-                      onSelect: () => provider.selectPlan(plan),
+                      onSelect: () {
+                        HapticHelper.selectionClick(SettingsProvider.instance);
+                        provider.selectPlan(plan);
+                      },
                     ),
                   )),
               const SizedBox(height: DmxTokens.spaceLg),
@@ -142,13 +147,31 @@ class _SubscriptionView extends StatelessWidget {
                       ),
                     ),
                     child: provider.isPurchasing
-                        ? SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppTheme.inkOn(accent),
-                            ),
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                height: 18,
+                                width: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppTheme.inkOn(accent),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                provider.purchaseState ==
+                                        PurchaseLifecycleState.verifying
+                                    ? 'Verifying receipt...'
+                                    : 'Processing purchase...',
+                                style: const TextStyle(
+                                  fontFamily: AppTheme.fontDisplay,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ],
                           )
                         : Text(
                             L10n.of(context, 'subscription_subscribe'),
@@ -161,8 +184,9 @@ class _SubscriptionView extends StatelessWidget {
                   ),
                 ),
 
-              // Error display
-              if (provider.error != null)
+              // Error display with inline Retry
+              if (provider.error != null &&
+                  provider.restoreEmptyMessage == null)
                 Padding(
                   padding: const EdgeInsets.only(top: DmxTokens.spaceMd),
                   child: Container(
@@ -188,6 +212,52 @@ class _SubscriptionView extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (provider.selectedPlan != null &&
+                            !provider.isPurchasing)
+                          TextButton(
+                            onPressed: () => _purchase(context, provider),
+                            child: Text(
+                              'Retry',
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontDisplay,
+                                fontWeight: FontWeight.w700,
+                                color: red,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // Restore purchases empty-state notice
+              if (provider.restoreEmptyMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: DmxTokens.spaceMd),
+                  child: Container(
+                    padding: const EdgeInsets.all(DmxTokens.spaceMd),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.28),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.info_outline_rounded,
+                            color: accent, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            provider.restoreEmptyMessage!,
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontBody,
+                              color: textPrimary,
+                              fontSize: DmxTokens.textSm,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -198,14 +268,25 @@ class _SubscriptionView extends StatelessWidget {
               // Restore purchases
               Center(
                 child: TextButton(
-                  onPressed: () => _restore(context, provider),
-                  child: Text(
-                    L10n.of(context, 'subscription_restore'),
-                    style: TextStyle(
-                      fontFamily: AppTheme.fontBody,
-                      color: textSecondary,
-                    ),
-                  ),
+                  onPressed: provider.isRestoring
+                      ? null
+                      : () => _restore(context, provider),
+                  child: provider.isRestoring
+                      ? SizedBox(
+                          height: 16,
+                          width: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: accent,
+                          ),
+                        )
+                      : Text(
+                          L10n.of(context, 'subscription_restore'),
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontBody,
+                            color: textSecondary,
+                          ),
+                        ),
                 ),
               ),
             ],
@@ -222,6 +303,7 @@ class _SubscriptionView extends StatelessWidget {
 
   Future<void> _purchase(
       BuildContext context, SubscriptionProvider provider) async {
+    HapticHelper.mediumImpact(SettingsProvider.instance);
     final success = await provider.purchaseSelectedPlan();
     if (success && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -265,7 +347,6 @@ class _SubscriptionView extends StatelessWidget {
       builder: (_) => DmxSheetContainer(
         isDark: isDark,
         accentColor: accent,
-        title: L10n.of(context, 'subscription_manage'),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: DmxTokens.spaceMd),
           child: Column(

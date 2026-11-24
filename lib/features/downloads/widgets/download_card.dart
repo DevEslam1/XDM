@@ -26,6 +26,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/utils/torrent_id_resolver.dart';
 import '../../../shared/accessibility/xdm_semantics.dart';
 import '../../../shared/design/dmx_design.dart';
+import '../../../shared/design/dmx_semantics.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../../details/screens/details_screen.dart';
@@ -33,7 +34,116 @@ import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../settings/provider/settings_provider.dart';
 import 'channel_progress_painter.dart';
+import 'download_completion_sweep.dart';
 import 'filter_chips_bar.dart';
+import 'torrent_piece_map_strip.dart';
+
+/// Quantized value-object equality gate for [DownloadCard].
+///
+/// Compares ONLY display-relevant fields with quantized thresholds so
+/// sub-threshold ticks (`<= 0.5%` progress, `<= 1 KB/s` speed, `< 64 KB`
+/// downloaded bytes) or ticks on unrelated tasks never rebuild the card subtree.
+@immutable
+class DownloadCardSnapshot {
+  final DownloadTask task;
+  final String id;
+  final DownloadStatus status;
+  final int progressBucket;
+  final int speedBucket;
+  final String? errorMessage;
+  final String? statusMessage;
+  final int fileSize;
+  final int downloadedBucket;
+  final String fileName;
+  final String category;
+  final bool isTorrent;
+  final bool seedingEnabled;
+  final bool isSelected;
+  final bool isSelectionMode;
+
+  const DownloadCardSnapshot._({
+    required this.task,
+    required this.id,
+    required this.status,
+    required this.progressBucket,
+    required this.speedBucket,
+    required this.errorMessage,
+    required this.statusMessage,
+    required this.fileSize,
+    required this.downloadedBucket,
+    required this.fileName,
+    required this.category,
+    required this.isTorrent,
+    required this.seedingEnabled,
+    required this.isSelected,
+    required this.isSelectionMode,
+  });
+
+  factory DownloadCardSnapshot.fromTask(
+    DownloadTask task, {
+    required bool isSelected,
+    required bool isSelectionMode,
+  }) {
+    final effectiveProgress =
+        (task.isTorrent ? task.torrentOverallPercent : task.progress)
+            .clamp(0.0, 1.0);
+    return DownloadCardSnapshot._(
+      task: task,
+      id: task.id,
+      status: task.status,
+      progressBucket: (effectiveProgress * 200).floor(),
+      speedBucket: (task.speed / 1024.0).floor(),
+      errorMessage: task.errorMessage,
+      statusMessage: task.statusMessage,
+      fileSize: task.fileSize,
+      downloadedBucket: task.downloadedBytes ~/ 65536,
+      fileName: task.fileName,
+      category: task.category,
+      isTorrent: task.isTorrent,
+      seedingEnabled: task.seedingEnabled,
+      isSelected: isSelected,
+      isSelectionMode: isSelectionMode,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is DownloadCardSnapshot &&
+        other.id == id &&
+        other.status == status &&
+        other.progressBucket == progressBucket &&
+        other.speedBucket == speedBucket &&
+        other.errorMessage == errorMessage &&
+        other.statusMessage == statusMessage &&
+        other.fileSize == fileSize &&
+        other.downloadedBucket == downloadedBucket &&
+        other.fileName == fileName &&
+        other.category == category &&
+        other.isTorrent == isTorrent &&
+        other.seedingEnabled == seedingEnabled &&
+        other.isSelected == isSelected &&
+        other.isSelectionMode == isSelectionMode;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        status,
+        progressBucket,
+        speedBucket,
+        errorMessage,
+        statusMessage,
+        fileSize,
+        downloadedBucket,
+        fileName,
+        category,
+        isTorrent,
+        seedingEnabled,
+        isSelected,
+        isSelectionMode,
+      );
+}
 
 /// Adaptive download card. Detects the download kind and renders a
 /// purpose-built variant:
@@ -50,12 +160,16 @@ class DownloadCard extends StatefulWidget {
   final bool showDragHandle;
   final int? index;
 
+  @visibleForTesting
+  final VoidCallback? onBuildForTesting;
+
   const DownloadCard({
     super.key,
     required this.task,
     this.compact = false,
     this.showDragHandle = false,
     this.index,
+    this.onBuildForTesting,
   });
 
   @override
@@ -78,26 +192,34 @@ class _DownloadCardState extends State<DownloadCard>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    // Performance Optimization: Granular select scoped strictly to this specific task ID
-    // so progress in other downloads does NOT trigger rebuilds for this card.
-    final task = context.select<DownloadProvider, DownloadTask?>(
-          (p) => p.findTaskById(widget.task.id),
-        ) ??
-        widget.task;
-    final compact = widget.compact;
-
-    final isSelectionMode =
-        context.select((DownloadProvider p) => p.isSelectionMode);
-    final isSelected = context.select(
-      (DownloadProvider p) => p.selectedTaskIds.contains(task.id),
+    // Performance Optimization: Granular quantized select scoped strictly to
+    // this specific task ID so ticks on other downloads or sub-threshold
+    // deltas (<= 0.5% progress, <= 1 KB/s speed, < 64 KB bytes) never rebuild.
+    final snapshot = context.select<DownloadProvider, DownloadCardSnapshot>(
+      (p) {
+        final live = p.findTaskById(widget.task.id) ?? widget.task;
+        return DownloadCardSnapshot.fromTask(
+          live,
+          isSelected: p.selectedTaskIds.contains(live.id),
+          isSelectionMode: p.isSelectionMode,
+        );
+      },
     );
+    widget.onBuildForTesting?.call();
+    final task = snapshot.task;
+    final compact = widget.compact;
+    final isSelectionMode = snapshot.isSelectionMode;
+    final isSelected = snapshot.isSelected;
     final provider = context.read<DownloadProvider>();
 
     final statusLabel = L10n.translateStatusName(context, task.status);
     final effectiveProgress =
         task.isTorrent ? task.torrentOverallPercent : task.progress;
+    // Quantize to 5% steps so TalkBack/VoiceOver is not flooded per tick.
+    final semanticPercent =
+        ((effectiveProgress * 100).clamp(0, 100) / 5).round() * 5;
     final semanticLabel = '${task.fileName}, status: $statusLabel, '
-        '${(effectiveProgress * 100).toStringAsFixed(0)}% downloaded, '
+        '$semanticPercent% downloaded, '
         '${task.speedFormatted}';
 
     final Widget cardWidget = Semantics(
@@ -251,19 +373,7 @@ class _DownloadCardState extends State<DownloadCard>
 // ────────────────────────────────────────────────────────────────────────────
 
 Color _statusColor(DownloadStatus status, bool isDark) {
-  return switch (status) {
-    DownloadStatus.queued =>
-      isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-    DownloadStatus.downloading =>
-      isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-    DownloadStatus.paused =>
-      isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-    DownloadStatus.completed =>
-      isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-    DownloadStatus.failed => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
-    DownloadStatus.merging =>
-      isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber, // FIX-B11
-  };
+  return DmxSemantics.statusColorForDark(status, isDark);
 }
 
 Color getEffectiveCardAccent(
@@ -328,6 +438,7 @@ class _CardShell extends StatelessWidget {
       child: Semantics(
         container: true,
         selected: isSelected,
+        label: L10n.of(context, 'details_title'),
         hint: 'Double tap to view details',
         child: AnimatedContainer(
           duration: AppTheme.motionFast,
@@ -731,13 +842,19 @@ class _StatusChipState extends State<_StatusChip> {
           )
         : buildChipContainer(1.0);
 
+    final Widget semanticChip = Semantics(
+      label: 'Status: $label',
+      excludeSemantics: true,
+      child: chipContent,
+    );
+
     return RepaintBoundary(
       child: Wrap(
         spacing: 6,
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          chipContent,
+          semanticChip,
           if (isScheduled)
             Tooltip(
               message: formatLocalizedDateTime(context, task.scheduledAt!),
@@ -886,9 +1003,8 @@ class _TelemetryStrip extends StatelessWidget {
             ? context.read<DownloadProvider>().getTorrentUploadSpeed(task.id)
             : 0.0);
 
-    final stripBg = isDark
-        ? Colors.white.withValues(alpha: 0.03)
-        : Colors.black.withValues(alpha: 0.025);
+    final stripBg =
+        AppTheme.textPrimaryOf(isDark).withValues(alpha: isDark ? 0.03 : 0.025);
 
     // Completed downloads: clean single metadata line
     if (isCompleted) {
@@ -1233,8 +1349,8 @@ class _ChunkPainter extends CustomPainter {
     final radius =
         Radius.circular((size.height / 2).clamp(1.5, chunkWidth / 2));
     final trackPaint = Paint()
-      ..color = (isDark ? Colors.white : Colors.black)
-          .withValues(alpha: isDark ? 0.08 : 0.07)
+      ..color =
+          AppTheme.textPrimaryOf(isDark).withValues(alpha: isDark ? 0.08 : 0.07)
       ..style = PaintingStyle.fill;
     final completePaint = Paint()
       ..color = color
@@ -1301,21 +1417,33 @@ class _ProgressRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: RepaintBoundary(
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 6.0,
-                    child: showIndeterminate
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              minHeight: 6.0,
-                              color: color,
-                              backgroundColor: color.withValues(alpha: 0.15),
-                            ),
-                          )
-                        : _ChunkedProgressBar(
-                            task: task, isDark: isDark, color: color),
+                child: Semantics(
+                  excludeSemantics: true,
+                  label: 'Progress',
+                  value: showIndeterminate
+                      ? formatBytes(task.downloadedBytes)
+                      : '${(task.progress.clamp(0.0, 1.0) * 100 / 5).round() * 5}%',
+                  child: RepaintBoundary(
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 6.0,
+                      child: DownloadCompletionSweep(
+                        status: task.status,
+                        isDark: isDark,
+                        child: showIndeterminate
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  minHeight: 6.0,
+                                  color: color,
+                                  backgroundColor:
+                                      color.withValues(alpha: 0.15),
+                                ),
+                              )
+                            : _ChunkedProgressBar(
+                                task: task, isDark: isDark, color: color),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1325,7 +1453,7 @@ class _ProgressRow extends StatelessWidget {
                 width: showIndeterminate ? 80 : 48,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
+                  alignment: AlignmentDirectional.centerEnd,
                   child: Text(
                     showIndeterminate
                         ? formatBytes(task.downloadedBytes)
@@ -1423,12 +1551,12 @@ class _ControlButtonState extends State<_ControlButton> {
   @override
   Widget build(BuildContext context) {
     final btnSize = widget.compact ? 34.0 : 38.0;
-    final hitSize = widget.compact ? 40.0 : 44.0;
+    const hitSize = 48.0;
     return Semantics(
       button: true,
       label: widget.tooltip,
       child: ConstrainedBox(
-        constraints: BoxConstraints(minWidth: hitSize, minHeight: 44),
+        constraints: const BoxConstraints(minWidth: hitSize, minHeight: 48),
         child: Center(
           child: Tooltip(
             message: widget.tooltip,
@@ -1832,149 +1960,144 @@ class _FileCard extends StatelessWidget with HapticHelper {
             horizontal: horizPadding,
             vertical: vertPadding,
           ),
-          child: SingleChildScrollView(
-            physics: const NeverScrollableScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AnimatedContainer(
-                      duration: AppTheme.motionFast,
-                      width: compact ? 38 : 42,
-                      height: compact ? 38 : 42,
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? statusColor
-                            : statusColor.withValues(
-                                alpha: isDark ? 0.12 : 0.09,
-                              ),
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: statusColor.withValues(
-                            alpha: isSelected ? 1.0 : (isDark ? 0.24 : 0.20),
-                          ),
-                          width: 0.9,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedContainer(
+                    duration: AppTheme.motionFast,
+                    width: compact ? 38 : 42,
+                    height: compact ? 38 : 42,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? statusColor
+                          : statusColor.withValues(
+                              alpha: isDark ? 0.12 : 0.09,
+                            ),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: statusColor.withValues(
+                          alpha: isSelected ? 1.0 : (isDark ? 0.24 : 0.20),
                         ),
-                      ),
-                      child: Icon(
-                        isSelected
-                            ? Icons.check_rounded
-                            : _categoryIcon(task.category),
-                        color: isSelected
-                            ? AppTheme.inkOn(statusColor)
-                            : statusColor,
-                        size: compact ? 18 : 20,
+                        width: 0.9,
                       ),
                     ),
-                    SizedBox(width: itemGap),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Tooltip(
-                                  message: task.fileName.trim().isEmpty
+                    child: Icon(
+                      isSelected
+                          ? Icons.check_rounded
+                          : _categoryIcon(task.category),
+                      color: isSelected
+                          ? AppTheme.inkOn(statusColor)
+                          : statusColor,
+                      size: compact ? 18 : 20,
+                    ),
+                  ),
+                  SizedBox(width: itemGap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Tooltip(
+                                message: task.fileName.trim().isEmpty
+                                    ? 'Untitled'
+                                    : task.fileName,
+                                child: Text(
+                                  task.fileName.trim().isEmpty
                                       ? 'Untitled'
                                       : task.fileName,
-                                  child: Text(
-                                    task.fileName.trim().isEmpty
-                                        ? 'Untitled'
-                                        : task.fileName,
-                                    textDirection: TextDirection.ltr,
-                                    style: AppTheme.dataStyle(
-                                      isDark: isDark,
-                                      size: compact ? 13 : 14,
-                                      weight: FontWeight.w700,
-                                    ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
+                                  textDirection: TextDirection.ltr,
+                                  style: AppTheme.dataStyle(
+                                    isDark: isDark,
+                                    size: compact ? 13 : 14,
+                                    weight: FontWeight.w700,
                                   ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (task.siteDisplayName != null) ...[
-                                const SizedBox(width: 4),
-                                _SiteBadge(
-                                  name: task.siteDisplayName!,
-                                  isDark: isDark,
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              _StatusChip(task: task, isDark: isDark),
-                              Text(
-                                L10n.translateCategory(
-                                  context,
-                                  task.category,
-                                ).toUpperCase(),
-                                style: AppTheme.microLabel(
-                                  isDark: isDark,
-                                  size: 8.5,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            ),
+                            if (task.siteDisplayName != null) ...[
+                              const SizedBox(width: 4),
+                              _SiteBadge(
+                                name: task.siteDisplayName!,
+                                isDark: isDark,
                               ),
                             ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    _ControlCluster(task: task),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _TelemetryStrip(
-                    task: task, isDark: isDark, accent: statusColor),
-                const SizedBox(height: 8),
-                _ProgressRow(task: task, isDark: isDark, color: statusColor),
-                if (task.statusMessage != null &&
-                    task.statusMessage!.isNotEmpty &&
-                    task.status != DownloadStatus.completed)
-                  _NoticeRow(
-                    text: task.statusMessage!,
-                    color:
-                        isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-                    icon: _statusMessageIcon(task.statusMessage),
-                    isDark: isDark,
-                  ),
-                if (task.status == DownloadStatus.failed &&
-                    task.errorMessage != null)
-                  _NoticeRow(
-                    text: task.errorMessage!,
-                    color: statusColor,
-                    icon: Icons.error_outline,
-                    isDark: isDark,
-                  ),
-                if (task.status == DownloadStatus.failed &&
-                    task.recoveryHint != null &&
-                    task.recoveryHint!.isNotEmpty)
-                  _RecoveryHintRow(text: task.recoveryHint!, isDark: isDark),
-                if (task.status == DownloadStatus.downloading)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: Text(
-                        '${task.threadCount} CH',
-                        style: AppTheme.microLabel(
-                          isDark: isDark,
-                          color: mutedClr,
-                          size: 8.5,
+                          ],
                         ),
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _StatusChip(task: task, isDark: isDark),
+                            Text(
+                              L10n.translateCategory(
+                                context,
+                                task.category,
+                              ).toUpperCase(),
+                              style: AppTheme.microLabel(
+                                isDark: isDark,
+                                size: 8.5,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  _ControlCluster(task: task),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _TelemetryStrip(task: task, isDark: isDark, accent: statusColor),
+              const SizedBox(height: 8),
+              _ProgressRow(task: task, isDark: isDark, color: statusColor),
+              if (task.statusMessage != null &&
+                  task.statusMessage!.isNotEmpty &&
+                  task.status != DownloadStatus.completed)
+                _NoticeRow(
+                  text: task.statusMessage!,
+                  color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+                  icon: _statusMessageIcon(task.statusMessage),
+                  isDark: isDark,
+                ),
+              if (task.status == DownloadStatus.failed &&
+                  task.errorMessage != null)
+                _NoticeRow(
+                  text: task.errorMessage!,
+                  color: statusColor,
+                  icon: Icons.error_outline,
+                  isDark: isDark,
+                ),
+              if (task.status == DownloadStatus.failed &&
+                  task.recoveryHint != null &&
+                  task.recoveryHint!.isNotEmpty)
+                _RecoveryHintRow(text: task.recoveryHint!, isDark: isDark),
+              if (task.status == DownloadStatus.downloading)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Text(
+                      '${task.threadCount} CH',
+                      style: AppTheme.microLabel(
+                        isDark: isDark,
+                        color: mutedClr,
+                        size: 8.5,
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
@@ -2050,198 +2173,193 @@ class _MediaCard extends StatelessWidget with HapticHelper {
             horizontal: horizPadding,
             vertical: vertPadding,
           ),
-          child: SingleChildScrollView(
-            physics: const NeverScrollableScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: compact ? 44 : 52,
-                      height: compact ? 34 : 40,
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? statusColor
-                            : statusColor.withValues(
-                                alpha: isDark ? 0.12 : 0.09,
-                              ),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: statusColor.withValues(
-                            alpha: isSelected ? 1.0 : (isDark ? 0.24 : 0.20),
-                          ),
-                          width: 0.9,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: compact ? 44 : 52,
+                    height: compact ? 34 : 40,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? statusColor
+                          : statusColor.withValues(
+                              alpha: isDark ? 0.12 : 0.09,
+                            ),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: statusColor.withValues(
+                          alpha: isSelected ? 1.0 : (isDark ? 0.24 : 0.20),
                         ),
-                        image: !isSelected &&
-                                task.thumbnailUrl != null &&
-                                task.thumbnailUrl!.trim().isNotEmpty
-                            ? DecorationImage(
-                                image: CachedNetworkImageProvider(
-                                  task.thumbnailUrl!.trim().startsWith('//')
-                                      ? 'https:${task.thumbnailUrl!.trim()}'
-                                      : task.thumbnailUrl!.trim(),
-                                  maxWidth: 144,
-                                  maxHeight: 144,
-                                ),
-                                fit: BoxFit.cover,
-                                onError: (context, error) {
-                                  // Fallback to icon if image fails to load
-                                },
-                              )
-                            : null,
+                        width: 0.9,
                       ),
-                      child: isSelected
-                          ? Icon(
-                              Icons.check_rounded,
-                              color: AppTheme.inkOn(statusColor),
-                              size: 20,
+                      image: !isSelected &&
+                              task.thumbnailUrl != null &&
+                              task.thumbnailUrl!.trim().isNotEmpty
+                          ? DecorationImage(
+                              image: CachedNetworkImageProvider(
+                                task.thumbnailUrl!.trim().startsWith('//')
+                                    ? 'https:${task.thumbnailUrl!.trim()}'
+                                    : task.thumbnailUrl!.trim(),
+                                maxWidth: 144,
+                                maxHeight: 144,
+                              ),
+                              fit: BoxFit.cover,
+                              onError: (context, error) {
+                                // Fallback to icon if image fails to load
+                              },
                             )
-                          : (task.thumbnailUrl != null &&
-                                  task.thumbnailUrl!.trim().isNotEmpty
-                              ? null
-                              : Icon(
-                                  _isAudioOnly
-                                      ? Icons.audiotrack_rounded
-                                      : Icons.play_arrow_rounded,
-                                  color: statusColor,
-                                  size: compact ? 18 : 22,
-                                )),
+                          : null,
                     ),
-                    SizedBox(width: itemGap),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Tooltip(
-                                  message: task.fileName.trim().isEmpty
+                    child: isSelected
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: AppTheme.inkOn(statusColor),
+                            size: 20,
+                          )
+                        : (task.thumbnailUrl != null &&
+                                task.thumbnailUrl!.trim().isNotEmpty
+                            ? null
+                            : Icon(
+                                _isAudioOnly
+                                    ? Icons.audiotrack_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: statusColor,
+                                size: compact ? 18 : 22,
+                              )),
+                  ),
+                  SizedBox(width: itemGap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Tooltip(
+                                message: task.fileName.trim().isEmpty
+                                    ? 'Untitled Media'
+                                    : task.fileName,
+                                child: Text(
+                                  task.fileName.trim().isEmpty
                                       ? 'Untitled Media'
                                       : task.fileName,
-                                  child: Text(
-                                    task.fileName.trim().isEmpty
-                                        ? 'Untitled Media'
-                                        : task.fileName,
-                                    textDirection: TextDirection.ltr,
-                                    style: AppTheme.dataStyle(
-                                      isDark: isDark,
-                                      size: compact ? 13 : 14,
-                                      weight: FontWeight.w700,
-                                    ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
+                                  textDirection: TextDirection.ltr,
+                                  style: AppTheme.dataStyle(
+                                    isDark: isDark,
+                                    size: compact ? 13 : 14,
+                                    weight: FontWeight.w700,
                                   ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (task.siteDisplayName != null) ...[
-                                const SizedBox(width: 4),
-                                _SiteBadge(
-                                  name: task.siteDisplayName!,
-                                  isDark: isDark,
-                                ),
-                              ],
+                            ),
+                            if (task.siteDisplayName != null) ...[
+                              const SizedBox(width: 4),
+                              _SiteBadge(
+                                name: task.siteDisplayName!,
+                                isDark: isDark,
+                              ),
                             ],
-                          ),
-                          SizedBox(height: compact ? 2 : 3),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              _StatusChip(task: task, isDark: isDark),
+                          ],
+                        ),
+                        SizedBox(height: compact ? 2 : 3),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _StatusChip(task: task, isDark: isDark),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: qualityColor.withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(7),
+                                border: Border.all(
+                                  color: qualityColor.withValues(alpha: 0.3),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                _qualityLabel,
+                                style: AppTheme.microLabel(
+                                  isDark: isDark,
+                                  color: qualityColor,
+                                  size: 8,
+                                ),
+                              ),
+                            ),
+                            if (_hasAudioTrack && !_isAudioOnly)
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2.5,
+                                  horizontal: 6,
+                                  vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: qualityColor.withValues(alpha: 0.10),
-                                  borderRadius: BorderRadius.circular(7),
-                                  border: Border.all(
-                                    color: qualityColor.withValues(alpha: 0.3),
-                                    width: 0.8,
-                                  ),
+                                  color: mutedClr.withValues(alpha: 0.10),
+                                  borderRadius: BorderRadius.circular(6),
                                 ),
-                                child: Text(
-                                  _qualityLabel,
-                                  style: AppTheme.microLabel(
-                                    isDark: isDark,
-                                    color: qualityColor,
-                                    size: 8,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.audio_file_rounded,
+                                      size: 11,
+                                      color: mutedClr,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      'A/V',
+                                      style: AppTheme.microLabel(
+                                        isDark: isDark,
+                                        size: 8,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              if (_hasAudioTrack && !_isAudioOnly)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: mutedClr.withValues(alpha: 0.10),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.audio_file_rounded,
-                                        size: 11,
-                                        color: mutedClr,
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        'A/V',
-                                        style: AppTheme.microLabel(
-                                          isDark: isDark,
-                                          size: 8,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                          _QueuedSubtext(task: task, isDark: isDark),
-                        ],
-                      ),
+                          ],
+                        ),
+                        _QueuedSubtext(task: task, isDark: isDark),
+                      ],
                     ),
-                    _ControlCluster(task: task),
-                  ],
+                  ),
+                  _ControlCluster(task: task),
+                ],
+              ),
+              SizedBox(height: compact ? 2 : 4),
+              _TelemetryStrip(task: task, isDark: isDark, accent: statusColor),
+              SizedBox(height: compact ? 2 : 4),
+              _ProgressRow(task: task, isDark: isDark, color: statusColor),
+              if (task.statusMessage != null &&
+                  task.statusMessage!.isNotEmpty &&
+                  task.status != DownloadStatus.completed)
+                _NoticeRow(
+                  text: task.statusMessage!,
+                  color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+                  icon: _statusMessageIcon(task.statusMessage),
+                  isDark: isDark,
                 ),
-                SizedBox(height: compact ? 2 : 4),
-                _TelemetryStrip(
-                    task: task, isDark: isDark, accent: statusColor),
-                SizedBox(height: compact ? 2 : 4),
-                _ProgressRow(task: task, isDark: isDark, color: statusColor),
-                if (task.statusMessage != null &&
-                    task.statusMessage!.isNotEmpty &&
-                    task.status != DownloadStatus.completed)
-                  _NoticeRow(
-                    text: task.statusMessage!,
-                    color:
-                        isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-                    icon: _statusMessageIcon(task.statusMessage),
-                    isDark: isDark,
-                  ),
-                if (task.status == DownloadStatus.failed &&
-                    task.errorMessage != null)
-                  _NoticeRow(
-                    text: task.errorMessage!,
-                    color: statusColor,
-                    icon: Icons.error_outline,
-                    isDark: isDark,
-                  ),
-                if (task.status == DownloadStatus.failed &&
-                    task.recoveryHint != null &&
-                    task.recoveryHint!.isNotEmpty)
-                  _RecoveryHintRow(text: task.recoveryHint!, isDark: isDark),
-              ],
-            ),
+              if (task.status == DownloadStatus.failed &&
+                  task.errorMessage != null)
+                _NoticeRow(
+                  text: task.errorMessage!,
+                  color: statusColor,
+                  icon: Icons.error_outline,
+                  isDark: isDark,
+                ),
+              if (task.status == DownloadStatus.failed &&
+                  task.recoveryHint != null &&
+                  task.recoveryHint!.isNotEmpty)
+                _RecoveryHintRow(text: task.recoveryHint!, isDark: isDark),
+            ],
           ),
         ),
       ),
@@ -2330,359 +2448,364 @@ class _TorrentCardState extends State<_TorrentCard> with HapticHelper {
             horizontal: horizPadding,
             vertical: vertPadding,
           ),
-          child: SingleChildScrollView(
-            physics: const NeverScrollableScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AnimatedContainer(
-                      duration: AppTheme.motionFast,
-                      width: widget.compact ? 38 : 42,
-                      height: widget.compact ? 38 : 42,
-                      decoration: BoxDecoration(
-                        color: widget.isSelected
-                            ? statusColor
-                            : statusColor.withValues(
-                                alpha: isDark ? 0.12 : 0.09,
-                              ),
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: statusColor.withValues(
-                            alpha: widget.isSelected
-                                ? 1.0
-                                : (isDark ? 0.24 : 0.20),
-                          ),
-                          width: 0.9,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedContainer(
+                    duration: AppTheme.motionFast,
+                    width: widget.compact ? 38 : 42,
+                    height: widget.compact ? 38 : 42,
+                    decoration: BoxDecoration(
+                      color: widget.isSelected
+                          ? statusColor
+                          : statusColor.withValues(
+                              alpha: isDark ? 0.12 : 0.09,
+                            ),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: statusColor.withValues(
+                          alpha:
+                              widget.isSelected ? 1.0 : (isDark ? 0.24 : 0.20),
                         ),
-                      ),
-                      child: Icon(
-                        widget.isSelected
-                            ? Icons.check_rounded
-                            : (isMagnet
-                                ? Icons.link_rounded
-                                : Icons.cloud_download_rounded),
-                        color: widget.isSelected
-                            ? AppTheme.inkOn(statusColor)
-                            : statusColor,
-                        size: widget.compact ? 18 : 20,
+                        width: 0.9,
                       ),
                     ),
-                    SizedBox(width: itemGap),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Tooltip(
-                                  message: currentTask.fileName,
-                                  child: Text(
-                                    currentTask.fileName,
-                                    textDirection: TextDirection.ltr,
-                                    style: AppTheme.dataStyle(
-                                      isDark: isDark,
-                                      size: widget.compact ? 13 : 14,
-                                      weight: FontWeight.w700,
-                                    ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                              if (currentTask.siteDisplayName != null) ...[
-                                const SizedBox(width: 4),
-                                _SiteBadge(
-                                  name: currentTask.siteDisplayName!,
-                                  isDark: isDark,
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              // FIX-UI-04: Show "Fetching metadata…" for magnets with fileSize == 0 and 0 downloaded bytes
-                              _StatusChip(
-                                task: currentTask,
-                                isDark: isDark,
-                                overrideLabel: (currentTask.isTorrent &&
-                                        (currentTask.torrentFiles?.isEmpty ??
-                                            true) &&
-                                        currentTask.resolvedFileSize == 0 &&
-                                        currentTask.downloadedBytes == 0 &&
-                                        currentTask.status ==
-                                            DownloadStatus.downloading)
-                                    ? (isRtl
-                                        ? 'جاري جلب البيانات…'
-                                        : 'Fetching metadata…')
-                                    : (seeding
-                                        ? (isRtl ? 'مشاركة' : 'SEEDING')
-                                        : null),
-                              ),
-
-                              _PeerChip(
-                                icon: Icons.arrow_upward_rounded,
-                                label: seedsLabel(
-                                  connected: stats.seeds,
-                                ),
-                                color: greenClr,
-                                isDark: isDark,
-                              ),
-                              _PeerChip(
-                                icon: Icons.arrow_downward_rounded,
-                                label: peersLabel(
-                                  connected: stats.peers,
-                                ),
-                                color: violetClr,
-                                isDark: isDark,
-                              ),
-                              if (fileCount > 0)
-                                _PeerChip(
-                                  icon: Icons.folder_outlined,
-                                  label: '$selectedCount/$fileCount',
-                                  color: mutedClr,
-                                  isDark: isDark,
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
+                    child: Icon(
+                      widget.isSelected
+                          ? Icons.check_rounded
+                          : (isMagnet
+                              ? Icons.link_rounded
+                              : Icons.cloud_download_rounded),
+                      color: widget.isSelected
+                          ? AppTheme.inkOn(statusColor)
+                          : statusColor,
+                      size: widget.compact ? 18 : 20,
                     ),
-                    Column(children: [_ControlCluster(task: currentTask)]),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                // Telemetry: downloaded / total / elapsed / remain / speed
-                _TelemetryStrip(
-                  task: currentTask,
-                  isDark: isDark,
-                  accent: statusColor,
-                  seedingUploadSpeed: stats.uploadSpeed,
-                ),
-                const SizedBox(height: 8),
-                // Total progress + total percentage
-                Builder(builder: (context) {
-                  final files = currentTask.torrentFiles ?? [];
-                  final isChecking = currentTask.statusMessage
-                          ?.toLowerCase()
-                          .contains('checking') ==
-                      true; // FIX-B10: case-insensitive
-                  final displayFiles = files.map((f) {
-                    final selected = isTorrentFileSelected(f);
-                    final length = (f['length'] as num?)?.toInt() ?? 0;
-                    final rawDownloaded =
-                        (f['downloadedBytes'] as num?)?.toInt() ?? 0;
-                    // -1 = engine has no data; keep 0 but mark as estimated
-                    final downloaded = rawDownloaded < 0 ? 0 : rawDownloaded;
-                    final isEstimated =
-                        (f['progressEstimated'] as bool?) ?? false;
-                    final effectiveDownloaded = isChecking
-                        ? downloaded
-                        : (currentTask.status == DownloadStatus.completed &&
-                                selected
-                            ? length
-                            : downloaded);
-                    return {
-                      ...f,
-                      'downloadedBytes': effectiveDownloaded,
-                      'progressEstimated': isEstimated,
-                    };
-                  }).toList();
-                  final selectedFiles = displayFiles
-                      .where((f) => isTorrentFileSelected(f))
-                      .toList();
-                  final totalLen = selectedFiles.fold<int>(
-                    0,
-                    (s, f) {
-                      final len = (f['length'] as num?)?.toInt() ?? 0;
-                      return s + (len < 0 ? 0 : len);
-                    },
-                  );
-                  final totalDl = selectedFiles.fold<int>(
-                    0,
-                    (s, f) {
-                      final dl = (f['downloadedBytes'] as num?)?.toInt() ?? 0;
-                      return s + (dl < 0 ? 0 : dl);
-                    },
-                  );
-                  // FIX-CLAMP: guard against totalDl > totalLen (stale per-file data)
-                  // Fall back to the provider's known totalFileBytes when the local
-                  // file list is empty (e.g. first tick after a session restore).
-                  final hasTorrentFiles = currentTask.torrentFiles != null &&
-                      currentTask.torrentFiles!.isNotEmpty;
-                  final effectiveTotalLen = totalLen > 0
-                      ? totalLen
-                      : (!hasTorrentFiles && currentTask.fileSize > 0
-                          ? currentTask.fileSize
-                          : 0);
-                  final overallProgress =
-                      (effectiveTotalLen > 0 || currentTask.fileSize > 0)
-                          ? currentTask.torrentOverallPercent
-                          : -1.0;
-                  final pctLabel = overallProgress < 0
-                      ? (totalDl > 0 ? formatBytes(totalDl.toDouble()) : '0.0%')
-                      : '${(overallProgress * 100).toStringAsFixed(1)}%';
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: overallProgress < 0
-                                  ? const SizedBox(
-                                      height: 8,
-                                      child:
-                                          LinearProgressIndicator(minHeight: 8),
-                                    )
-                                  : Stack(
-                                      children: [
-                                        Container(
-                                          height: 8,
-                                          decoration: AppTheme.progressTrack(
-                                            isDark: isDark,
-                                          ),
-                                        ),
-                                        AnimatedFractionallySizedBox(
-                                          widthFactor:
-                                              overallProgress.clamp(0.0, 1.0),
-                                          duration:
-                                              const Duration(milliseconds: 400),
-                                          curve: Curves.easeOut,
-                                          child: Container(
-                                            height: 8,
-                                            decoration: BoxDecoration(
-                                              color: statusColor,
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          SizedBox(
-                            width: 48,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: Text(
-                                pctLabel,
-                                textAlign: TextAlign.end,
-                                style: AppTheme.dataStyle(
-                                  isDark: isDark,
-                                  size: 13,
-                                  weight: FontWeight.w800,
-                                  color: statusColor,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                }),
-                // Per-file percentages (isolated rebuild via dedicated StatefulWidget)
-                if (fileCount > 0 ||
-                    (isMagnet &&
-                        currentTask.status == DownloadStatus.downloading)) ...[
-                  const SizedBox(height: 12),
-                  _TorrentFileListSection(
-                    task: currentTask,
-                    isDark: isDark,
-                    accent: statusColor,
                   ),
-                ],
-                // Seeding toggle once completed
-                if (currentTask.status == DownloadStatus.completed) ...[
-                  const SizedBox(height: 10),
-                  Divider(
-                    color: isDark
-                        ? AppTheme.borderSubtle
-                        : AppTheme.lightBorderSubtle,
-                    height: 1,
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.cloud_upload_outlined,
-                        size: 14,
-                        color: violetClr,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 2,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                  SizedBox(width: itemGap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Text(
-                              isRtl ? 'مشاركة التورنت' : 'Seed this torrent',
-                              style: AppTheme.dataStyle(
-                                isDark: isDark,
-                                size: 11,
-                                weight: FontWeight.w600,
+                            Expanded(
+                              child: Tooltip(
+                                message: currentTask.fileName,
+                                child: Text(
+                                  currentTask.fileName,
+                                  textDirection: TextDirection.ltr,
+                                  style: AppTheme.dataStyle(
+                                    isDark: isDark,
+                                    size: widget.compact ? 13 : 14,
+                                    weight: FontWeight.w700,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                            if (currentTask.seedingEnabled)
-                              Text(
-                                'Ratio: ${currentTask.seedingRatio.toStringAsFixed(2)}',
-                                style: AppTheme.dataStyle(
-                                  isDark: isDark,
-                                  size: 10,
-                                  color: violetClr,
-                                  weight: FontWeight.w700,
-                                ),
+                            if (currentTask.siteDisplayName != null) ...[
+                              const SizedBox(width: 4),
+                              _SiteBadge(
+                                name: currentTask.siteDisplayName!,
+                                isDark: isDark,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            // FIX-UI-04: Show "Fetching metadata…" for magnets with fileSize == 0 and 0 downloaded bytes
+                            _StatusChip(
+                              task: currentTask,
+                              isDark: isDark,
+                              overrideLabel: (currentTask.isTorrent &&
+                                      (currentTask.torrentFiles?.isEmpty ??
+                                          true) &&
+                                      currentTask.resolvedFileSize == 0 &&
+                                      currentTask.downloadedBytes == 0 &&
+                                      currentTask.status ==
+                                          DownloadStatus.downloading)
+                                  ? (isRtl
+                                      ? 'جاري جلب البيانات…'
+                                      : 'Fetching metadata…')
+                                  : (seeding
+                                      ? (isRtl ? 'مشاركة' : 'SEEDING')
+                                      : null),
+                            ),
+
+                            _PeerChip(
+                              icon: Icons.arrow_upward_rounded,
+                              label: seedsLabel(
+                                connected: stats.seeds,
+                              ),
+                              color: greenClr,
+                              isDark: isDark,
+                            ),
+                            _PeerChip(
+                              icon: Icons.arrow_downward_rounded,
+                              label: peersLabel(
+                                connected: stats.peers,
+                              ),
+                              color: violetClr,
+                              isDark: isDark,
+                            ),
+                            if (fileCount > 0)
+                              _PeerChip(
+                                icon: Icons.folder_outlined,
+                                label: '$selectedCount/$fileCount',
+                                color: mutedClr,
+                                isDark: isDark,
                               ),
                           ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Switch(
-                        value: currentTask.seedingEnabled,
-                        onChanged: (val) {
-                          triggerHaptic(settings);
-                          context.read<DownloadProvider>().updateTaskSeeding(
-                                currentTask.id,
-                                enabled: val,
-                              );
-                        },
-                        activeThumbColor: violetClr,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  Column(children: [_ControlCluster(task: currentTask)]),
                 ],
-                if (currentTask.status == DownloadStatus.failed &&
-                    currentTask.errorMessage != null)
-                  _NoticeRow(
-                    text: currentTask.errorMessage!,
-                    color: statusColor,
-                    icon: Icons.error_outline,
-                    isDark: isDark,
-                  ),
-                if (currentTask.status == DownloadStatus.failed &&
-                    currentTask.recoveryHint != null &&
-                    currentTask.recoveryHint!.isNotEmpty)
-                  _RecoveryHintRow(
-                    text: currentTask.recoveryHint!,
-                    isDark: isDark,
-                  ),
+              ),
+              const SizedBox(height: 8),
+              // Telemetry: downloaded / total / elapsed / remain / speed
+              _TelemetryStrip(
+                task: currentTask,
+                isDark: isDark,
+                accent: statusColor,
+                seedingUploadSpeed: stats.uploadSpeed,
+              ),
+              const SizedBox(height: 8),
+              // Total progress + total percentage
+              Builder(builder: (context) {
+                final files = currentTask.torrentFiles ?? [];
+                final isChecking = currentTask.statusMessage
+                        ?.toLowerCase()
+                        .contains('checking') ==
+                    true; // FIX-B10: case-insensitive
+                final displayFiles = files.map((f) {
+                  final selected = isTorrentFileSelected(f);
+                  final length = (f['length'] as num?)?.toInt() ?? 0;
+                  final rawDownloaded =
+                      (f['downloadedBytes'] as num?)?.toInt() ?? 0;
+                  // -1 = engine has no data; keep 0 but mark as estimated
+                  final downloaded = rawDownloaded < 0 ? 0 : rawDownloaded;
+                  final isEstimated =
+                      (f['progressEstimated'] as bool?) ?? false;
+                  final effectiveDownloaded = isChecking
+                      ? downloaded
+                      : (currentTask.status == DownloadStatus.completed &&
+                              selected
+                          ? length
+                          : downloaded);
+                  return {
+                    ...f,
+                    'downloadedBytes': effectiveDownloaded,
+                    'progressEstimated': isEstimated,
+                  };
+                }).toList();
+                final selectedFiles = displayFiles
+                    .where((f) => isTorrentFileSelected(f))
+                    .toList();
+                final totalLen = selectedFiles.fold<int>(
+                  0,
+                  (s, f) {
+                    final len = (f['length'] as num?)?.toInt() ?? 0;
+                    return s + (len < 0 ? 0 : len);
+                  },
+                );
+                final totalDl = selectedFiles.fold<int>(
+                  0,
+                  (s, f) {
+                    final dl = (f['downloadedBytes'] as num?)?.toInt() ?? 0;
+                    return s + (dl < 0 ? 0 : dl);
+                  },
+                );
+                // FIX-CLAMP: guard against totalDl > totalLen (stale per-file data)
+                // Fall back to the provider's known totalFileBytes when the local
+                // file list is empty (e.g. first tick after a session restore).
+                final hasTorrentFiles = currentTask.torrentFiles != null &&
+                    currentTask.torrentFiles!.isNotEmpty;
+                final effectiveTotalLen = totalLen > 0
+                    ? totalLen
+                    : (!hasTorrentFiles && currentTask.fileSize > 0
+                        ? currentTask.fileSize
+                        : 0);
+                final overallProgress =
+                    (effectiveTotalLen > 0 || currentTask.fileSize > 0)
+                        ? currentTask.torrentOverallPercent
+                        : -1.0;
+                final pctLabel = overallProgress < 0
+                    ? (totalDl > 0 ? formatBytes(totalDl.toDouble()) : '0.0%')
+                    : '${(overallProgress * 100).toStringAsFixed(1)}%';
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: overallProgress < 0
+                                ? const SizedBox(
+                                    height: 8,
+                                    child:
+                                        LinearProgressIndicator(minHeight: 8),
+                                  )
+                                : Stack(
+                                    children: [
+                                      Container(
+                                        height: 8,
+                                        decoration: AppTheme.progressTrack(
+                                          isDark: isDark,
+                                        ),
+                                      ),
+                                      AnimatedFractionallySizedBox(
+                                        widthFactor:
+                                            overallProgress.clamp(0.0, 1.0),
+                                        duration:
+                                            const Duration(milliseconds: 400),
+                                        curve: Curves.easeOut,
+                                        child: Container(
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: statusColor,
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 48,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Text(
+                              pctLabel,
+                              textAlign: TextAlign.end,
+                              style: AppTheme.dataStyle(
+                                isDark: isDark,
+                                size: 13,
+                                weight: FontWeight.w800,
+                                color: statusColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              }),
+              if (currentTask.isTorrent) ...[
+                const SizedBox(height: 6),
+                TorrentPieceMapStrip(
+                  chunks: currentTask.sanitizedChunks,
+                  fallbackProgress: currentTask.progress,
+                  color: statusColor,
+                  isDark: isDark,
+                ),
               ],
-            ),
+              // Per-file percentages (isolated rebuild via dedicated StatefulWidget)
+              if (fileCount > 0 ||
+                  (isMagnet &&
+                      currentTask.status == DownloadStatus.downloading)) ...[
+                const SizedBox(height: 12),
+                _TorrentFileListSection(
+                  task: currentTask,
+                  isDark: isDark,
+                  accent: statusColor,
+                ),
+              ],
+              // Seeding toggle once completed
+              if (currentTask.status == DownloadStatus.completed) ...[
+                const SizedBox(height: 10),
+                Divider(
+                  color: isDark
+                      ? AppTheme.borderSubtle
+                      : AppTheme.lightBorderSubtle,
+                  height: 1,
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.cloud_upload_outlined,
+                      size: 14,
+                      color: violetClr,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            isRtl ? 'مشاركة التورنت' : 'Seed this torrent',
+                            style: AppTheme.dataStyle(
+                              isDark: isDark,
+                              size: 11,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                          if (currentTask.seedingEnabled)
+                            Text(
+                              'Ratio: ${currentTask.seedingRatio.toStringAsFixed(2)}',
+                              style: AppTheme.dataStyle(
+                                isDark: isDark,
+                                size: 10,
+                                color: violetClr,
+                                weight: FontWeight.w700,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Switch(
+                      value: currentTask.seedingEnabled,
+                      onChanged: (val) {
+                        triggerHaptic(settings);
+                        context.read<DownloadProvider>().updateTaskSeeding(
+                              currentTask.id,
+                              enabled: val,
+                            );
+                      },
+                      activeThumbColor: violetClr,
+                    ),
+                  ],
+                ),
+              ],
+              if (currentTask.status == DownloadStatus.failed &&
+                  currentTask.errorMessage != null)
+                _NoticeRow(
+                  text: currentTask.errorMessage!,
+                  color: statusColor,
+                  icon: Icons.error_outline,
+                  isDark: isDark,
+                ),
+              if (currentTask.status == DownloadStatus.failed &&
+                  currentTask.recoveryHint != null &&
+                  currentTask.recoveryHint!.isNotEmpty)
+                _RecoveryHintRow(
+                  text: currentTask.recoveryHint!,
+                  isDark: isDark,
+                ),
+            ],
           ),
         ),
       ),
@@ -2758,14 +2881,18 @@ class _TorrentFileListSectionState extends State<_TorrentFileListSection>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      isRtl
-                          ? 'جاري جلب ملفات وبيانات التورنت…'
-                          : 'Fetching torrent files & metadata…',
-                      style: AppTheme.microLabel(
-                        isDark: widget.isDark,
-                        color: widget.accent,
-                        size: 9,
+                    Flexible(
+                      child: Text(
+                        isRtl
+                            ? 'جاري جلب ملفات وبيانات التورنت…'
+                            : 'Fetching torrent files & metadata…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.microLabel(
+                          isDark: widget.isDark,
+                          color: widget.accent,
+                          size: 11,
+                        ),
                       ),
                     ),
                   ],
@@ -2817,16 +2944,16 @@ class _TorrentFileListSectionState extends State<_TorrentFileListSection>
                 ),
               ),
               ...visible.asMap().entries.map(
-                (entry) => _TorrentFileRow(
-                  key: ValueKey(
-                    'torrent_file_row_${entry.key}_${entry.value['name'] ?? ''}',
+                    (entry) => _TorrentFileRow(
+                      key: ValueKey(
+                        'torrent_file_row_${entry.key}_${entry.value['name'] ?? ''}',
+                      ),
+                      file: entry.value,
+                      isDark: widget.isDark,
+                      accent: widget.accent,
+                      isChecking: isChecking, // FIX-B10
+                    ),
                   ),
-                  file: entry.value,
-                  isDark: widget.isDark,
-                  accent: widget.accent,
-                  isChecking: isChecking, // FIX-B10
-                ),
-              ),
               if (hiddenCount > 0 || _showAllFiles)
                 GestureDetector(
                   onTap: () {
@@ -3070,7 +3197,7 @@ class _TorrentFileRow extends StatelessWidget {
                 children: [
                   if (isEstimated)
                     Padding(
-                      padding: const EdgeInsets.only(right: 2),
+                      padding: const EdgeInsetsDirectional.only(end: 2),
                       child: Tooltip(
                         message: isEstimated
                             ? 'Estimated — waiting for engine data'
@@ -4037,8 +4164,10 @@ class _CardSparklineGraph extends StatelessWidget {
       child: SizedBox(
         height: 24,
         width: width,
-        child: CustomPaint(
-          painter: _SparklinePainter(history, color),
+        child: ExcludeSemantics(
+          child: CustomPaint(
+            painter: _SparklinePainter(history, color),
+          ),
         ),
       ),
     );
@@ -4116,20 +4245,21 @@ class _SiteBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
+        color: AppTheme.textPrimaryOf(isDark)
+            .withValues(alpha: isDark ? 0.08 : 0.05),
         borderRadius: BorderRadius.circular(4),
         border: Border.all(
-          color: isDark ? Colors.white24 : Colors.black12,
+          color: AppTheme.hairlineBorder(isDark),
           width: 0.5,
         ),
       ),
       child: Text(
         name.toUpperCase(),
         style: TextStyle(
-          fontSize: 8,
+          fontSize: 11,
           fontWeight: FontWeight.bold,
           letterSpacing: 0.5,
-          color: isDark ? Colors.white70 : Colors.black54,
+          color: AppTheme.textSecondaryOf(isDark),
         ),
       ),
     );

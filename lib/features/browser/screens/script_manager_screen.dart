@@ -5,12 +5,7 @@ import 'package:code_text_field/code_text_field.dart';
 // Third-party `code_text_field` requires `flutter/material.dart` ancestors.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as flutter_material
-    show
-        DefaultMaterialLocalizations,
-        Material,
-        MaterialType,
-        Theme,
-        ThemeData;
+    show DefaultMaterialLocalizations, Material, MaterialType, Theme, ThemeData;
 import 'package:highlight/languages/css.dart';
 import 'package:highlight/languages/javascript.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,7 +17,6 @@ import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_design.dart';
 import '../../../shared/design/dmx_tokens.dart';
-import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../../settings/provider/settings_provider.dart';
 
@@ -57,7 +51,9 @@ class ScriptManagerScreen extends StatefulWidget {
     if (pattern.contains('://')) {
       final parts = pattern.split('://');
       if (parts.length != 2) {
-        return isRtl ? 'صيغة نمط الرابط غير صالحة' : 'Invalid URL pattern syntax';
+        return isRtl
+            ? 'صيغة نمط الرابط غير صالحة'
+            : 'Invalid URL pattern syntax';
       }
       final scheme = parts[0].toLowerCase();
       if (scheme != '*' &&
@@ -387,14 +383,13 @@ class _ScriptManagerScreenState extends State<ScriptManagerScreen>
               ),
             )
           : manager.scripts.isEmpty
-              ? EmptyState(
+              ? DmxEmptyState(
                   icon: Icons.code_rounded,
                   title: L10n.of(context, 'browser_no_scripts'),
                   subtitle: L10n.of(context, 'browser_no_scripts_desc'),
-                  actionLabel: isRtl ? 'إضافة سكربت' : 'Add Script',
-                  onAction: _addScript,
+                  buttonText: isRtl ? 'إضافة سكربت' : 'Add Script',
+                  onButtonPressed: _addScript,
                   accentColor: accent,
-                  isDark: isDark,
                 )
               : CustomScrollView(
                   slivers: [
@@ -432,8 +427,8 @@ class _ScriptManagerScreenState extends State<ScriptManagerScreen>
                                       )
                                     : null,
                                 filled: true,
-                                fillColor:
-                                    AppTheme.surfaceColor(isDark, isAmoled: isAmoled),
+                                fillColor: AppTheme.surfaceColor(isDark,
+                                    isAmoled: isAmoled),
                                 contentPadding: const EdgeInsets.symmetric(
                                     vertical: 10, horizontal: 16),
                                 border: OutlineInputBorder(
@@ -747,14 +742,12 @@ class _ScriptCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Switch(
                   value: script.enabled,
-                  activeThumbColor: Colors.white,
+                  activeThumbColor: AppTheme.lightSurface,
                   activeTrackColor: cardColor,
-                  inactiveThumbColor: isDark
-                      ? const Color(0xFF7F7F90)
-                      : const Color(0xFF94A3B8),
-                  inactiveTrackColor: isDark
-                      ? const Color(0x1AFFFFFF)
-                      : const Color(0x0D000000),
+                  inactiveThumbColor:
+                      isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
+                  inactiveTrackColor:
+                      isDark ? AppTheme.glassBorder : AppTheme.lightGlassBg,
                   trackOutlineColor: WidgetStateProperty.resolveWith(
                       (states) => Colors.transparent),
                   onChanged: onToggle,
@@ -889,9 +882,8 @@ class _ScriptEditorDialogState extends State<_ScriptEditorDialog> {
     final pattern = _urlC.text.trim();
 
     if (name.isEmpty) {
-      setState(() => _errorMessage = isRtl
-          ? 'يرجى إدخال اسم السكريبت'
-          : 'Please enter script name');
+      setState(() => _errorMessage =
+          isRtl ? 'يرجى إدخال اسم السكريبت' : 'Please enter script name');
       return;
     }
 
@@ -966,204 +958,138 @@ class _ScriptEditorDialogState extends State<_ScriptEditorDialog> {
           type: MaterialType.transparency,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Title header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      widget.initialName.isEmpty
-                          ? Icons.add_rounded
-                          : Icons.edit_rounded,
-                      color: accent,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.initialName.isEmpty
-                          ? L10n.of(context, 'browser_add_script')
-                          : L10n.of(context, 'browser_edit_script'),
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimaryOf(isDark),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Title header
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        widget.initialName.isEmpty
+                            ? Icons.add_rounded
+                            : Icons.edit_rounded,
+                        color: accent,
+                        size: 18,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.initialName.isEmpty
+                            ? L10n.of(context, 'browser_add_script')
+                            : L10n.of(context, 'browser_edit_script'),
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimaryOf(isDark),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
 
-              // Scrollable form body
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_errorMessage != null) ...[
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          margin: const EdgeInsets.only(bottom: 10),
-                          decoration: BoxDecoration(
-                            color: (isDark
-                                    ? AppTheme.errorBgOnDark
-                                    : AppTheme.errorBgOnLight),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
+                // Scrollable form body
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_errorMessage != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            margin: const EdgeInsets.only(bottom: 10),
+                            decoration: BoxDecoration(
                               color: (isDark
-                                      ? AppTheme.neonRed
-                                      : AppTheme.lightNeonRed)
-                                  .withValues(alpha: 0.4),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.error_outline_rounded,
-                                size: 16,
-                                color: isDark
-                                    ? AppTheme.errorOnDark
-                                    : AppTheme.errorOnLight,
+                                  ? AppTheme.errorBgOnDark
+                                  : AppTheme.errorBgOnLight),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: (isDark
+                                        ? AppTheme.neonRed
+                                        : AppTheme.lightNeonRed)
+                                    .withValues(alpha: 0.4),
+                                width: 0.8,
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _errorMessage!,
-                                  style: TextStyle(
-                                    color: isDark
-                                        ? AppTheme.errorOnDark
-                                        : AppTheme.errorOnLight,
-                                    fontSize: 12,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.error_outline_rounded,
+                                  size: 16,
+                                  color: isDark
+                                      ? AppTheme.errorOnDark
+                                      : AppTheme.errorOnLight,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _errorMessage!,
+                                    style: TextStyle(
+                                      color: isDark
+                                          ? AppTheme.errorOnDark
+                                          : AppTheme.errorOnLight,
+                                      fontSize: 12,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      TextField(
-                        controller: _nameC,
-                        onChanged: (_) {
-                          if (_errorMessage != null) {
-                            setState(() => _errorMessage = null);
-                          }
-                        },
-                        decoration: InputDecoration(
-                          labelText: L10n.of(context, 'browser_script_name'),
-                          prefixIcon: Icon(
-                            Icons.label_outline,
-                            size: 18,
-                            color: accent,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _urlC,
-                        onChanged: (_) {
-                          if (_errorMessage != null) {
-                            setState(() => _errorMessage = null);
-                          }
-                        },
-                        decoration: InputDecoration(
-                          labelText:
-                              L10n.of(context, 'browser_script_url_pattern'),
-                          hintText: '*://*.example.com/*',
-                          prefixIcon: Icon(
-                            Icons.link_rounded,
-                            size: 18,
-                            color: accent,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        keyboardType: TextInputType.url,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        L10n.of(context, 'browser_script_type'),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textSecondaryOf(isDark),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ChoiceChip(
-                              label: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.code,
-                                      size: 14,
-                                      color: !_isCss ? accent : null),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      L10n.of(context, 'browser_script_js'),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              selected: !_isCss,
-                              onSelected: (_) => setState(() {
-                                _isCss = false;
-                                _codeC.language = javascript;
-                              }),
-                              selectedColor: accent.withValues(alpha: 0.15),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: ChoiceChip(
-                              label: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.palette_outlined,
-                                      size: 14,
-                                      color: _isCss ? accent : null),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      L10n.of(context, 'browser_script_css'),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              selected: _isCss,
-                              onSelected: (_) => setState(() {
-                                _isCss = true;
-                                _codeC.language = css;
-                              }),
-                              selectedColor: accent.withValues(alpha: 0.15),
+                              ],
                             ),
                           ),
                         ],
-                      ),
-                      if (!_isCss) ...[
+                        TextField(
+                          controller: _nameC,
+                          onChanged: (_) {
+                            if (_errorMessage != null) {
+                              setState(() => _errorMessage = null);
+                            }
+                          },
+                          decoration: InputDecoration(
+                            labelText: L10n.of(context, 'browser_script_name'),
+                            prefixIcon: Icon(
+                              Icons.label_outline,
+                              size: 18,
+                              color: accent,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
                         const SizedBox(height: 10),
+                        TextField(
+                          controller: _urlC,
+                          onChanged: (_) {
+                            if (_errorMessage != null) {
+                              setState(() => _errorMessage = null);
+                            }
+                          },
+                          decoration: InputDecoration(
+                            labelText:
+                                L10n.of(context, 'browser_script_url_pattern'),
+                            hintText: '*://*.example.com/*',
+                            prefixIcon: Icon(
+                              Icons.link_rounded,
+                              size: 18,
+                              color: accent,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          keyboardType: TextInputType.url,
+                        ),
+                        const SizedBox(height: 12),
                         Text(
-                          isRtl ? 'الصلاحيات' : 'Permissions',
+                          L10n.of(context, 'browser_script_type'),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -1171,145 +1097,212 @@ class _ScriptEditorDialogState extends State<_ScriptEditorDialog> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: ScriptPermission.values
-                              .where((p) => p != ScriptPermission.cookies)
-                              .map((perm) {
-                            final selected = _permissions.contains(perm);
-                            return FilterChip(
-                              label: Text(
-                                _permissionLabel(perm, isRtl),
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              selected: selected,
-                              selectedColor: accent.withValues(alpha: 0.16),
-                              onSelected: (val) {
-                                setState(() {
-                                  if (val) {
-                                    _permissions.add(perm);
-                                  } else {
-                                    _permissions.remove(perm);
-                                  }
-                                });
-                              },
-                            );
-                          }).toList(),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? (isAmoled
-                                  ? AppTheme.amoledCardBg
-                                  : const Color(0xFF0D1117))
-                              : const Color(0xFFF6F8FA),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: accent.withValues(alpha: 0.25),
-                            width: 1,
-                          ),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        Row(
                           children: [
-                            Text(
-                              L10n.of(context, 'browser_script_code'),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.textSecondaryOf(isDark),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Localizations.override(
-                              context: context,
-                              locale: const Locale('en'),
-                              delegates: const [
-                                flutter_material
-                                    .DefaultMaterialLocalizations.delegate,
-                              ],
-                              child: flutter_material.Theme(
-                                data: isDark
-                                    ? flutter_material.ThemeData.dark()
-                                    : flutter_material.ThemeData.light(),
-                                child: flutter_material.Material(
-                                  type:
-                                      flutter_material.MaterialType.transparency,
-                                  child: CodeField(
-                                    controller: _codeC,
-                                    minLines: 7,
-                                    maxLines: 11,
-                                    textStyle: TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontSize: 12,
-                                      color: AppTheme.textPrimaryOf(isDark),
-                                    ),
-                                    background: Colors.transparent,
-                                    lineNumberStyle: const LineNumberStyle(
-                                      textStyle: TextStyle(
-                                        fontFamily: 'monospace',
-                                        fontSize: 11,
-                                        color: Colors.grey,
+                            Expanded(
+                              child: ChoiceChip(
+                                label: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.code,
+                                        size: 14,
+                                        color: !_isCss ? accent : null),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        L10n.of(context, 'browser_script_js'),
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
-                                    onChanged: (_) {
-                                      if (_errorMessage != null) {
-                                        setState(() => _errorMessage = null);
-                                      }
-                                    },
-                                  ),
+                                  ],
                                 ),
+                                selected: !_isCss,
+                                onSelected: (_) => setState(() {
+                                  _isCss = false;
+                                  _codeC.language = javascript;
+                                }),
+                                selectedColor: accent.withValues(alpha: 0.15),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ChoiceChip(
+                                label: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.palette_outlined,
+                                        size: 14,
+                                        color: _isCss ? accent : null),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        L10n.of(context, 'browser_script_css'),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                selected: _isCss,
+                                onSelected: (_) => setState(() {
+                                  _isCss = true;
+                                  _codeC.language = css;
+                                }),
+                                selectedColor: accent.withValues(alpha: 0.15),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
+                        if (!_isCss) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            isRtl ? 'الصلاحيات' : 'Permissions',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textSecondaryOf(isDark),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: ScriptPermission.values
+                                .where((p) => p != ScriptPermission.cookies)
+                                .map((perm) {
+                              final selected = _permissions.contains(perm);
+                              return FilterChip(
+                                label: Text(
+                                  _permissionLabel(perm, isRtl),
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                selected: selected,
+                                selectedColor: accent.withValues(alpha: 0.16),
+                                onSelected: (val) {
+                                  setState(() {
+                                    if (val) {
+                                      _permissions.add(perm);
+                                    } else {
+                                      _permissions.remove(perm);
+                                    }
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? (isAmoled
+                                    ? AppTheme.amoledCardBg
+                                    : AppTheme.bgSunken)
+                                : AppTheme.lightBgSunken,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: accent.withValues(alpha: 0.25),
+                              width: 1,
+                            ),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                L10n.of(context, 'browser_script_code'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.textSecondaryOf(isDark),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Localizations.override(
+                                context: context,
+                                locale: const Locale('en'),
+                                delegates: const [
+                                  flutter_material
+                                      .DefaultMaterialLocalizations.delegate,
+                                ],
+                                child: flutter_material.Theme(
+                                  data: isDark
+                                      ? flutter_material.ThemeData.dark()
+                                      : flutter_material.ThemeData.light(),
+                                  child: flutter_material.Material(
+                                    type: flutter_material
+                                        .MaterialType.transparency,
+                                    child: CodeField(
+                                      controller: _codeC,
+                                      minLines: 7,
+                                      maxLines: 11,
+                                      textStyle: TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 12,
+                                        color: AppTheme.textPrimaryOf(isDark),
+                                      ),
+                                      background: Colors.transparent,
+                                      lineNumberStyle: LineNumberStyle(
+                                        textStyle: TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 11,
+                                          color: AppTheme.textMutedOf(isDark),
+                                        ),
+                                      ),
+                                      onChanged: (_) {
+                                        if (_errorMessage != null) {
+                                          setState(() => _errorMessage = null);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
+                const SizedBox(height: 14),
 
-              // Action buttons
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed:
-                        _isSaving ? null : () => Navigator.pop(context, false),
-                    child: Text(L10n.of(context, 'browser_cancel_uppercase')),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(88, 44),
-                      backgroundColor: accent,
-                      foregroundColor: AppTheme.inkOn(accent),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
+                // Action buttons
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: _isSaving
+                          ? null
+                          : () => Navigator.pop(context, false),
+                      child: Text(L10n.of(context, 'browser_cancel_uppercase')),
                     ),
-                    onPressed: _isSaving ? null : () => _handleSave(isRtl),
-                    child: _isSaving
-                        ? SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppTheme.inkOn(accent),
-                            ),
-                          )
-                        : Text(L10n.of(context, 'browser_save_btn')),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(88, 44),
+                        backgroundColor: accent,
+                        foregroundColor: AppTheme.inkOn(accent),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: _isSaving ? null : () => _handleSave(isRtl),
+                      child: _isSaving
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppTheme.inkOn(accent),
+                              ),
+                            )
+                          : Text(L10n.of(context, 'browser_save_btn')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

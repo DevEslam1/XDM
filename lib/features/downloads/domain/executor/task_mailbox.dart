@@ -2,15 +2,20 @@ import 'dart:async';
 import 'dart:collection';
 import '../commands/download_commands.dart';
 
-typedef CommandHandler = Future<void> Function(DownloadCommand command, int generation);
+typedef CommandHandler = Future<void> Function(
+    DownloadCommand command, int generation);
 
 /// Actor mailbox ensuring strict single-flight, serialized execution of commands
 /// for an individual task with generation/epoch tracking and tombstone protection.
 class TaskMailbox {
   final String taskId;
   final CommandHandler _handler;
-  final Queue<({DownloadCommand command, int generation, Completer<void> completer})>
-      _queue = Queue();
+  final Queue<
+      ({
+        DownloadCommand command,
+        int generation,
+        Completer<void> completer
+      })> _queue = Queue();
   bool _isDraining = false;
   bool _isClosed = false;
   bool _isTombstoned = false;
@@ -35,7 +40,8 @@ class TaskMailbox {
   }
 
   /// Validates if an async result's generation is still current and untombstoned.
-  bool isGenerationValid(int gen) => gen == _generation && !_isClosed && !_isTombstoned;
+  bool isGenerationValid(int gen) =>
+      gen == _generation && !_isClosed && !_isTombstoned;
 
   /// Marks this task as tombstoned to reject all future operations and late callbacks.
   void markTombstone() {
@@ -54,7 +60,8 @@ class TaskMailbox {
     }
 
     final completer = Completer<void>();
-    _queue.add((command: command, generation: _generation, completer: completer));
+    _queue
+        .add((command: command, generation: _generation, completer: completer));
 
     if (!_isDraining) {
       _drain();

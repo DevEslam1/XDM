@@ -3,7 +3,6 @@ import 'package:dmx/core/services/frame_watchdog.dart';
 import 'package:dmx/core/services/performance_monitor.dart';
 import 'package:dmx/core/services/power_monitor.dart';
 import 'package:dmx/features/downloads/widgets/download_card.dart';
-import 'package:dmx/shared/widgets/geometric_grid_background.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,7 +21,6 @@ void main() {
     test('Transitions to background suspend all ambient workers', () {
       PerformanceMonitor.instance.start();
       FrameWatchdog.start();
-      AmbientProgress.instance.addRef();
       StatusChipPulseDriver.instance.addRef();
 
       expect(PowerMonitor.isAppForegrounded, isTrue);
@@ -38,7 +36,6 @@ void main() {
       FrameWatchdog.start();
 
       // Clean up refs
-      AmbientProgress.instance.removeRef();
       StatusChipPulseDriver.instance.removeRef();
     });
 

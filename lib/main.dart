@@ -468,7 +468,7 @@ class ErrorApp extends StatelessWidget {
               children: [
                 const Icon(
                   Icons.error_outline,
-                  color: Colors.redAccent,
+                  color: AppTheme.neonRed,
                   size: 64,
                 ),
                 const SizedBox(height: 16),
@@ -479,7 +479,7 @@ class ErrorApp extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   error,
-                  style: const TextStyle(color: Colors.redAccent),
+                  style: const TextStyle(color: AppTheme.neonRed),
                   textAlign: TextAlign.center,
                 ),
               ],
@@ -857,7 +857,7 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(),
       home: Scaffold(
-        backgroundColor: const Color(0xFF0F1117),
+        backgroundColor: AppTheme.background,
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -866,15 +866,15 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                 constraints: const BoxConstraints(maxWidth: 440),
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF161A22),
+                  color: AppTheme.surface,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: const Color(0xFFEF4444).withValues(alpha: 0.3),
+                    color: AppTheme.neonRed.withValues(alpha: 0.3),
                     width: 1.2,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                      color: AppTheme.neonRed.withValues(alpha: 0.12),
                       blurRadius: 24,
                       spreadRadius: 2,
                     ),
@@ -887,26 +887,26 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                        color: AppTheme.neonRed.withValues(alpha: 0.1),
                         border: Border.all(
-                          color: const Color(0xFFEF4444).withValues(alpha: 0.3),
+                          color: AppTheme.neonRed.withValues(alpha: 0.3),
                         ),
                       ),
                       child: const Icon(
                         Icons.warning_amber_rounded,
                         size: 36,
-                        color: Color(0xFFEF4444),
+                        color: AppTheme.neonRed,
                       ),
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'SIGNAL DIAGNOSTIC ERROR',
+                      'APPLICATION ERROR',
                       style: TextStyle(
                         fontFamily: 'Space Grotesk',
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 1.5,
-                        color: Color(0xFFF2F4F8),
+                        color: AppTheme.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -920,7 +920,7 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                       style: const TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 12,
-                        color: Color(0xFF9AA3B5),
+                        color: AppTheme.textSecondary,
                         height: 1.4,
                       ),
                     ),
@@ -946,8 +946,8 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                             icon: const Icon(Icons.copy_rounded, size: 14),
                             label: const Text('COPY DIAGNOSTICS'),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF9AA3B5),
-                              side: const BorderSide(color: Color(0xFF2A3040)),
+                              foregroundColor: AppTheme.textSecondary,
+                              side: const BorderSide(color: AppTheme.border),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
@@ -973,9 +973,11 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                             label: Text(canRetry ? 'RETRY' : 'RELOAD APP'),
                             style: FilledButton.styleFrom(
                               backgroundColor: canRetry
-                                  ? const Color(0xFF3B82F6)
-                                  : const Color(0xFFEF4444),
-                              foregroundColor: Colors.white,
+                                  ? AppTheme.neonBlue
+                                  : AppTheme.neonRed,
+                              foregroundColor: AppTheme.inkOn(
+                                canRetry ? AppTheme.neonBlue : AppTheme.neonRed,
+                              ),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
@@ -1043,13 +1045,13 @@ class _FpsOverlayState extends State<_FpsOverlay> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.7),
+            color: AppTheme.amoledBackground.withValues(alpha: 0.7),
             borderRadius: BorderRadius.circular(4),
           ),
           child: Text(
             '${_fps.round()} fps',
             style: const TextStyle(
-              color: Colors.greenAccent,
+              color: AppTheme.neonGreen,
               fontSize: 12,
               fontWeight: FontWeight.bold,
               decoration: TextDecoration.none,

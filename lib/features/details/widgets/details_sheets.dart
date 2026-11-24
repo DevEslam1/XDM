@@ -52,7 +52,8 @@ Future<bool?> showDetailsDeleteTaskDialog(
                     height: 34,
                     decoration: BoxDecoration(
                       color: redClr.withValues(alpha: isDark ? 0.14 : 0.10),
-                      borderRadius: BorderRadius.circular(DmxTokens.badgeRadius),
+                      borderRadius:
+                          BorderRadius.circular(DmxTokens.badgeRadius),
                     ),
                     child: Icon(Icons.delete_outline_rounded,
                         color: redClr, size: 18),
@@ -167,7 +168,7 @@ Future<bool?> showDetailsDeleteTaskDialog(
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: redClr,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppTheme.inkOn(redClr),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
@@ -272,7 +273,7 @@ Future<void> showDetailsThreadResetDialog({
         FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: redClr,
-            foregroundColor: Colors.white,
+            foregroundColor: AppTheme.inkOn(redClr),
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
@@ -413,8 +414,7 @@ Future<void> showDetailsUpdateUrlDialog({
                   color: AppTheme.textPrimaryOf(isDark),
                   fontSize: 12.5,
                 ),
-                decoration:
-                    buildInputDecoration('Audio Stream URL (Optional)'),
+                decoration: buildInputDecoration('Audio Stream URL (Optional)'),
               ),
             ],
           ],
@@ -832,9 +832,7 @@ class _ChecksumVerificationSheetState
               child: Row(
                 children: [
                   Icon(
-                    isMatch
-                        ? Icons.check_circle_rounded
-                        : Icons.error_rounded,
+                    isMatch ? Icons.check_circle_rounded : Icons.error_rounded,
                     color: isMatch ? greenClr : redClr,
                     size: 18,
                   ),

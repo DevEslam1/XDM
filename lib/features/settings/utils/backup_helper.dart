@@ -30,9 +30,9 @@ abstract final class BackupHelper {
             horizontal: 20,
             vertical: 24,
           ),
-          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-          contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          titlePadding: const EdgeInsetsDirectional.fromSTEB(20, 20, 20, 8),
+          contentPadding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 12),
+          actionsPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 16),
           backgroundColor:
               isDark ? AppTheme.surfaceRaised : AppTheme.lightSurfaceRaised,
           shape: RoundedRectangleBorder(

@@ -36,7 +36,7 @@ class _BrowserHomePageState extends State<BrowserHomePage>
     super.initState();
     _reveal = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: DmxMotion.reveal,
     );
     _reveal!.forward();
   }
@@ -44,7 +44,7 @@ class _BrowserHomePageState extends State<BrowserHomePage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion = DmxMotion.shouldReduceMotion(context);
     if (reduceMotion && _reveal != null && !_reveal!.isCompleted) {
       _reveal!.value = 1.0;
     }
@@ -64,7 +64,7 @@ class _BrowserHomePageState extends State<BrowserHomePage>
         curve: Interval(
           start,
           (start + 0.4).clamp(0.0, 1.0),
-          curve: Curves.easeOut,
+          curve: DmxMotion.decelerate,
         ),
       ),
       child: SlideTransition(
@@ -75,7 +75,7 @@ class _BrowserHomePageState extends State<BrowserHomePage>
             curve: Interval(
               start,
               (start + 0.4).clamp(0.0, 1.0),
-              curve: Curves.easeOutCubic,
+              curve: DmxMotion.spring,
             ),
           ),
         ),
@@ -209,8 +209,8 @@ class _BrowserHomePageState extends State<BrowserHomePage>
                         color: isAmoled
                             ? AppTheme.amoledCardBg
                             : (isDark
-                                ? Colors.white.withValues(alpha: 0.05)
-                                : Colors.black.withValues(alpha: 0.03)),
+                                ? AppTheme.glassSurface
+                                : AppTheme.lightGlassBg),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
                           color: highContrast
@@ -361,9 +361,7 @@ class _QuickActionButton extends StatelessWidget {
                   color: color.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: highContrast
-                        ? color
-                        : color.withValues(alpha: 0.24),
+                    color: highContrast ? color : color.withValues(alpha: 0.24),
                     width: highContrast ? 1.4 : 0.8,
                   ),
                 ),

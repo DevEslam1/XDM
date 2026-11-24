@@ -93,6 +93,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         WidgetsBindingObserver,
         PausableLoopAnimation<BrowserDownloadSheet> {
   bool _isSubmitting = false;
+  String? _submitError;
 
   late final AnimationController _pulse = AnimationController(
     vsync: this,
@@ -316,6 +317,60 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_submitError != null) ...[
+              Container(
+                key: const Key('browser_download_inline_error'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: (isDark ? AppTheme.neonRed : AppTheme.lightNeonRed)
+                      .withValues(alpha: isDark ? 0.14 : 0.09),
+                  borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                  border: Border.all(
+                    color: (isDark ? AppTheme.neonRed : AppTheme.lightNeonRed)
+                        .withValues(alpha: 0.4),
+                    width: DmxTokens.borderThin,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 16,
+                      color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _submitError!,
+                        style: TextStyle(
+                          fontFamily: AppTheme.fontBody,
+                          color: textPrimary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('browser_download_retry_btn'),
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => _startDownload(context, settings),
+                      child: Text(
+                        isRtl ? 'إعادة المحاولة' : 'Retry',
+                        style: TextStyle(
+                          fontFamily: AppTheme.fontDisplay,
+                          color:
+                              isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             // Detected file readout card
             DmxSheetSection(
               isDark: isDark,
@@ -751,7 +806,10 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
     final targetUrl = (source?.url ?? _primaryUrl).trim();
     if (targetUrl.isEmpty) return;
 
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _submitError = null;
+    });
     var shouldDismiss = false;
 
     try {
@@ -852,6 +910,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
       );
       if (context.mounted) {
         if (downloadProvider.lastError != null) {
+          setState(() => _submitError = downloadProvider.lastError);
           ThemedSnackbar.show(
             context,
             message: downloadProvider.lastError!,
@@ -860,6 +919,9 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
             isDarkMode: isDark,
           );
         } else {
+          if (HapticHelper.isSupported && settingsProvider.vibration) {
+            HapticFeedback.mediumImpact();
+          }
           ThemedSnackbar.show(
             context,
             message: isRtl
@@ -873,6 +935,10 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         }
       }
     } catch (e) {
+      if (mounted) {
+        setState(
+            () => _submitError = e.toString().replaceFirst('Exception: ', ''));
+      }
       if (context.mounted) {
         ThemedSnackbar.show(
           context,
@@ -1193,7 +1259,8 @@ class _SourceTile extends StatelessWidget {
                       color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
                       borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
                     ),
-                    child: Icon(Icons.download_rounded, color: accent, size: 16),
+                    child:
+                        Icon(Icons.download_rounded, color: accent, size: 16),
                   ),
                 ],
               ),

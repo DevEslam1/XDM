@@ -125,7 +125,7 @@ class CategoriesScreen extends StatelessWidget {
                         style:
                             Theme.of(context).textTheme.labelMedium?.copyWith(
                                   color: secClr,
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   letterSpacing: 1.0,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -278,7 +278,7 @@ class CategoriesScreen extends StatelessWidget {
                                               .labelMedium
                                               ?.copyWith(
                                                 color: textClr,
-                                                fontSize: 9,
+                                                fontSize: 11,
                                                 fontWeight: FontWeight.bold,
                                               ),
                                         ),
@@ -306,7 +306,7 @@ class CategoriesScreen extends StatelessWidget {
                                         .textTheme
                                         .bodySmall
                                         ?.copyWith(
-                                          fontSize: 9,
+                                          fontSize: 11,
                                           color: mutedClr,
                                         ),
                                     maxLines: 1,
@@ -397,9 +397,9 @@ class CategoriesScreen extends StatelessWidget {
                 radius: 16,
                 title:
                     percentage >= 10 ? '${percentage.toStringAsFixed(0)}%' : '',
-                titleStyle: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 8,
+                titleStyle: TextStyle(
+                  color: AppTheme.inkOn(color),
+                  fontSize: 11,
                   fontWeight: FontWeight.bold,
                 ),
               );
@@ -411,7 +411,7 @@ class CategoriesScreen extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       child: Container(
         width: double.infinity,
-        height: 120,
+        constraints: const BoxConstraints(minHeight: 120),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: AppTheme.glassDecoration(borderRadius: 20, isDark: isDark),
         child: Row(
@@ -419,6 +419,7 @@ class CategoriesScreen extends StatelessWidget {
             // 1. Donut PieChart
             SizedBox(
               width: 110,
+              height: 96,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -440,7 +441,7 @@ class CategoriesScreen extends StatelessWidget {
                           isRtl ? 'الإجمالي' : 'TOTAL',
                           style: TextStyle(
                             color: mutedClr,
-                            fontSize: 8,
+                            fontSize: 11,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.5,
                           ),
@@ -449,7 +450,7 @@ class CategoriesScreen extends StatelessWidget {
                           totalSizeText,
                           style: TextStyle(
                             color: textClr,
-                            fontSize: 9,
+                            fontSize: 11,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -501,7 +502,7 @@ class CategoriesScreen extends StatelessWidget {
                             _translateCategoryName(context, name),
                             style: TextStyle(
                               color: textClr,
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.bold,
                             ),
                             maxLines: 1,
@@ -512,7 +513,7 @@ class CategoriesScreen extends StatelessWidget {
                           sizeText,
                           style: TextStyle(
                             color: color,
-                            fontSize: 10,
+                            fontSize: 11,
                             fontFamily: 'monospace',
                             fontWeight: FontWeight.bold,
                           ),

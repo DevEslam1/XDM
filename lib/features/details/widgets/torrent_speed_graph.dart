@@ -89,7 +89,7 @@ class TorrentSpeedGraph extends StatelessWidget {
                   'Peak ${_formatSpeed(peakBps)}',
                   style: TextStyle(
                     fontFamily: AppTheme.fontDisplay,
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: textMuted,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -100,7 +100,7 @@ class TorrentSpeedGraph extends StatelessWidget {
                   'IDLE',
                   style: TextStyle(
                     fontFamily: AppTheme.fontDisplay,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
                     color: textSecondary,

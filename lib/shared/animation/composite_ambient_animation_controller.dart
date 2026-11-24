@@ -1,21 +1,20 @@
 import '../../features/downloads/widgets/download_card.dart';
-import '../widgets/geometric_grid_background.dart';
 import 'ambient_animation_coordinator.dart';
 
-/// Production implementation coordinating AmbientProgress and StatusChipPulseDriver.
+/// Production implementation coordinating the single ref-counted
+/// [StatusChipPulseDriver] pulse authority.
 class CompositeAmbientAnimationController
     implements AmbientAnimationController {
   const CompositeAmbientAnimationController();
 
   @override
   void stopAll() {
-    AmbientProgress.instance.stopAll();
     StatusChipPulseDriver.stopAll();
   }
 
   @override
   void restartIfMounted() {
-    AmbientProgress.instance.restartIfMounted();
+    StatusChipPulseDriver.instance.restartIfActive();
   }
 
   @override

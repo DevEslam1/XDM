@@ -9,6 +9,7 @@ import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
 import '../models/settings_search_entry.dart';
 import '../provider/settings_provider.dart';
+import '../widgets/settings_highlight_target.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
 
@@ -30,7 +31,14 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         subtitle: isRtl
             ? 'البحث عن الأقران بدون خادم تتبع مركزي'
             : 'Peer discovery via decentralized DHT network',
-        keywords: const ['torrent', 'dht', 'distributed', 'hash', 'peers', 'tracker'],
+        keywords: const [
+          'torrent',
+          'dht',
+          'distributed',
+          'hash',
+          'peers',
+          'tracker'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -175,7 +183,13 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
           subtitle: isRtl
               ? 'تحميل القطع بترتيب متسلسل لمعاينة الفيديو أثناء التحميل'
               : 'Download pieces linearly start-to-end for video streaming',
-          keywords: const ['torrent', 'sequential', 'stream', 'video', 'linear'],
+          keywords: const [
+            'torrent',
+            'sequential',
+            'stream',
+            'video',
+            'linear'
+          ],
           accentColor: accent,
           builder: (ctx) => Consumer<SettingsProvider>(
             builder: (ctx, s, _) => SwitchTile(
@@ -237,7 +251,8 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 3,
         title: isRtl ? 'أقصى عدد للاتصالات' : 'Global Connection Limit',
-        subtitle: isRtl ? 'الحد الأقصى لاتصالات الأقران' : 'Maximum peer connections',
+        subtitle:
+            isRtl ? 'الحد الأقصى لاتصالات الأقران' : 'Maximum peer connections',
         keywords: const ['torrent', 'connections', 'peers', 'limit'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -348,7 +363,14 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         subtitle: isRtl
             ? 'تحديد الحد الأقصى لسرعة رفع التورنت'
             : 'Cap total upload bandwidth for seeding torrents',
-        keywords: const ['torrent', 'seed', 'upload', 'speed', 'limit', 'bandwidth'],
+        keywords: const [
+          'torrent',
+          'seed',
+          'upload',
+          'speed',
+          'limit',
+          'bandwidth'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -367,7 +389,9 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 3,
         title: isRtl ? 'أقصى سرعة رفع (KB/s)' : 'Max Upload Speed (KB/s)',
-        subtitle: isRtl ? 'الحد الأقصى لسرعة رفع التورنت' : 'Maximum torrent upload speed',
+        subtitle: isRtl
+            ? 'الحد الأقصى لسرعة رفع التورنت'
+            : 'Maximum torrent upload speed',
         keywords: const ['torrent', 'upload', 'speed', 'kbps', 'seeding'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -410,7 +434,9 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 3,
         title: isRtl ? 'أقصى تورنت نشط' : 'Max Active Torrents',
-        subtitle: isRtl ? 'الحد الأقصى لملفات التورنت النشطة' : 'Maximum active torrents',
+        subtitle: isRtl
+            ? 'الحد الأقصى لملفات التورنت النشطة'
+            : 'Maximum active torrents',
         keywords: const ['torrent', 'active', 'max', 'queue'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -431,7 +457,9 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 3,
         title: isRtl ? 'أقصى تحميلات تورنت نشطة' : 'Max Active Downloads',
-        subtitle: isRtl ? 'الحد الأقصى لتحميلات التورنت' : 'Maximum active torrent downloads',
+        subtitle: isRtl
+            ? 'الحد الأقصى لتحميلات التورنت'
+            : 'Maximum active torrent downloads',
         keywords: const ['torrent', 'active', 'downloads', 'queue'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -452,7 +480,8 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 3,
         title: isRtl ? 'أقصى عملية رفع نشطة' : 'Max Active Seeds',
-        subtitle: isRtl ? 'الحد الأقصى لعمليات الرفع النشطة' : 'Maximum active seeds',
+        subtitle:
+            isRtl ? 'الحد الأقصى لعمليات الرفع النشطة' : 'Maximum active seeds',
         keywords: const ['torrent', 'active', 'seeds', 'seeding', 'queue'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -473,13 +502,16 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 3,
         title: isRtl ? 'حد نسبة المشاركة (Share Ratio)' : 'Share Ratio Limit',
-        subtitle: isRtl ? 'الحد الأقصى لنسبة المشاركة' : 'Maximum seeding share ratio',
+        subtitle: isRtl
+            ? 'الحد الأقصى لنسبة المشاركة'
+            : 'Maximum seeding share ratio',
         keywords: const ['torrent', 'share', 'ratio', 'seeding'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SliderTile(
             accentColor: accent,
-            title: isRtl ? 'حد نسبة المشاركة (Share Ratio)' : 'Share Ratio Limit',
+            title:
+                isRtl ? 'حد نسبة المشاركة (Share Ratio)' : 'Share Ratio Limit',
             subtitle: 'Ratio: ${s.shareRatioLimit.toStringAsFixed(1)}x',
             value: s.shareRatioLimit,
             min: 0.5,
@@ -494,7 +526,8 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
         categoryTitle: catTitle,
         categoryIndex: 3,
         title: isRtl ? 'أقصى زمن للرفع' : 'Max Seeding Time',
-        subtitle: isRtl ? 'المدة القصوى لرفع التورنت' : 'Maximum seeding duration',
+        subtitle:
+            isRtl ? 'المدة القصوى لرفع التورنت' : 'Maximum seeding duration',
         keywords: const ['torrent', 'seeding', 'time', 'minutes', 'hours'],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
@@ -626,9 +659,9 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.only(
-        left: 12.0,
-        right: 12.0,
+      padding: EdgeInsetsDirectional.only(
+        start: 12.0,
+        end: 12.0,
         top: 16.0,
         bottom: isTablet(context) ? 108.0 : 88.0,
       ),
@@ -643,19 +676,23 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
           SettingsSectionGroup(
             accentColor: accent,
             children: [
-              SwitchTile(
-                accentColor: accent,
-                title:
-                    isRtl ? 'تمكين DHT' : 'Enable DHT (Distributed Hash Table)',
-                subtitle: isRtl
-                    ? 'البحث عن الأقران بدون خادم تتبع مركزي'
-                    : 'Peer discovery via decentralized DHT network',
-                value: settings.enableDht,
-                onChanged: (val) {
-                  settings.setEnableDht(val);
-                  TorrentService.reconfigureSession();
-                  triggerHaptic(settings);
-                },
+              SettingsHighlightTarget(
+                settingId: 'torrent.enable_dht',
+                child: SwitchTile(
+                  accentColor: accent,
+                  title: isRtl
+                      ? 'تمكين DHT'
+                      : 'Enable DHT (Distributed Hash Table)',
+                  subtitle: isRtl
+                      ? 'البحث عن الأقران بدون خادم تتبع مركزي'
+                      : 'Peer discovery via decentralized DHT network',
+                  value: settings.enableDht,
+                  onChanged: (val) {
+                    settings.setEnableDht(val);
+                    TorrentService.reconfigureSession();
+                    triggerHaptic(settings);
+                  },
+                ),
               ),
               SwitchTile(
                 accentColor: accent,

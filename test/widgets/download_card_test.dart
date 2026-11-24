@@ -6,6 +6,19 @@ import 'package:material_ui/material_ui.dart';
 
 import '../helpers/test_helpers.dart';
 
+/// Pumps alternating FakeAsync microtasks and real async I/O turns so
+/// provider operations that check filesystem state (`StateStore.load` /
+/// `File.exists`) complete deterministically in widget tests.
+Future<void> _settleAsync(WidgetTester tester) async {
+  for (var i = 0; i < 8; i++) {
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
 Future<DownloadProvider> _seeded(List<DownloadTask> tasks) async {
   final provider = createMockDownloadProvider();
   for (final task in tasks) {
@@ -641,7 +654,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.tap(find.byKey(ValueKey('pause_${task.id}')));
-      await tester.pump(const Duration(milliseconds: 400));
+      await _settleAsync(tester);
 
       expect(provider.tasks.single.status, DownloadStatus.paused);
     });
@@ -658,9 +671,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.tap(find.byKey(ValueKey('resume_${task.id}')));
-      await tester.pump(const Duration(milliseconds: 400));
+      await _settleAsync(tester);
 
       expect(provider.tasks.single.status, DownloadStatus.queued);
+
+      // Dispose provider and advance FakeAsync past the 3s SsrfGuard timeout
+      // timer spawned by pumpQueue() so no pending timers remain at teardown.
+      provider.dispose();
+      await tester.pump(const Duration(seconds: 4));
     });
 
     testWidgets('advanced controls sheet opens and copies the link',

@@ -6,6 +6,7 @@ class _BrowserTabView extends StatefulWidget {
   final SettingsProvider settings;
 
   const _BrowserTabView({
+    super.key,
     required this.tab,
     required this.state,
     required this.settings,
@@ -40,27 +41,31 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                     children: [
                       TweenAnimationBuilder<double>(
                         tween: Tween(begin: 0.0, end: 1.0),
-                        duration: const Duration(milliseconds: 600),
-                        curve: Curves.elasticOut,
+                        duration: DmxMotion.effectiveDuration(
+                            context, DmxMotion.reveal),
+                        curve: DmxMotion.spring,
                         builder: (context, value, child) {
                           final offset = sin(value * pi * 4) * (1 - value) * 4;
                           return Transform.translate(
                               offset: Offset(offset, 0), child: child);
                         },
-                        child: const Icon(Icons.error_outline_rounded,
-                            size: 54, color: Colors.orangeAccent),
+                        child: Icon(Icons.error_outline_rounded,
+                            size: 54,
+                            color: isDark
+                                ? AppTheme.neonAmber
+                                : AppTheme.lightNeonAmber),
                       ),
                       const SizedBox(height: 12),
                       Text('This tab crashed unexpectedly',
                           style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87)),
+                              color: AppTheme.textPrimaryOf(isDark))),
                       const SizedBox(height: 8),
                       Text(tab.url,
                           style: TextStyle(
                               fontSize: 12,
-                              color: isDark ? Colors.white54 : Colors.black54),
+                              color: AppTheme.textSecondaryOf(isDark)),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 16),
@@ -69,7 +74,9 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             backgroundColor: isDark
                                 ? AppTheme.neonBlue
                                 : AppTheme.lightNeonBlue,
-                            foregroundColor: Colors.white),
+                            foregroundColor: AppTheme.inkOn(isDark
+                                ? AppTheme.neonBlue
+                                : AppTheme.lightNeonBlue)),
                         onPressed: () {
                           widget.state._safeReloadTab(tab);
                         },
@@ -105,7 +112,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : Colors.black87,
+                              color: AppTheme.textPrimaryOf(isDark),
                             ),
                           ),
                           if (tab.url.isNotEmpty) ...[
@@ -117,7 +124,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               style: TextStyle(
                                 fontSize: 11,
                                 fontFamily: 'monospace',
-                                color: isDark ? Colors.white54 : Colors.black54,
+                                color: AppTheme.textSecondaryOf(isDark),
                               ),
                             ),
                           ],
@@ -132,7 +139,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: isDark ? Colors.white60 : Colors.black54,
+                                color: AppTheme.textSecondaryOf(isDark),
                               ),
                             ),
                           ),
@@ -160,7 +167,9 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                   backgroundColor: isDark
                                       ? AppTheme.neonBlue
                                       : AppTheme.lightNeonBlue,
-                                  foregroundColor: Colors.white,
+                                  foregroundColor: AppTheme.inkOn(isDark
+                                      ? AppTheme.neonBlue
+                                      : AppTheme.lightNeonBlue),
                                 ),
                                 onPressed: () {
                                   widget.state.setState(() {
@@ -275,8 +284,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           request,
                         ),
                         onGeolocationPermissionsShowPrompt:
-                            (controller, origin) => widget.state
-                                ._handleGeolocationPrompt(
+                            (controller, origin) =>
+                                widget.state._handleGeolocationPrompt(
                           tab,
                           origin.toString(),
                         ),
@@ -444,22 +453,9 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               progress == 100 ||
                               (progress - prevRendered).abs() >= 2) {
                             tab.lastRenderedProgress = progress;
+                            // Updates tab.progressNotifier without triggering a
+                            // whole-screen BrowserScreen setState().
                             tab.progress = progress / 100;
-                            final isActiveTab =
-                                widget.state._currentTabIndex >= 0 &&
-                                    widget.state._currentTabIndex <
-                                        widget.state._tabs.length &&
-                                    widget.state
-                                            ._tabs[
-                                                widget.state._currentTabIndex]
-                                            .id ==
-                                        tab.id;
-                            if (isActiveTab &&
-                                (progress == 0 ||
-                                    progress == 100 ||
-                                    (progress - prevRendered).abs() >= 5)) {
-                              widget.state.setState(() {});
-                            }
                           }
                           if (progress >= 100 && tab.isLoading) {
                             widget.state._stallCheckTimers[tab.id]?.cancel();
@@ -571,8 +567,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               error.type == WebResourceErrorType.CANCELLED ||
                                   desc.contains('ERR_ABORTED') ||
                                   desc.contains('ERR_BLOCKED_BY_ORB') ||
-                                  desc.contains('NSURLErrorCancelled'
-                                      .toUpperCase());
+                                  desc.contains(
+                                      'NSURLErrorCancelled'.toUpperCase());
                           widget.state._loadingTimeoutTimers[tab.id]?.cancel();
                           widget.state._stallCheckTimers[tab.id]?.cancel();
                           if (mounted && !tab.isDisposed) {
@@ -666,7 +662,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           // Never block same-origin or same-site requests (e.g. static.example.com when browsing m.example.com)
                           final pageHost = tab.host;
                           if (pageHost.isNotEmpty &&
-                              AdBlockerService.isSameSite(requestHost, pageHost)) {
+                              AdBlockerService.isSameSite(
+                                  requestHost, pageHost)) {
                             return null;
                           }
 
@@ -933,11 +930,12 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           opacity: 1.0,
                           duration: AppTheme.motionBase,
                           child: Container(
-                            color: Colors.black.withValues(alpha: 0.7),
+                            color: AppTheme.overlayScrim,
                             child: const Center(
                                 child: Text('Restoring tab...',
                                     style: TextStyle(
-                                        color: Colors.white, fontSize: 16))),
+                                        color: AppTheme.textPrimary,
+                                        fontSize: 16))),
                           ),
                         ),
                       ),
@@ -993,13 +991,14 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                                   .withValues(alpha: 0.25),
                                             ),
                                           ),
-                                          const CircleAvatar(
+                                          CircleAvatar(
                                             backgroundColor: AppTheme.neonBlue,
                                             radius: 12,
                                             child: Icon(
                                               Icons.download_rounded,
                                               size: 14,
-                                              color: Colors.white,
+                                              color: AppTheme.inkOn(
+                                                  AppTheme.neonBlue),
                                             ),
                                           ),
                                           Positioned(
@@ -1012,19 +1011,20 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                                 vertical: 1.5,
                                               ),
                                               decoration: const BoxDecoration(
-                                                color: Colors.red,
+                                                color: AppTheme.neonRed,
                                                 shape: BoxShape.circle,
                                               ),
                                               constraints: const BoxConstraints(
-                                                minWidth: 16,
-                                                minHeight: 16,
+                                                minWidth: 18,
+                                                minHeight: 18,
                                               ),
                                               alignment: Alignment.center,
                                               child: Text(
                                                 '$count',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 9,
+                                                style: TextStyle(
+                                                  color: AppTheme.inkOn(
+                                                      AppTheme.neonRed),
+                                                  fontSize: 11,
                                                   fontWeight: FontWeight.bold,
                                                 ),
                                               ),
@@ -1048,23 +1048,26 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                         left: 0,
                         right: 0,
                         child: Material(
-                          color: Colors.blue.shade700,
+                          color: AppTheme.lightNeonBlue,
                           elevation: 4,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                                 vertical: 4.0, horizontal: 12.0),
                             child: Row(
                               children: [
-                                const Icon(Icons.touch_app_rounded,
-                                    color: Colors.white, size: 16),
+                                Icon(Icons.touch_app_rounded,
+                                    color:
+                                        AppTheme.inkOn(AppTheme.lightNeonBlue),
+                                    size: 16),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     L10n.isRtl(context)
                                         ? 'وضع اختيار العناصر — اضغط على أي عنصر لحجبه'
                                         : 'Element Picker Mode — Tap an element to block it',
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: AppTheme.inkOn(
+                                          AppTheme.lightNeonBlue),
                                       fontSize: 12,
                                     ),
                                   ),
@@ -1072,14 +1075,16 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                 TextButton(
                                   style: TextButton.styleFrom(
                                     minimumSize: const Size(48, 40),
-                                    foregroundColor: Colors.white,
+                                    foregroundColor:
+                                        AppTheme.inkOn(AppTheme.lightNeonBlue),
                                   ),
                                   onPressed: () =>
                                       widget.state._cancelElementPicker(tab),
                                   child: Text(
                                     L10n.isRtl(context) ? 'تم' : 'Done',
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: AppTheme.inkOn(
+                                          AppTheme.lightNeonBlue),
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -1096,7 +1101,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           child: Container(
                               decoration: BoxDecoration(
                                   border: Border.all(
-                                      color: Colors.blue.withValues(alpha: 0.5),
+                                      color: AppTheme.neonBlue
+                                          .withValues(alpha: 0.5),
                                       width: 2))),
                         ),
                       ),
@@ -1107,24 +1113,28 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                         left: 0,
                         right: 0,
                         child: Material(
-                          color: Colors.orange.shade800.withValues(alpha: 0.95),
+                          color:
+                              AppTheme.lightNeonOrange.withValues(alpha: 0.95),
                           elevation: 2,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 4),
                             child: Row(
                               children: [
-                                const Icon(Icons.warning_amber_rounded,
-                                    size: 16, color: Colors.white),
+                                Icon(Icons.warning_amber_rounded,
+                                    size: 16,
+                                    color: AppTheme.inkOn(
+                                        AppTheme.lightNeonOrange)),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     L10n.isRtl(context)
                                         ? 'يستغرق التحميل وقتاً طويلاً...'
                                         : 'Page load taking long...',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
-                                      color: Colors.white,
+                                      color: AppTheme.inkOn(
+                                          AppTheme.lightNeonOrange),
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -1134,7 +1144,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                     minimumSize: const Size(48, 40),
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 8),
-                                    foregroundColor: Colors.white,
+                                    foregroundColor: AppTheme.inkOn(
+                                        AppTheme.lightNeonOrange),
                                   ),
                                   onPressed: () {
                                     tab.controller?.stopLoading();
@@ -1153,8 +1164,9 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                   },
                                   child: Text(
                                     L10n.of(context, 'stop_loading'),
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: AppTheme.inkOn(
+                                          AppTheme.lightNeonOrange),
                                       fontWeight: FontWeight.bold,
                                       fontSize: 12,
                                     ),
@@ -1165,7 +1177,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                     minimumSize: const Size(48, 40),
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 8),
-                                    foregroundColor: Colors.white,
+                                    foregroundColor: AppTheme.inkOn(
+                                        AppTheme.lightNeonOrange),
                                   ),
                                   onPressed: () {
                                     tab.isTimedOut = false;
@@ -1173,8 +1186,9 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                   },
                                   child: Text(
                                     L10n.of(context, 'reload_page'),
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: AppTheme.inkOn(
+                                          AppTheme.lightNeonOrange),
                                       fontWeight: FontWeight.bold,
                                       fontSize: 12,
                                     ),

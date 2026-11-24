@@ -260,8 +260,7 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
     }
 
     // 5. User-initiated target="_blank" / allowed popup.
-    _log.info(
-        '[Browser] Opening popup URL (gesture=$isUserGesture): $url');
+    _log.info('[Browser] Opening popup URL (gesture=$isUserGesture): $url');
     if (!isUserGesture) {
       _evictStaleAdTabs();
     }

@@ -127,7 +127,12 @@ class MediaSniffer extends ChangeNotifier {
   static int? parseSizeHint(String url) {
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasQuery) return null;
-    for (final key in const ['clen', 'contentlength', 'content_length', 'size']) {
+    for (final key in const [
+      'clen',
+      'contentlength',
+      'content_length',
+      'size'
+    ]) {
       final raw = uri.queryParameters[key];
       if (raw != null) {
         final parsed = int.tryParse(raw);
@@ -139,8 +144,8 @@ class MediaSniffer extends ChangeNotifier {
 
   static bool _isImageOrChunkUrl(String url) {
     final uri = Uri.tryParse(url);
-    final path = (uri?.path ?? url.split('?').first.split('#').first)
-        .toLowerCase();
+    final path =
+        (uri?.path ?? url.split('?').first.split('#').first).toLowerCase();
     const ignoredExts = [
       '.png',
       '.jpg',
@@ -169,7 +174,8 @@ class MediaSniffer extends ChangeNotifier {
     return false;
   }
 
-  static String _inferMediaType(String url, {String mime = '', String label = ''}) {
+  static String _inferMediaType(String url,
+      {String mime = '', String label = ''}) {
     final lUrl = url.toLowerCase();
     final lMime = mime.toLowerCase();
     final lLabel = label.toLowerCase();
@@ -222,7 +228,8 @@ class MediaSniffer extends ChangeNotifier {
       base = 'Media Stream';
     }
     final quality = parseQualityHint(url);
-    if (quality != null && !base.toLowerCase().contains(quality.toLowerCase())) {
+    if (quality != null &&
+        !base.toLowerCase().contains(quality.toLowerCase())) {
       return '$base ($quality)';
     }
     return base;
@@ -370,7 +377,8 @@ class MediaSniffer extends ChangeNotifier {
     trackedUrls.add(scannedUrl);
 
     final previousPageUrl = _lastTabPageUrl[tab.id];
-    final pageChanged = previousPageUrl != null && previousPageUrl != scannedUrl;
+    final pageChanged =
+        previousPageUrl != null && previousPageUrl != scannedUrl;
     _lastTabPageUrl[tab.id] = scannedUrl;
 
     // FIX-INTEL: Check for known streaming sites for specialized sniffing
@@ -576,8 +584,9 @@ class MediaSniffer extends ChangeNotifier {
           final size = (raw['size'] is num && (raw['size'] as num) > 0)
               ? (raw['size'] as num).toInt()
               : parseSizeHint(src);
-          final effectiveLabel =
-              rawLabel.isNotEmpty ? rawLabel : _buildDefaultLabel(src, mime: mime);
+          final effectiveLabel = rawLabel.isNotEmpty
+              ? rawLabel
+              : _buildDefaultLabel(src, mime: mime);
 
           safeSources.add({
             'src': src,
@@ -593,8 +602,8 @@ class MediaSniffer extends ChangeNotifier {
         if (safeSources.isNotEmpty) {
           _update(() {
             if (safeSources.length > maxSourcesPerTab) {
-              detectedMediaSources[tab.id] = safeSources
-                  .sublist(safeSources.length - maxSourcesPerTab);
+              detectedMediaSources[tab.id] =
+                  safeSources.sublist(safeSources.length - maxSourcesPerTab);
             } else {
               detectedMediaSources[tab.id] = safeSources;
             }
@@ -687,7 +696,8 @@ class MediaSniffer extends ChangeNotifier {
         currentList.add({
           'src': trimmedUrl,
           'label': effectiveLabel,
-          'type': _inferMediaType(trimmedUrl, mime: mime, label: effectiveLabel),
+          'type':
+              _inferMediaType(trimmedUrl, mime: mime, label: effectiveLabel),
           'mime': mime,
           'title': pageTitle,
           if (quality != null && quality.isNotEmpty) 'quality': quality,

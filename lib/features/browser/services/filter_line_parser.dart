@@ -600,8 +600,24 @@ class FilterLineParser {
     var hasWholeDomainModifier = false;
     var hasPartialResourceModifier = false;
 
-    const cosmeticModifiers = {'elemhide', 'ehide', 'generichide', 'ghide', 'specifichide', 'shide'};
-    const wholeDomainModifiers = {'document', 'doc', 'all', 'important', 'third-party', '3p', '~third-party', '1p'};
+    const cosmeticModifiers = {
+      'elemhide',
+      'ehide',
+      'generichide',
+      'ghide',
+      'specifichide',
+      'shide'
+    };
+    const wholeDomainModifiers = {
+      'document',
+      'doc',
+      'all',
+      'important',
+      'third-party',
+      '3p',
+      '~third-party',
+      '1p'
+    };
     const partialResourceModifiers = {
       'image',
       'stylesheet',

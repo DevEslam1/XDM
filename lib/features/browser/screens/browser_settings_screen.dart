@@ -157,7 +157,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                   ),
                   trailing: PopupMenuButton<String>(
                     initialValue: currentEngine,
-                    tooltip: isRtl ? 'تغيير محرك البحث' : 'Select search engine',
+                    tooltip:
+                        isRtl ? 'تغيير محرك البحث' : 'Select search engine',
                     color: AppTheme.surfaceColor(
                       isDark,
                       isAmoled: isAmoled,
@@ -326,9 +327,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _buildSettingsSwitch(
                 context: context,
                 icon: Icons.lock_outline_rounded,
-                title: isRtl
-                    ? 'الاتصال الآمن فقط (HTTPS)'
-                    : 'HTTPS-Only Mode',
+                title: isRtl ? 'الاتصال الآمن فقط (HTTPS)' : 'HTTPS-Only Mode',
                 subtitle: isRtl
                     ? 'ترقية جميع الاتصالات إلى HTTPS المشفر'
                     : 'Upgrade insecure HTTP requests to HTTPS',
@@ -346,8 +345,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _buildSettingsSwitch(
                 context: context,
                 icon: Icons.fingerprint_rounded,
-                title:
-                    isRtl ? 'مقاومة التتبع الرقمي' : 'Anti-Fingerprinting',
+                title: isRtl ? 'مقاومة التتبع الرقمي' : 'Anti-Fingerprinting',
                 subtitle: isRtl
                     ? 'حماية هوية المتصفح من التعقب'
                     : 'Shield canvas, audio & navigator fingerprinting',
@@ -454,7 +452,9 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                       semanticFormatterCallback: (v) =>
                           isRtl ? '${v.round()} تبويب' : '${v.round()} tabs',
                       activeColor: accent,
-                      inactiveColor: isDark ? Colors.white12 : Colors.black12,
+                      inactiveColor: isDark
+                          ? AppTheme.glassBorder
+                          : AppTheme.lightGlassBorder,
                       onChanged: (v) {
                         HapticHelper.triggerHaptic(settings);
                         settings.maxTabs = v.round();
@@ -586,9 +586,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           ),
           const SizedBox(height: 24),
           SectionHeader(
-            title: isRtl
-                ? 'أدوات المطورين والسكربتات'
-                : 'Developer & Scripts',
+            title: isRtl ? 'أدوات المطورين والسكربتات' : 'Developer & Scripts',
             subtitle: isRtl
                 ? 'إدارة السكربتات والأنماط المخصصة'
                 : 'Manage custom scripts and styles',
@@ -614,9 +612,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                     isDark: isDark,
                   ),
                   title: Text(
-                    isRtl
-                        ? 'سكربتات و CSS مخصص'
-                        : 'Custom JS & CSS Scripts',
+                    isRtl ? 'سكربتات و CSS مخصص' : 'Custom JS & CSS Scripts',
                     style: TextStyle(
                       color: textClr,
                       fontWeight: FontWeight.w600,
@@ -692,9 +688,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
         thickness: 0.5,
         indent: 56,
         endIndent: 16,
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.06)
-            : Colors.black.withValues(alpha: 0.06),
+        color: isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle,
       );
 
   Widget _buildSettingsSwitch({
@@ -713,8 +707,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
       type: MaterialType.transparency,
       clipBehavior: Clip.antiAlias,
       child: SwitchListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         secondary: _SettingIconBadge(
           icon: icon,
           color: value ? accent : AppTheme.textMutedOf(isDark),
@@ -760,7 +753,7 @@ class SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bg = isAmoled
-        ? const Color(0xFF0A0A0A)
+        ? AppTheme.amoledCardBg
         : (isDark ? AppTheme.cardBg : AppTheme.lightCardBg);
     final borderClr = highContrast
         ? (isDark ? AppTheme.hcBorderDark : AppTheme.hcBorderLight)

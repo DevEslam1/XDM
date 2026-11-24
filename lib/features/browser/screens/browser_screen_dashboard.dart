@@ -283,9 +283,8 @@ mixin _DashboardMixin on _BrowserScreenStateBase {
                     title: 'TikTok',
                     url: 'https://www.tiktok.com',
                     icon: Icons.music_note,
-                    color: isDark
-                        ? AppTheme.accentMagenta
-                        : AppTheme.lightNeonRed,
+                    color:
+                        isDark ? AppTheme.accentMagenta : AppTheme.lightNeonRed,
                     settings: settings,
                   ),
                   _buildShortcutCard(

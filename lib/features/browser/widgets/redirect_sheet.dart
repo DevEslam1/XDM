@@ -126,9 +126,8 @@ class RedirectSheet extends StatelessWidget {
           primaryLabel: uniqueCandidates.length == 1
               ? (isRtl ? 'فتح الوجهة' : 'Open destination')
               : null,
-          primaryIcon: uniqueCandidates.length == 1
-              ? Icons.open_in_new_rounded
-              : null,
+          primaryIcon:
+              uniqueCandidates.length == 1 ? Icons.open_in_new_rounded : null,
           primaryColor: accent,
           onPrimary: uniqueCandidates.length == 1
               ? () {
@@ -253,8 +252,7 @@ class _RedirectCandidateTile extends StatelessWidget {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color:
-                          badgeColor.withValues(alpha: isDark ? 0.14 : 0.10),
+                      color: badgeColor.withValues(alpha: isDark ? 0.14 : 0.10),
                       borderRadius:
                           BorderRadius.circular(DmxTokens.badgeRadius),
                       border: Border.all(

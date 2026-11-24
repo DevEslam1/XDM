@@ -1,10 +1,8 @@
-import 'package:dmx/core/di/injection.dart';
 import 'package:dmx/features/details/screens/details_screen.dart';
 import 'package:dmx/features/downloads/models/download_task.dart';
 import 'package:dmx/features/downloads/provider/download_provider.dart';
 import 'package:dmx/features/downloads/provider/schedule_manager.dart';
 import 'package:dmx/features/settings/provider/settings_provider.dart';
-import 'package:dmx/shared/widgets/geometric_grid_background.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,9 +46,6 @@ void main() {
       });
       final settings = SettingsProvider();
       await settings.load();
-      if (!getIt.isRegistered<AmbientProgress>()) {
-        getIt.registerLazySingleton<AmbientProgress>(() => AmbientProgress());
-      }
 
       final task = createTestTask(
         fileName: 'pulse.bin',
@@ -79,9 +74,6 @@ void main() {
 
     tearDown(() {
       provider.dispose();
-      if (getIt.isRegistered<AmbientProgress>()) {
-        getIt<AmbientProgress>().stopAll();
-      }
     });
 
     // DownloadProvider.notifyListeners() coalesces notifications to one per

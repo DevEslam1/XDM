@@ -47,8 +47,7 @@ class ScreenshotService {
   }) async {
     if (isIncognito && !allowIncognito) return null;
     try {
-      final jsResult = await controller
-          .evaluateJavascript(source: '''
+      final jsResult = await controller.evaluateJavascript(source: '''
         (async function() {
           try {
             if (!document.documentElement || !document.body) return null;
@@ -99,16 +98,15 @@ class ScreenshotService {
             return null;
           }
         })()
-      ''')
-          .timeout(_captureTimeout);
+      ''').timeout(_captureTimeout);
       if (jsResult is String && jsResult.startsWith('data:image/png;base64,')) {
         final base64Data = jsResult.substring('data:image/png;base64,'.length);
         final bytes = base64Decode(base64Data);
         if (bytes.isNotEmpty) return bytes;
       }
     } catch (e, st) {
-      LoggingService.logger('ScreenshotService')
-          .warning('Full-page JS capture failed; falling back to viewport', e, st);
+      LoggingService.logger('ScreenshotService').warning(
+          'Full-page JS capture failed; falling back to viewport', e, st);
     }
 
     return capturePage(

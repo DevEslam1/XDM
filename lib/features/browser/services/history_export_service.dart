@@ -79,14 +79,23 @@ class HistoryExportService {
   /// Formats [items] as RFC 4180 CSV with formula-injection protection.
   static String formatCsv(List<Map<String, dynamic>> items) {
     final safeItems = sanitizeExportItems(items);
-    const columns = ['title', 'url', 'visitedAt', 'visitCount', 'fileName', 'fileSize', 'status'];
+    const columns = [
+      'title',
+      'url',
+      'visitedAt',
+      'visitCount',
+      'fileName',
+      'fileSize',
+      'status'
+    ];
     final activeColumns = safeItems.isEmpty
         ? const ['title', 'url', 'visitedAt']
         : columns
             .where((col) => safeItems.any((row) => row.containsKey(col)))
             .toList();
-    final effectiveCols =
-        activeColumns.isEmpty ? const ['title', 'url', 'visitedAt'] : activeColumns;
+    final effectiveCols = activeColumns.isEmpty
+        ? const ['title', 'url', 'visitedAt']
+        : activeColumns;
 
     final buffer = StringBuffer();
     buffer.writeln(effectiveCols.map(escapeCsvField).join(','));

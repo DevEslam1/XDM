@@ -16,7 +16,8 @@ class _RadarSweepState extends State<_RadarSweep>
   late AnimationController _c;
   @override
   AnimationController get loopController => _c;
-  bool _allowed = true;
+  bool _allowed = false;
+  bool _loopStarted = false;
   @override
   bool get loopWanted => widget.active && _allowed;
 
@@ -24,8 +25,20 @@ class _RadarSweepState extends State<_RadarSweep>
   void initState() {
     super.initState();
     _c = AnimationController(vsync: this, duration: const Duration(seconds: 3));
-    _allowed = modernAnimationsAllowed(context, respectSystemMotion: false);
-    startPausableLoop();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: false);
+    _allowed = allowed;
+    if (!_loopStarted) {
+      _loopStarted = true;
+      startPausableLoop();
+    } else {
+      syncPausableLoop();
+    }
   }
 
   @override
@@ -36,14 +49,15 @@ class _RadarSweepState extends State<_RadarSweep>
 
   @override
   void dispose() {
-    stopPausableLoop();
+    if (_loopStarted) stopPausableLoop();
     _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final allowed = modernAnimationsAllowed(context, listen: true);
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: true);
     if (allowed != _allowed) {
       _allowed = allowed;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -51,14 +65,16 @@ class _RadarSweepState extends State<_RadarSweep>
       });
     }
 
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) => CustomPaint(
-        size: const Size(72, 72),
-        painter: _RadarPainter(
-          sweep: allowed ? _c.value * 2 * pi : 0,
-          color: widget.color,
-          active: widget.active,
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, child) => CustomPaint(
+          size: const Size(72, 72),
+          painter: _RadarPainter(
+            sweep: allowed ? _c.value * 2 * pi : 0,
+            color: widget.color,
+            active: widget.active,
+          ),
         ),
       ),
     );
@@ -299,7 +315,8 @@ class _SignalFabState extends State<_SignalFab>
   late AnimationController _c;
   @override
   AnimationController get loopController => _c;
-  bool _allowed = true;
+  bool _allowed = false;
+  bool _loopStarted = false;
   @override
   bool get loopWanted => widget.pulse && _allowed;
 
@@ -308,8 +325,20 @@ class _SignalFabState extends State<_SignalFab>
     super.initState();
     _c = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1400));
-    _allowed = modernAnimationsAllowed(context, respectSystemMotion: false);
-    startPausableLoop();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: false);
+    _allowed = allowed;
+    if (!_loopStarted) {
+      _loopStarted = true;
+      startPausableLoop();
+    } else {
+      syncPausableLoop();
+    }
   }
 
   @override
@@ -320,14 +349,15 @@ class _SignalFabState extends State<_SignalFab>
 
   @override
   void dispose() {
-    stopPausableLoop();
+    if (_loopStarted) stopPausableLoop();
     _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final allowed = modernAnimationsAllowed(context, listen: true);
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: true);
     if (allowed != _allowed) {
       _allowed = allowed;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -376,3 +406,30 @@ class _SignalFabState extends State<_SignalFab>
     );
   }
 }
+
+/// Test-only entry point exposing [_RadarSweep] for motion-gate tests.
+@visibleForTesting
+Widget buildTestRadarSweep({
+  required Color color,
+  required bool active,
+}) =>
+    _RadarSweep(color: color, active: active);
+
+/// Test-only entry point exposing [_SignalFab] for motion-gate tests.
+@visibleForTesting
+Widget buildTestSignalFab({
+  required Color color,
+  required IconData icon,
+  required String label,
+  required bool pulse,
+  required bool isDark,
+  required VoidCallback onPressed,
+}) =>
+    _SignalFab(
+      color: color,
+      icon: icon,
+      label: label,
+      pulse: pulse,
+      isDark: isDark,
+      onPressed: onPressed,
+    );

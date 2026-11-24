@@ -49,7 +49,7 @@ void main() {
 
       expect(find.byType(HistoryScreen), findsOneWidget);
       expect(find.text('XDM'), findsOneWidget);
-      expect(find.text('NO COMPLETED SIGNALS FOUND'), findsOneWidget);
+      expect(find.text('No completed downloads yet'), findsOneWidget);
       expect(find.text('0 RECORDS'), findsOneWidget);
     });
 
@@ -155,7 +155,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(provider.tasks, isEmpty);
-      expect(find.text('NO COMPLETED SIGNALS FOUND'), findsOneWidget);
+      expect(find.text('No completed downloads yet'), findsOneWidget);
       // Let UndoService's 5s window complete cleanly so no timer remains pending.
       await tester.pump(const Duration(seconds: 6));
       _drain(tester);

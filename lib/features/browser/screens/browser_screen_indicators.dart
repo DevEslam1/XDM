@@ -8,40 +8,86 @@ class _LiveDot extends StatefulWidget {
 }
 
 class _LiveDotState extends State<_LiveDot>
-    with SingleTickerProviderStateMixin {
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        PausableLoopAnimation<_LiveDot> {
   late AnimationController _c;
+  bool _allowed = false;
+  bool _loopStarted = false;
+
+  @override
+  AnimationController get loopController => _c;
+
+  @override
+  bool get loopWanted => _allowed;
+
   @override
   void initState() {
     super.initState();
     _c = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1200));
-    // Fix #18: Use repeat(reverse: true) for continuous pulsing.
-    // The old approach chained 2 cycles then stopped, making the dot appear frozen.
-    _c.repeat(reverse: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: false);
+    _allowed = allowed;
+    if (!_loopStarted) {
+      _loopStarted = true;
+      startPausableLoop();
+    } else {
+      syncPausableLoop();
+    }
   }
 
   @override
   void dispose() {
+    if (_loopStarted) stopPausableLoop();
     _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) => Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(
-          color: widget.color,
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: widget.color.withValues(alpha: 0.3 + _c.value * 0.4),
-              blurRadius: 4 + _c.value * 4,
-            ),
-          ],
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: true);
+    if (allowed != _allowed) {
+      _allowed = allowed;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) syncPausableLoop();
+      });
+    }
+    if (!allowed) {
+      return ExcludeSemantics(
+        child: Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: widget.color,
+            shape: BoxShape.circle,
+          ),
+        ),
+      );
+    }
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, child) => Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: widget.color,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: widget.color.withValues(alpha: 0.3 + _c.value * 0.4),
+                blurRadius: 4 + _c.value * 4,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -59,26 +105,68 @@ class _PulsingIconBadge extends StatefulWidget {
 }
 
 class _PulsingIconBadgeState extends State<_PulsingIconBadge>
-    with SingleTickerProviderStateMixin {
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        PausableLoopAnimation<_PulsingIconBadge> {
   late AnimationController _c;
+  bool _allowed = false;
+  bool _loopStarted = false;
+
+  @override
+  AnimationController get loopController => _c;
+
+  @override
+  bool get loopWanted => _allowed;
+
   @override
   void initState() {
     super.initState();
     _c = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1600));
-    // Fix #18: Use repeat(reverse: true) for continuous pulsing.
-    // The old _runTwoCycles() ran exactly 2 cycles and then froze.
-    _c.repeat(reverse: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: false);
+    _allowed = allowed;
+    if (!_loopStarted) {
+      _loopStarted = true;
+      startPausableLoop();
+    } else {
+      syncPausableLoop();
+    }
   }
 
   @override
   void dispose() {
+    if (_loopStarted) stopPausableLoop();
     _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: true);
+    if (allowed != _allowed) {
+      _allowed = allowed;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) syncPausableLoop();
+      });
+    }
+    if (!allowed) {
+      return Container(
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(
+          color: widget.color.withValues(alpha: 0.12),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(widget.icon, color: widget.color, size: 20),
+      );
+    }
     return AnimatedBuilder(
       animation: _c,
       builder: (context, child) => Stack(
@@ -220,7 +308,8 @@ class _ScanlineProgressState extends State<_ScanlineProgress>
   late AnimationController _c;
   @override
   AnimationController get loopController => _c;
-  bool _allowed = true;
+  bool _allowed = false;
+  bool _loopStarted = false;
   @override
   bool get loopWanted => _allowed;
 
@@ -229,13 +318,25 @@ class _ScanlineProgressState extends State<_ScanlineProgress>
     super.initState();
     _c = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 900));
-    _allowed = modernAnimationsAllowed(context, respectSystemMotion: false);
-    startPausableLoop();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: false);
+    _allowed = allowed;
+    if (!_loopStarted) {
+      _loopStarted = true;
+      startPausableLoop();
+    } else {
+      syncPausableLoop();
+    }
   }
 
   @override
   void dispose() {
-    stopPausableLoop();
+    if (_loopStarted) stopPausableLoop();
     _c.dispose();
     super.dispose();
   }
@@ -243,7 +344,8 @@ class _ScanlineProgressState extends State<_ScanlineProgress>
   @override
   Widget build(BuildContext context) {
     final accent = widget.isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
-    final allowed = modernAnimationsAllowed(context, listen: true);
+    final allowed = !DmxMotion.shouldReduceMotion(context) &&
+        modernAnimationsAllowed(context, listen: true);
     if (allowed != _allowed) {
       _allowed = allowed;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -251,46 +353,59 @@ class _ScanlineProgressState extends State<_ScanlineProgress>
       });
     }
 
-    if (!allowed) {
-      return LinearProgressIndicator(
-        value: widget.progress,
-        minHeight: 3,
-        backgroundColor: Colors.transparent,
-        color: accent.withValues(alpha: 0.85),
-      );
-    }
-
-    return SizedBox(
-      height: 3,
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, child) => Stack(
-          children: [
-            LinearProgressIndicator(
-              value: widget.progress,
-              minHeight: 3,
-              backgroundColor: Colors.transparent,
-              color: accent.withValues(alpha: 0.85),
-            ),
-            Positioned(
-              left: (widget.progress *
-                      MediaQuery.of(context).size.width *
-                      _c.value) -
-                  30,
-              child: Container(
-                width: 30,
-                height: 3,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [
-                    Colors.transparent,
-                    accent.withValues(alpha: 0.9)
-                  ]),
-                ),
+    final pct = (widget.progress.clamp(0.0, 1.0) * 100).round();
+    final progressWidget = !allowed
+        ? LinearProgressIndicator(
+            value: widget.progress,
+            minHeight: 3,
+            backgroundColor: Colors.transparent,
+            color: accent.withValues(alpha: 0.85),
+          )
+        : SizedBox(
+            height: 3,
+            child: AnimatedBuilder(
+              animation: _c,
+              builder: (context, child) => Stack(
+                children: [
+                  LinearProgressIndicator(
+                    value: widget.progress,
+                    minHeight: 3,
+                    backgroundColor: Colors.transparent,
+                    color: accent.withValues(alpha: 0.85),
+                  ),
+                  Positioned(
+                    left: (widget.progress *
+                            MediaQuery.of(context).size.width *
+                            _c.value) -
+                        30,
+                    child: Container(
+                      width: 30,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: [
+                          Colors.transparent,
+                          accent.withValues(alpha: 0.9)
+                        ]),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-      ),
+          );
+
+    return Semantics(
+      label: 'Page loading $pct%',
+      value: '$pct%',
+      child: ExcludeSemantics(child: progressWidget),
     );
   }
 }
+
+/// Test-only entry point exposing [_ScanlineProgress] for motion-gate tests.
+@visibleForTesting
+Widget buildTestScanlineProgress({
+  required double progress,
+  required bool isDark,
+}) =>
+    _ScanlineProgress(progress: progress, isDark: isDark);

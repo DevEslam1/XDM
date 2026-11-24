@@ -265,7 +265,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                       .labelMedium
                                       ?.copyWith(
                                         color: secClr,
-                                        fontSize: 9,
+                                        fontSize: 11,
                                         letterSpacing: 1.0,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -277,7 +277,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                       .bodySmall
                                       ?.copyWith(
                                         color: mutedClr,
-                                        fontSize: 9,
+                                        fontSize: 11,
                                       ),
                                 ),
                               ],
@@ -306,15 +306,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                       final isWide =
                                           isMultiColumnLayout(context);
                                       if (isWide) {
+                                        final fontScale =
+                                            MediaQuery.textScalerOf(context)
+                                                .scale(1.0);
                                         return GridView.builder(
                                           padding: const EdgeInsets.symmetric(
                                               horizontal: 16.0, vertical: 4.0),
                                           physics:
                                               const BouncingScrollPhysics(),
                                           gridDelegate:
-                                              const SliverGridDelegateWithMaxCrossAxisExtent(
+                                              SliverGridDelegateWithMaxCrossAxisExtent(
                                             maxCrossAxisExtent: 480,
-                                            mainAxisExtent: 190,
+                                            mainAxisExtent: (190 * fontScale)
+                                                .clamp(190.0, 340.0),
                                             crossAxisSpacing: 14,
                                             mainAxisSpacing: 12,
                                           ),

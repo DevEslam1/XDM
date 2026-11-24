@@ -167,7 +167,7 @@ class DmxSectionHeader extends StatelessWidget {
     required this.title,
     this.accentColor,
     required this.isDark,
-    this.padding = const EdgeInsets.only(top: 16, bottom: 8, left: 4, right: 4),
+    this.padding = const EdgeInsetsDirectional.only(top: 16, bottom: 8, start: 4, end: 4),
     this.trailing,
   });
 
@@ -769,8 +769,8 @@ class DmxEmptyState extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
                       colors: [
                         accent.withValues(alpha: isDark ? 0.16 : 0.12),
                         accent.withValues(alpha: isDark ? 0.05 : 0.04),

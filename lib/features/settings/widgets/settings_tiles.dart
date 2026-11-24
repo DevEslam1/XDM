@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
@@ -102,7 +102,7 @@ class SwitchTile extends StatelessWidget {
   void _showBatterySaverLockedMessage(BuildContext context) {
     final isRtl = L10n.isRtl(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    HapticFeedback.vibrate();
+    HapticHelper.lightImpact(SettingsProvider.instance);
     ThemedSnackbar.show(
       context,
       message: isRtl
@@ -127,7 +127,7 @@ class SwitchTile extends StatelessWidget {
         onChanged: disabled
             ? null
             : (val) {
-                HapticFeedback.lightImpact();
+                HapticHelper.lightImpact(SettingsProvider.instance);
                 onChanged!(val);
               },
         activeThumbColor: accentColor,
@@ -277,23 +277,25 @@ class SliderTile extends StatelessWidget {
               Expanded(
                 child: Row(
                   children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isDark
-                            ? AppTheme.textPrimary
-                            : AppTheme.lightTextPrimary,
-                        fontFamily: 'Space Grotesk',
-                        fontSize: 13.0,
-                        fontWeight: FontWeight.w700,
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isDark
+                              ? AppTheme.textPrimary
+                              : AppTheme.lightTextPrimary,
+                          fontFamily: 'Space Grotesk',
+                          fontSize: 13.0,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     if (descriptionText != null &&
                         descriptionText.isNotEmpty) ...[
                       const SizedBox(width: 6),
-                      Expanded(
+                      Flexible(
                         child: Text(
                           descriptionText,
                           maxLines: 1,
@@ -539,7 +541,7 @@ class DropdownTile<T> extends StatelessWidget {
                             ? (itemLabels![item] ?? item.toString())
                             : item.toString();
                         return Align(
-                          alignment: Alignment.centerLeft,
+                          alignment: AlignmentDirectional.centerStart,
                           child: Text(
                             itemText,
                             maxLines: 1,
@@ -610,7 +612,7 @@ class DropdownTile<T> extends StatelessWidget {
                     onChanged: disabled
                         ? null
                         : (val) {
-                            HapticFeedback.lightImpact();
+                            HapticHelper.lightImpact(SettingsProvider.instance);
                             onChanged!(val);
                           },
                   ),
@@ -892,7 +894,7 @@ class ActionSettingTile extends StatelessWidget {
             isFilled: !isDestructive,
             color: color,
             onPressed: () {
-              HapticFeedback.lightImpact();
+              HapticHelper.lightImpact(SettingsProvider.instance);
               onTap();
             },
             text: buttonText,
@@ -929,7 +931,7 @@ class ActionTile extends StatelessWidget {
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
       child: ListTile(
         onTap: () {
-          HapticFeedback.lightImpact();
+          HapticHelper.lightImpact(SettingsProvider.instance);
           onTap();
         },
         contentPadding: const EdgeInsets.symmetric(
@@ -974,7 +976,7 @@ class ActionTile extends StatelessWidget {
           ),
         ),
         trailing: Icon(
-          Icons.chevron_right_rounded,
+          isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
           color: accentColor,
           size: 20,
         ),

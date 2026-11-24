@@ -67,9 +67,11 @@ class _DmxAppIconState extends State<DmxAppIcon>
               builder: (context, _) {
                 return Transform.rotate(
                   angle: _ring.value * 2 * 3.14159,
-                  child: CustomPaint(
-                    size: Size.square(widget.size),
-                    painter: _DashRingPainter(color: accentClr),
+                  child: ExcludeSemantics(
+                    child: CustomPaint(
+                      size: Size.square(widget.size),
+                      painter: _DashRingPainter(color: accentClr),
+                    ),
                   ),
                 );
               },

@@ -74,7 +74,7 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
           width: DmxTokens.borderThin,
         ),
       ),
-      leadingWidth: 58,
+      leadingWidth: 62,
       leading: Padding(
         padding: const EdgeInsetsDirectional.only(start: 14),
         child: Center(
@@ -111,17 +111,18 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
                 children: [
                   const DmxAppIcon(size: 26, showGlow: false),
                   const SizedBox(width: 9),
-                  Text(
-                    'XDM',
-                    style: TextStyle(
-                      fontFamily: AppTheme.fontDisplay,
-                      color: textClr,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.5,
-                      fontSize: 17.5,
+                  if (screenWidth >= 380)
+                    Text(
+                      'XDM',
+                      style: TextStyle(
+                        fontFamily: AppTheme.fontDisplay,
+                        color: textClr,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.5,
+                        fontSize: 17.5,
+                      ),
                     ),
-                  ),
-                  if (screenWidth >= 360) ...[
+                  if (screenWidth >= 480) ...[
                     const SizedBox(width: 10),
                     Flexible(
                       child: _LiveSpeedPill(
@@ -136,7 +137,7 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
       actions: [
         if (!isSearching) ...[
           Container(
-            height: 38,
+            height: 50,
             padding: const EdgeInsets.symmetric(horizontal: 2),
             decoration: BoxDecoration(
               color: panelBg,
@@ -399,8 +400,8 @@ class _HeaderIconChip extends StatelessWidget {
       child: InkWell(
         onTap: onPressed,
         child: SizedBox(
-          width: 38,
-          height: 38,
+          width: 48,
+          height: 48,
           child: Icon(icon, color: color, size: 19),
         ),
       ),
@@ -443,8 +444,8 @@ class _HeaderActionButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           child: SizedBox(
-            width: 34,
-            height: 34,
+            width: 48,
+            height: 48,
             child: Icon(icon, color: color, size: 18),
           ),
         ),
@@ -492,7 +493,7 @@ class HomeSelectionAppBar extends StatelessWidget
       shape: Border(
         bottom: BorderSide(color: borderClr, width: DmxTokens.borderThin),
       ),
-      leadingWidth: 58,
+      leadingWidth: 62,
       leading: Padding(
         padding: const EdgeInsetsDirectional.only(start: 14),
         child: Center(
@@ -787,7 +788,7 @@ class HomeNavigationDrawer extends StatelessWidget {
             const SizedBox(height: 10),
             _DrawerTile(
               icon: Icons.home_outlined,
-              label: 'Transmissions',
+              label: 'Downloads',
               isSelected: true,
               accentClr: accentClr,
               textClr: textClr,

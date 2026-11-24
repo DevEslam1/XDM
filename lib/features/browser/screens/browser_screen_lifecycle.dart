@@ -211,7 +211,8 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
 
     for (final incogUrl in isolatedIncognitoUrls) {
       try {
-        unawaited(CookieManager.instance().deleteCookies(url: WebUri(incogUrl)));
+        unawaited(
+            CookieManager.instance().deleteCookies(url: WebUri(incogUrl)));
       } catch (_) {}
     }
 
@@ -237,6 +238,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
     }
     _blockedAdsNotifiers.clear();
 
+    _tabThumbnailCache.clear();
     _tabManager.clearAllTabs();
     _tabManager.dispose();
     _sniffer.dispose();
@@ -580,6 +582,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
             .warning('[browser_screen] operation failed', e, st);
       }
     }
+    _tabThumbnailCache.clear();
     _tabManager.clearAllTabs();
     _currentTabIndex = 0;
     // Bug #5 fix: do NOT reset _quitPersisted here. _teardownBrowserServices

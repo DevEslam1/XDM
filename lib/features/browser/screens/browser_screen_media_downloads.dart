@@ -759,7 +759,9 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
         ThemedSnackbar.show(
           context,
           message: 'Cannot save offline pages in incognito mode',
-          color: settings.isDarkMode ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+          color: settings.isDarkMode
+              ? AppTheme.neonAmber
+              : AppTheme.lightNeonAmber,
           icon: Icons.shield_outlined,
           isDarkMode: settings.isDarkMode,
         );

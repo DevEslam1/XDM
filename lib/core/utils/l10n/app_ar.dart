@@ -1,4 +1,9 @@
 const Map<String, String> arTranslations = {
+  'channels_decrease_action': 'تقليل الاتصالات',
+  'channels_increase_action': 'زيادة الاتصالات',
+  'meta_edit_action': 'تعديل',
+  'meta_copy_action': 'نسخ',
+  'meta_open_action': 'فتح',
   'waiting_wifi': 'بانتظار شبكة اللاسلكي',
   'waiting_for_slot': 'بانتظار دور للتحميل ({active}/{max} نشط)',
   'active_connections': 'قنوات الاتصال',
@@ -308,7 +313,7 @@ const Map<String, String> arTranslations = {
   'home_new_download': 'تنزيل جديد',
   'import_options': 'خيارات الاستيراد',
   'invalid_tracker_url': 'رابط التتبع غير صالح أو مكرر',
-  'items_count': 'عنصر واحد',
+  'items_count': '{count} عنصر',
   'items_count_plural': '{count} عناصر',
   'items_count_singular': 'عنصر واحد',
   'limit_upload_speed': 'حد سرعة الرفع',

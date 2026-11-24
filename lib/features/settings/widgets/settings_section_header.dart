@@ -12,7 +12,8 @@ class SettingsSectionHeader extends StatelessWidget {
     required this.title,
     this.accentColor,
     required this.isDark,
-    this.padding = const EdgeInsets.only(top: 16, bottom: 8, left: 4, right: 4),
+    this.padding =
+        const EdgeInsetsDirectional.only(top: 16, bottom: 8, start: 4, end: 4),
   });
 
   @override

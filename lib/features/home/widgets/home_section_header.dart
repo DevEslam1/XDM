@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
 import '../../../core/services/undo_service.dart';
+import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/intl_formatters.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
@@ -13,6 +14,7 @@ import '../../../shared/widgets/dmx_bottom_sheet.dart';
 import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../downloads/widgets/filter_chips_bar.dart';
+import '../../settings/provider/settings_provider.dart';
 import 'home_segmented_tabs.dart';
 
 /// Returns the full set of completed and failed (non-seeding) tasks in
@@ -91,6 +93,9 @@ Future<void> showClearHistoryConfirmSheet({
   );
 
   if (confirmed == true && context.mounted) {
+    try {
+      HapticHelper.heavyImpact(SettingsProvider.instance);
+    } catch (_) {}
     final snapshot = List<DownloadTask>.from(tasksToClear);
     await provider.clearHistoryTasks(snapshot.map((t) => t.id).toList());
     if (!context.mounted) return;
@@ -250,6 +255,9 @@ class HomeSectionHeader extends StatelessWidget {
                   ),
                 ],
                 child: Container(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 11,
                     vertical: 8,

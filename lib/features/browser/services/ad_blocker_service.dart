@@ -154,11 +154,37 @@ class AdBlockerService {
     final lowerPath = path.toLowerCase();
 
     const downloadExtensions = [
-      '.apk', '.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz',
-      '.exe', '.msi', '.dmg', '.pkg', '.deb', '.rpm', '.iso',
-      '.torrent', '.pdf', '.doc', '.docx', '.xls', '.xlsx',
-      '.mp3', '.m4a', '.flac', '.wav', '.ogg',
-      '.mp4', '.mkv', '.avi', '.mov', '.webm',
+      '.apk',
+      '.zip',
+      '.rar',
+      '.7z',
+      '.tar',
+      '.gz',
+      '.bz2',
+      '.xz',
+      '.exe',
+      '.msi',
+      '.dmg',
+      '.pkg',
+      '.deb',
+      '.rpm',
+      '.iso',
+      '.torrent',
+      '.pdf',
+      '.doc',
+      '.docx',
+      '.xls',
+      '.xlsx',
+      '.mp3',
+      '.m4a',
+      '.flac',
+      '.wav',
+      '.ogg',
+      '.mp4',
+      '.mkv',
+      '.avi',
+      '.mov',
+      '.webm',
     ];
     for (final ext in downloadExtensions) {
       if (lowerPath.endsWith(ext) ||
@@ -614,9 +640,23 @@ class AdBlockerService {
     if (parts.length <= 2) return lower;
 
     const twoPartTlds = {
-      'co.uk', 'com.au', 'co.nz', 'co.za', 'com.br', 'com.jp', 'com.tw',
-      'com.mx', 'com.tr', 'com.in', 'net.au', 'org.uk', 'gov.uk', 'ac.uk',
-      'co.jp', 'co.in', 'co.kr',
+      'co.uk',
+      'com.au',
+      'co.nz',
+      'co.za',
+      'com.br',
+      'com.jp',
+      'com.tw',
+      'com.mx',
+      'com.tr',
+      'com.in',
+      'net.au',
+      'org.uk',
+      'gov.uk',
+      'ac.uk',
+      'co.jp',
+      'co.in',
+      'co.kr',
     };
     final lastTwo = '${parts[parts.length - 2]}.${parts.last}';
     if (twoPartTlds.contains(lastTwo) && parts.length >= 3) {
@@ -1108,9 +1148,7 @@ class AdBlockerService {
     if (trimmed.isEmpty || trimmed.length > 150) return false;
     if (!_validScriptletTargetRegex.hasMatch(trimmed)) return false;
     for (final part in trimmed.split('.')) {
-      if (part == '__proto__' ||
-          part == 'prototype' ||
-          part == 'constructor') {
+      if (part == '__proto__' || part == 'prototype' || part == 'constructor') {
         return false;
       }
     }
@@ -1226,7 +1264,8 @@ class AdBlockerService {
           if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 120) {
             final pattern = args.length >= 2 ? args[1] : '';
             if (pattern.length <= 200) {
-              call = '_xdmDefuseListener(${_jsStr(args[0])}, ${_jsStr(pattern)});';
+              call =
+                  '_xdmDefuseListener(${_jsStr(args[0])}, ${_jsStr(pattern)});';
             }
           }
           break;

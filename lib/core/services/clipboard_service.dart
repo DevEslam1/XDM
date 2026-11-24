@@ -98,6 +98,59 @@ class ClipboardService {
   DateTime _lastPrefRead = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime? _lastClipboardReadAttempt;
   static const Duration _minClipboardReadInterval = Duration(seconds: 3);
+  static const String dismissedHashPrefKey =
+      'clipboard_last_dismissed_url_hash';
+
+  bool _suppressedForSession = false;
+  String? _lastDismissedUrlHash;
+
+  bool get isSuppressedForSession => _suppressedForSession;
+
+  /// Suppresses clipboard prompts for the remainder of the current app session.
+  void suppressForSession([bool suppressed = true]) {
+    _suppressedForSession = suppressed;
+  }
+
+  /// Stable deterministic 64-bit FNV-1a hex hash for URL dismissal tracking
+  /// without storing raw URLs in SharedPreferences.
+  static String hashUrl(String url) {
+    final normalized = url.trim();
+    var hash = 0xcbf29ce484222325;
+    const prime = 0x100000001b3;
+    for (final codeUnit in normalized.codeUnits) {
+      hash ^= codeUnit;
+      hash = (hash * prime) & 0x7fffffffffffffff;
+    }
+    return hash.toRadixString(16).padLeft(16, '0');
+  }
+
+  /// Persists the hash of [url] so the same URL is never re-prompted after dismissal.
+  Future<void> dismissUrl(String url) async {
+    final h = hashUrl(url);
+    _lastDismissedUrlHash = h;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(dismissedHashPrefKey, h);
+    } catch (e) {
+      LoggingService.logger('ClipboardService').info(
+        '[ClipboardService] dismissed URL hash persist skipped: $e',
+      );
+    }
+  }
+
+  /// Returns `true` if [url] matches the persisted last-dismissed URL hash.
+  Future<bool> isUrlDismissed(String url) async {
+    final h = hashUrl(url);
+    if (_lastDismissedUrlHash == h) return true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getString(dismissedHashPrefKey);
+      _lastDismissedUrlHash = stored;
+      return stored == h;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Resets in-memory dedup and rate-limit state for deterministic testing.
   @visibleForTesting
@@ -111,10 +164,13 @@ class ClipboardService {
     _initAttempts = 0;
     _initCompleter = null;
     _clipboardMonitoringDegraded = false;
+    _suppressedForSession = false;
+    _lastDismissedUrlHash = null;
     monitoringDegradedNotifier.value = false;
   }
 
   Future<String?> checkClipboardForUrl() async {
+    if (_suppressedForSession) return null;
     final now = DateTime.now();
     if (_lastClipboardReadAttempt != null &&
         now.difference(_lastClipboardReadAttempt!) <
@@ -142,6 +198,10 @@ class ClipboardService {
         if (lower.startsWith('javascript:') ||
             lower.startsWith('data:') ||
             lower.startsWith('vbscript:')) {
+          return null;
+        }
+
+        if (await isUrlDismissed(text)) {
           return null;
         }
 

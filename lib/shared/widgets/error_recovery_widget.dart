@@ -90,7 +90,7 @@ class _ErrorRecoveryWidgetState extends State<ErrorRecoveryWidget> {
               child: Text(
                 classification.message,
                 style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black87,
+                  color: AppTheme.textPrimaryOf(isDark),
                   fontSize: 13,
                 ),
                 maxLines: 2,
@@ -157,7 +157,7 @@ class _ErrorRecoveryWidgetState extends State<ErrorRecoveryWidget> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.grey.withValues(alpha: 0.2),
+                      color: AppTheme.textMutedOf(isDark).withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
@@ -179,7 +179,7 @@ class _ErrorRecoveryWidgetState extends State<ErrorRecoveryWidget> {
                     label: Text(L10n.of(context, 'retry')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: categoryColor,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppTheme.inkOn(categoryColor),
                     ),
                   ),
                 if (widget.onOpenSettings != null ||
@@ -253,7 +253,7 @@ class _ErrorRecoveryWidgetState extends State<ErrorRecoveryWidget> {
                 margin: const EdgeInsets.only(top: 8),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.05),
+                  color: AppTheme.textPrimaryOf(isDark).withValues(alpha: 0.05),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: SelectableText(

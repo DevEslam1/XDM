@@ -361,9 +361,11 @@ class DownloadTask {
   })  : chunkDetails =
             chunkDetails != null ? List.unmodifiable(chunkDetails) : null,
         torrentFiles = torrentFiles != null
-            ? List.unmodifiable(torrentFiles.map((m) => Map<String, dynamic>.unmodifiable(m)))
+            ? List.unmodifiable(
+                torrentFiles.map((m) => Map<String, dynamic>.unmodifiable(m)))
             : null,
-        customHeaders = customHeaders != null ? Map.unmodifiable(customHeaders) : null,
+        customHeaders =
+            customHeaders != null ? Map.unmodifiable(customHeaders) : null,
         mirrorUrls = mirrorUrls != null ? List.unmodifiable(mirrorUrls) : null;
 
   DownloadTaskCore get core => DownloadTaskCore(
@@ -389,9 +391,8 @@ class DownloadTask {
   DownloadTaskProgress get progressSnapshot {
     final details = chunkDetails;
     final hasDetails = details != null && details.isNotEmpty;
-    final count = hasDetails
-        ? details.length
-        : (threadCount > 0 ? threadCount : 0);
+    final count =
+        hasDetails ? details.length : (threadCount > 0 ? threadCount : 0);
     final completed = hasDetails
         ? details.where((c) => c.isComplete || c.ratio >= 1.0).length
         : (status == DownloadStatus.completed ? count : 0);
@@ -1035,16 +1036,21 @@ class DownloadTask {
           ? null
           : (youtubeQualityPreset ?? this.youtubeQualityPreset),
       notes: clearNotes ? null : (notes ?? this.notes),
-      authUsername: clearAuthUsername ? null : (authUsername ?? this.authUsername),
-      authPassword: clearAuthPassword ? null : (authPassword ?? this.authPassword),
-      customHeaders: clearCustomHeaders ? null : (customHeaders ?? this.customHeaders),
+      authUsername:
+          clearAuthUsername ? null : (authUsername ?? this.authUsername),
+      authPassword:
+          clearAuthPassword ? null : (authPassword ?? this.authPassword),
+      customHeaders:
+          clearCustomHeaders ? null : (customHeaders ?? this.customHeaders),
       isAppUpdate: isAppUpdate ?? this.isAppUpdate,
       priority: priority ?? this.priority,
       queueOrder: queueOrder ?? this.queueOrder,
       playlistId: clearPlaylistId ? null : (playlistId ?? this.playlistId),
-      playlistTitle: clearPlaylistTitle ? null : (playlistTitle ?? this.playlistTitle),
+      playlistTitle:
+          clearPlaylistTitle ? null : (playlistTitle ?? this.playlistTitle),
       thumbnailUrl: clearThumbnail ? null : (thumbnailUrl ?? this.thumbnailUrl),
-      expectedSha256: clearExpectedSha256 ? null : (expectedSha256 ?? this.expectedSha256),
+      expectedSha256:
+          clearExpectedSha256 ? null : (expectedSha256 ?? this.expectedSha256),
       mirrorUrls: clearMirrorUrls
           ? null
           : (mirrorUrls != null
@@ -1053,7 +1059,9 @@ class DownloadTask {
                   ? List<String>.from(this.mirrorUrls!)
                   : null)),
       siteType: clearSiteType ? null : (siteType ?? this.siteType),
-      siteDisplayName: clearSiteDisplayName ? null : (siteDisplayName ?? this.siteDisplayName),
+      siteDisplayName: clearSiteDisplayName
+          ? null
+          : (siteDisplayName ?? this.siteDisplayName),
       contentHint: clearContentHint ? null : (contentHint ?? this.contentHint),
       pauseReason: clearPauseReason ? null : (pauseReason ?? this.pauseReason),
       totalPieces: clearTotalPieces ? null : (totalPieces ?? this.totalPieces),
@@ -1067,9 +1075,13 @@ class DownloadTask {
           ? null
           : (previousCycleState ?? this.previousCycleState),
       totalFiles: clearTotalFiles ? null : (totalFiles ?? this.totalFiles),
-      completedFiles: clearCompletedFiles ? null : (completedFiles ?? this.completedFiles),
-      totalFileBytes: clearTotalFileBytes ? null : (totalFileBytes ?? this.totalFileBytes),
-      downloadedFileBytes: clearDownloadedFileBytes ? null : (downloadedFileBytes ?? this.downloadedFileBytes),
+      completedFiles:
+          clearCompletedFiles ? null : (completedFiles ?? this.completedFiles),
+      totalFileBytes:
+          clearTotalFileBytes ? null : (totalFileBytes ?? this.totalFileBytes),
+      downloadedFileBytes: clearDownloadedFileBytes
+          ? null
+          : (downloadedFileBytes ?? this.downloadedFileBytes),
       torrentId: clearTorrentId ? null : (torrentId ?? this.torrentId),
       infoHash: clearInfoHash ? null : (infoHash ?? this.infoHash),
       resumeDataSaved: resumeDataSaved ?? this.resumeDataSaved,

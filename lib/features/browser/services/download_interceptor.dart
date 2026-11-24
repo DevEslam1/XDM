@@ -286,8 +286,8 @@ class DownloadInterceptor {
 
       // Only fall back to streamed GET if HEAD failed/405'd or returned no Content-Type.
       // If HEAD already returned 200 text/html without attachment, avoid a redundant GET.
-      final needsStreamedGet = !headSucceeded ||
-          (contentType.isEmpty && contentDisposition.isEmpty);
+      final needsStreamedGet =
+          !headSucceeded || (contentType.isEmpty && contentDisposition.isEmpty);
       if (needsStreamedGet) {
         final cancelToken = CancelToken();
         try {
@@ -403,9 +403,9 @@ class DownloadInterceptor {
     var cleaned = rawName.replaceAll('\\', '/').trim();
     if (cleaned.contains('/')) {
       cleaned = cleaned
-          .split('/')
-          .where((s) => s.isNotEmpty && s != '.' && s != '..')
-          .lastOrNull ??
+              .split('/')
+              .where((s) => s.isNotEmpty && s != '.' && s != '..')
+              .lastOrNull ??
           '';
     }
     return safeFileName(cleaned);

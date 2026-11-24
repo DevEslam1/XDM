@@ -64,6 +64,7 @@ class _ThrowingAddDownloadProvider extends DownloadProvider {
 
 class _RecordingBatchDownloadProvider extends DownloadProvider {
   final List<DownloadTask> recordedBatchTasks = [];
+  final List<String> recordedAddedUrls = [];
 
   _RecordingBatchDownloadProvider({
     required super.databaseService,
@@ -71,6 +72,43 @@ class _RecordingBatchDownloadProvider extends DownloadProvider {
     required super.downloadEngine,
     required super.permissionService,
   }) : super(enableBackgroundTimers: false);
+
+  @override
+  Future<String?> addDownload({
+    String url = '',
+    String? name,
+    String? category,
+    int? size,
+    int? threadCount,
+    DateTime? scheduledAt,
+    List<Map<String, dynamic>>? torrentFiles,
+    String? downloadPageUrl,
+    String? mergedAudioUrl,
+    int audioSize = 0,
+    String? youtubeQualityPreset,
+    int? torrentId,
+    bool isAppUpdate = false,
+    String? playlistId,
+    String? playlistTitle,
+    String? thumbnailUrl,
+    String? savePath,
+    String? customId,
+    String? authUsername,
+    String? authPassword,
+    Map<String, String>? customHeaders,
+    String? expectedSha256,
+    List<String>? mirrorUrls,
+    String? siteType,
+    String? siteDisplayName,
+    String? contentHint,
+  }) async {
+    recordedAddedUrls.add(url);
+    final id = customId ?? 'rec-${recordedAddedUrls.length}';
+    recordedBatchTasks.add(
+      createTestTask(id: id, url: url, fileName: name ?? 'video.mp4'),
+    );
+    return id;
+  }
 
   @override
   Future<List<String>> addBatchDownloads({
@@ -218,6 +256,7 @@ void main() {
             child: YoutubePlaylistSheet(
               playlistUrl: 'https://www.youtube.com/playlist?list=PLtest123',
               fetchPlaylistDetails: fakeFetcher,
+              batchItemDelay: Duration.zero,
             ),
             downloadProvider: provider,
             settingsProvider: SettingsProvider.instance,

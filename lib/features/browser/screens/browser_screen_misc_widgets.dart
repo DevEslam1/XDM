@@ -67,7 +67,7 @@ class _TabSwitcherAction extends StatelessWidget {
           child: Tooltip(
             message: tooltip,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               child: Center(
                 child: Container(
                   padding: const EdgeInsets.all(9),

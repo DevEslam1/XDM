@@ -43,8 +43,8 @@ class ChannelProgressPainter extends CustomPainter {
             : (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue));
 
     // Neutral, balanced track so any status accent reads clearly in light & dark.
-    final trackColor = AppTheme.textPrimaryOf(isDark)
-        .withValues(alpha: isDark ? 0.08 : 0.07);
+    final trackColor =
+        AppTheme.textPrimaryOf(isDark).withValues(alpha: isDark ? 0.08 : 0.07);
     final trackPaint = Paint()
       ..color = trackColor
       ..style = PaintingStyle.fill;
@@ -159,7 +159,8 @@ class ChannelProgressPainter extends CustomPainter {
               ? [
                   accent.withValues(alpha: 0.72),
                   accent,
-                  Color.lerp(accent, Colors.white, isDark ? 0.25 : 0.18) ??
+                  Color.lerp(
+                          accent, AppTheme.textPrimary, isDark ? 0.25 : 0.18) ??
                       accent,
                 ]
               : [
@@ -187,7 +188,8 @@ class ChannelProgressPainter extends CustomPainter {
           ..style = PaintingStyle.fill;
         final corePaint = Paint()
           ..color =
-              Color.lerp(accent, Colors.white, isDark ? 0.55 : 0.35) ?? accent
+              Color.lerp(accent, AppTheme.textPrimary, isDark ? 0.55 : 0.35) ??
+                  accent
           ..style = PaintingStyle.fill;
 
         canvas.drawCircle(tipCenter, size.height * 0.52, haloPaint);
@@ -264,13 +266,15 @@ class IsolatedProgressBar extends StatelessWidget {
           child: SizedBox(
             height: height,
             width: double.infinity,
-            child: CustomPaint(
-              painter: ChannelProgressPainter(
-                progress: progress,
-                isDark: isDark,
-                isTorrent: isTorrent,
-                chunkFingerprint: chunkFingerprint,
-                color: color,
+            child: ExcludeSemantics(
+              child: CustomPaint(
+                painter: ChannelProgressPainter(
+                  progress: progress,
+                  isDark: isDark,
+                  isTorrent: isTorrent,
+                  chunkFingerprint: chunkFingerprint,
+                  color: color,
+                ),
               ),
             ),
           ),

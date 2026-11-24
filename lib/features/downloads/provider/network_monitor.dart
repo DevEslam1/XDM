@@ -159,7 +159,8 @@ class NetworkMonitor implements IConnectivity {
       await ensureInitialConnectivity();
     }
     if (_checkingNetwork) {
-      _pendingConnectivity = List<ConnectivityResult>.from(_currentConnectivity);
+      _pendingConnectivity =
+          List<ConnectivityResult>.from(_currentConnectivity);
       return;
     }
     _checkingNetwork = true;

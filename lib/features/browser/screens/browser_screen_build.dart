@@ -4,6 +4,7 @@ part of 'browser_screen.dart';
 mixin _BuildMixin on _BrowserScreenStateBase {
   @override
   Widget build(BuildContext context) {
+    _debugBuildCount++;
     final settings = context.watch<SettingsProvider>();
     final downloadProvider = context.read<DownloadProvider>();
     final isDark = settings.isDarkMode;
@@ -124,14 +125,17 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                           return AnimatedSlide(
                             offset:
                                 showBars ? Offset.zero : const Offset(0, -1.2),
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOut,
+                            duration: DmxMotion.effectiveDuration(
+                                context, DmxMotion.base),
+                            curve: DmxMotion.decelerate,
                             child: AnimatedOpacity(
                               opacity: showBars ? 1.0 : 0.0,
-                              duration: const Duration(milliseconds: 150),
+                              duration: DmxMotion.effectiveDuration(
+                                  context, DmxMotion.fast),
                               child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 250),
-                                curve: Curves.easeInOut,
+                                duration: DmxMotion.effectiveDuration(
+                                    context, DmxMotion.base),
+                                curve: DmxMotion.standard,
                                 height: showBars
                                     ? (kToolbarHeight + statusBarHeight)
                                     : 0,
@@ -206,7 +210,8 @@ mixin _BuildMixin on _BrowserScreenStateBase {
 
                                     return Padding(
                                       padding: EdgeInsets.symmetric(
-                                          horizontal: isUltraNarrow ? 4.0 : 8.0),
+                                          horizontal:
+                                              isUltraNarrow ? 4.0 : 8.0),
                                       child: Row(
                                         children: [
                                           IconButton(
@@ -276,6 +281,10 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                               isDark: isDark,
                                               isLoading: activeTab.isLoading,
                                               progress: activeTab.progress,
+                                              progressListenable: activeTab
+                                                      .isDisposed
+                                                  ? null
+                                                  : activeTab.progressNotifier,
                                               onNavigate: _navigateToUrl,
                                               onReload: () {
                                                 if (!activeTab.isHome) {
@@ -287,7 +296,8 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                     ?.stopLoading();
                                                 activeTab.controller
                                                     ?.evaluateJavascript(
-                                                        source: 'window.stop();')
+                                                        source:
+                                                            'window.stop();')
                                                     .catchError((_) => null);
                                                 _loadingTimeoutTimers[
                                                         activeTab.id]
@@ -372,10 +382,9 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                               adsBlocked,
                                                           blockedPopupsCount:
                                                               popupsBlocked,
-                                                          onStartElementPicker:
-                                                              () =>
-                                                                  _startElementPicker(
-                                                                      activeTab),
+                                                          onStartElementPicker: () =>
+                                                              _startElementPicker(
+                                                                  activeTab),
                                                           onReloadTab: () =>
                                                               _safeReloadTab(
                                                                   activeTab),
@@ -384,13 +393,15 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                       child: ConstrainedBox(
                                                         constraints:
                                                             const BoxConstraints(
-                                                          minHeight: 36,
+                                                          minWidth: 48,
+                                                          minHeight: 48,
                                                         ),
                                                         child: Padding(
                                                           padding:
                                                               const EdgeInsets
                                                                   .symmetric(
-                                                                  horizontal: 4),
+                                                                  horizontal:
+                                                                      4),
                                                           child: Center(
                                                             child: Container(
                                                               padding:
@@ -503,8 +514,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                             .lightTextMuted),
                                               ),
                                             ),
-                                            tooltip:
-                                                isRtl ? 'رجوع' : 'Go back',
+                                            tooltip: isRtl ? 'رجوع' : 'Go back',
                                             onPressed: (activeTab.canGoBack ||
                                                     (!activeTab.isHome &&
                                                         activeTab.origin !=
@@ -595,8 +605,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                                 BorderRadius
                                                                     .circular(
                                                                         6),
-                                                            color: _tabs
-                                                                        .length >
+                                                            color: _tabs.length >
                                                                     1
                                                                 ? (isDark
                                                                         ? AppTheme
@@ -675,8 +684,11 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                   textClr),
                                               _menuItem(Icons.copy, 'Copy URL',
                                                   'copy', textClr),
-                                              _menuItem(Icons.share,
-                                                  'Share URL', 'share', textClr),
+                                              _menuItem(
+                                                  Icons.share,
+                                                  'Share URL',
+                                                  'share',
+                                                  textClr),
                                               const PopupMenuDivider(),
 
                                               // Section B: Library
@@ -720,11 +732,8 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                   'Find in page',
                                                   'find',
                                                   textClr),
-                                              _menuItem(
-                                                  Icons.zoom_in_rounded,
-                                                  'Page zoom',
-                                                  'zoom',
-                                                  textClr),
+                                              _menuItem(Icons.zoom_in_rounded,
+                                                  'Page zoom', 'zoom', textClr),
                                               _menuItem(
                                                   Icons
                                                       .download_for_offline_outlined,
@@ -867,8 +876,8 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                             top: false,
                             bottom: false,
                             child: Padding(
-                              padding: const EdgeInsets.only(
-                                  left: 12, right: 4, top: 2, bottom: 2),
+                              padding: const EdgeInsetsDirectional.only(
+                                  start: 12, end: 4, top: 2, bottom: 2),
                               child: Row(
                                 children: [
                                   const Icon(Icons.visibility_off_rounded,
@@ -889,8 +898,8 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                   IconButton(
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints(
-                                      minWidth: 44,
-                                      minHeight: 38,
+                                      minWidth: 48,
+                                      minHeight: 48,
                                     ),
                                     tooltip: isRtl
                                         ? 'إخفاء التنبيه'
@@ -939,129 +948,162 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                             _tabs[i].id: i,
                                         };
                                         // E16: Tab Switch Animation
-                                        return AnimatedSwitcher(
-                                          duration: AppTheme.motionBase,
-                                          switchInCurve: Curves.easeInOut,
-                                          switchOutCurve: Curves.easeInOut,
-                                          transitionBuilder:
-                                              (child, animation) =>
-                                                  FadeTransition(
-                                                      opacity: animation,
-                                                      child: child),
-                                          child: IndexedStack(
-                                            index: _currentTabIndex >= 0 &&
-                                                    _currentTabIndex <
-                                                        _tabs.length
-                                                ? _currentTabIndex
-                                                : 0,
-                                            children: _tabs.map((tab) {
-                                              final tabIndex =
-                                                  tabIndexById[tab.id] ?? -1;
-                                              final isActiveTab =
-                                                  tabIndex == _currentTabIndex;
+                                        // Keep one shared Home dashboard instance across Home tabs
+                                        // and keep inactive non-live slots as const SizedBox.shrink()
+                                        // so tab switching never rebuilds inactive tab subtrees.
+                                        return Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            Offstage(
+                                              offstage: activeTab.isHome,
+                                              child: IndexedStack(
+                                                index: _currentTabIndex >= 0 &&
+                                                        _currentTabIndex <
+                                                            _tabs.length
+                                                    ? _currentTabIndex
+                                                    : 0,
+                                                children: _tabs.map((tab) {
+                                                  final tabIndex =
+                                                      tabIndexById[tab.id] ??
+                                                          -1;
+                                                  final isActiveTab =
+                                                      tabIndex ==
+                                                          _currentTabIndex;
 
-                                              if (tab.isHome) {
-                                                return SizedBox(
-                                                  width: double.infinity,
-                                                  height: double.infinity,
-                                                  child: _buildHomeDashboard(
-                                                    context,
-                                                    settings,
-                                                    scrollController: isActiveTab
-                                                        ? _dashboardScrollController
-                                                        : null,
-                                                  ),
-                                                );
-                                              } else {
-                                                final isLive =
-                                                    _lruTabIds.contains(tab.id);
-                                                if (!isLive ||
-                                                    tab.isSuspended) {
-                                                  return SizedBox(
-                                                    width: double.infinity,
-                                                    height: double.infinity,
-                                                    child: Container(
-                                                      color: isDark
-                                                          ? AppTheme.surface
-                                                          : AppTheme
-                                                              .lightSurface,
-                                                      child: Center(
-                                                        child: Column(
-                                                          mainAxisAlignment:
-                                                              MainAxisAlignment
-                                                                  .center,
-                                                          children: [
-                                                            Icon(Icons.web,
-                                                                size: 48,
-                                                                color: (isDark
-                                                                        ? AppTheme
-                                                                            .neonBlue
-                                                                        : AppTheme
-                                                                            .lightNeonBlue)
-                                                                    .withValues(
-                                                                        alpha:
-                                                                            0.6)),
-                                                            const SizedBox(
-                                                                height: 12),
-                                                            Text(
-                                                              tab.title
-                                                                      .isNotEmpty
-                                                                  ? tab.title
-                                                                  : 'Web Page',
-                                                              style: TextStyle(
-                                                                  fontSize: 16,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w600,
-                                                                  color: AppTheme
-                                                                      .textPrimaryOf(
-                                                                          isDark)),
-                                                              textAlign:
-                                                                  TextAlign
+                                                  if (tab.isHome) {
+                                                    return KeyedSubtree(
+                                                      key: ValueKey(
+                                                          'tab_home_slot_${tab.id}'),
+                                                      child: const SizedBox
+                                                          .shrink(),
+                                                    );
+                                                  }
+
+                                                  final isLive = _lruTabIds
+                                                      .contains(tab.id);
+                                                  if (!isLive ||
+                                                      tab.isSuspended) {
+                                                    if (!isActiveTab) {
+                                                      return KeyedSubtree(
+                                                        key: ValueKey(
+                                                            'tab_suspended_slot_${tab.id}'),
+                                                        child: const SizedBox
+                                                            .shrink(),
+                                                      );
+                                                    }
+                                                    return KeyedSubtree(
+                                                      key: ValueKey(
+                                                          'tab_suspended_slot_${tab.id}'),
+                                                      child: SizedBox(
+                                                        width: double.infinity,
+                                                        height: double.infinity,
+                                                        child: Container(
+                                                          color: isDark
+                                                              ? AppTheme.surface
+                                                              : AppTheme
+                                                                  .lightSurface,
+                                                          child: Center(
+                                                            child: Column(
+                                                              mainAxisAlignment:
+                                                                  MainAxisAlignment
                                                                       .center,
-                                                            ),
-                                                            if (tab.url
-                                                                .isNotEmpty) ...[
-                                                              const SizedBox(
-                                                                  height: 4),
-                                                              Padding(
-                                                                padding: const EdgeInsets
-                                                                    .symmetric(
-                                                                    horizontal:
-                                                                        24),
-                                                                child: Text(
-                                                                  tab.domain
+                                                              children: [
+                                                                Icon(Icons.web,
+                                                                    size: 48,
+                                                                    color: (isDark
+                                                                            ? AppTheme
+                                                                                .neonBlue
+                                                                            : AppTheme
+                                                                                .lightNeonBlue)
+                                                                        .withValues(
+                                                                            alpha:
+                                                                                0.6)),
+                                                                const SizedBox(
+                                                                    height: 12),
+                                                                Text(
+                                                                  tab.title
                                                                           .isNotEmpty
                                                                       ? tab
-                                                                          .domain
-                                                                      : tab.url,
+                                                                          .title
+                                                                      : 'Web Page',
                                                                   style: TextStyle(
                                                                       fontSize:
-                                                                          12,
+                                                                          16,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w600,
                                                                       color: AppTheme
-                                                                          .textSecondaryOf(
+                                                                          .textPrimaryOf(
                                                                               isDark)),
-                                                                  maxLines: 1,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
+                                                                  textAlign:
+                                                                      TextAlign
+                                                                          .center,
                                                                 ),
-                                                              ),
-                                                            ],
-                                                          ],
+                                                                if (tab.url
+                                                                    .isNotEmpty) ...[
+                                                                  const SizedBox(
+                                                                      height:
+                                                                          4),
+                                                                  Padding(
+                                                                    padding: const EdgeInsets
+                                                                        .symmetric(
+                                                                        horizontal:
+                                                                            24),
+                                                                    child: Text(
+                                                                      tab.domain
+                                                                              .isNotEmpty
+                                                                          ? tab
+                                                                              .domain
+                                                                          : tab
+                                                                              .url,
+                                                                      style: TextStyle(
+                                                                          fontSize:
+                                                                              12,
+                                                                          color:
+                                                                              AppTheme.textSecondaryOf(isDark)),
+                                                                      maxLines:
+                                                                          1,
+                                                                      overflow:
+                                                                          TextOverflow
+                                                                              .ellipsis,
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ],
+                                                            ),
+                                                          ),
                                                         ),
                                                       ),
+                                                    );
+                                                  }
+                                                  return RepaintBoundary(
+                                                    key: ValueKey(
+                                                        'tab_live_${tab.id}'),
+                                                    child: _BrowserTabView(
+                                                      key: ValueKey(
+                                                          'tab_view_${tab.id}'),
+                                                      tab: tab,
+                                                      state: this,
+                                                      settings: settings,
                                                     ),
                                                   );
-                                                }
-                                                return _BrowserTabView(
-                                                  tab: tab,
-                                                  state: this,
-                                                  settings: settings,
-                                                );
-                                              }
-                                            }).toList(),
-                                          ),
+                                                }).toList(),
+                                              ),
+                                            ),
+                                            if (activeTab.isHome)
+                                              SizedBox(
+                                                key: const ValueKey(
+                                                    'browser_active_home_dashboard'),
+                                                width: double.infinity,
+                                                height: double.infinity,
+                                                child: _buildHomeDashboard(
+                                                  context,
+                                                  settings,
+                                                  scrollController:
+                                                      _dashboardScrollController,
+                                                ),
+                                              ),
+                                          ],
                                         );
                                       },
                                     ),
@@ -1351,8 +1393,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                             BorderRadius
                                                                 .circular(6),
                                                         border: Border.all(
-                                                          color: _readerTheme ==
-                                                                  theme
+                                                          color: _readerTheme == theme
                                                               ? (isDark
                                                                       ? AppTheme
                                                                           .neonBlue

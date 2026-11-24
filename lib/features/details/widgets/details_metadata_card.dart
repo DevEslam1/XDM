@@ -118,8 +118,7 @@ class DetailsMetadataCard extends StatelessWidget with HapticHelper {
                 Clipboard.setData(ClipboardData(text: task.url));
                 ThemedSnackbar.show(
                   context,
-                  message:
-                      isRtl ? 'تم نسخ الرابط' : 'URL copied to clipboard',
+                  message: isRtl ? 'تم نسخ الرابط' : 'URL copied to clipboard',
                   color: greenClr,
                   icon: Icons.check_circle_outline,
                   isDarkMode: isDark,
@@ -205,8 +204,7 @@ class DetailsMetadataCard extends StatelessWidget with HapticHelper {
             if (task.downloadPageUrl != null &&
                 task.downloadPageUrl!.isNotEmpty)
               _DetailsMetaRow(
-                label:
-                    isRtl ? 'صفحة التنزيل الأصلية' : 'ORIGIN DOWNLOAD PAGE',
+                label: isRtl ? 'صفحة التنزيل الأصلية' : 'ORIGIN DOWNLOAD PAGE',
                 value: task.downloadPageUrl!,
                 isDark: isDark,
                 isAmoled: isAmoled,
@@ -594,9 +592,8 @@ class _DetailsMetaRow extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: AppTheme.microLabel(
             isDark: isDark,
-            color: highlightContainer
-                ? violetClr
-                : AppTheme.textMutedOf(isDark),
+            color:
+                highlightContainer ? violetClr : AppTheme.textMutedOf(isDark),
           ),
         ),
         const SizedBox(height: 4),
@@ -611,8 +608,8 @@ class _DetailsMetaRow extends StatelessWidget {
                         fontFamily: AppTheme.fontBody,
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: accentValueColor ??
-                            AppTheme.textPrimaryOf(isDark),
+                        color:
+                            accentValueColor ?? AppTheme.textPrimaryOf(isDark),
                       )
                     : AppTheme.dataStyle(
                         isDark: isDark,
@@ -627,6 +624,7 @@ class _DetailsMetaRow extends StatelessWidget {
               const SizedBox(width: 6),
               _MetaIconAction(
                 icon: Icons.edit_outlined,
+                tooltip: '${L10n.of(context, 'meta_edit_action')}: $label',
                 color: blueClr,
                 isDark: isDark,
                 onTap: onEdit!,
@@ -636,6 +634,7 @@ class _DetailsMetaRow extends StatelessWidget {
               const SizedBox(width: 6),
               _MetaIconAction(
                 icon: Icons.copy_rounded,
+                tooltip: '${L10n.of(context, 'meta_copy_action')}: $label',
                 color: greenClr,
                 isDark: isDark,
                 onTap: onCopy!,
@@ -645,6 +644,7 @@ class _DetailsMetaRow extends StatelessWidget {
               const SizedBox(width: 6),
               _MetaIconAction(
                 icon: Icons.open_in_new_rounded,
+                tooltip: '${L10n.of(context, 'meta_open_action')}: $label',
                 color: violetClr,
                 isDark: isDark,
                 onTap: onOpen!,
@@ -677,12 +677,14 @@ class _DetailsMetaRow extends StatelessWidget {
 
 class _MetaIconAction extends StatelessWidget {
   final IconData icon;
+  final String tooltip;
   final Color color;
   final bool isDark;
   final VoidCallback onTap;
 
   const _MetaIconAction({
     required this.icon,
+    required this.tooltip,
     required this.color,
     required this.isDark,
     required this.onTap,
@@ -690,24 +692,32 @@ class _MetaIconAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
-        child: Container(
-          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: isDark ? 0.12 : 0.09),
-            borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
-            border: Border.all(
-              color: color.withValues(alpha: isDark ? 0.28 : 0.22),
-              width: DmxTokens.borderThin,
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: isDark ? 0.12 : 0.09),
+                  borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                  border: Border.all(
+                    color: color.withValues(alpha: isDark ? 0.28 : 0.22),
+                    width: DmxTokens.borderThin,
+                  ),
+                ),
+                child: Icon(icon, size: 15, color: color),
+              ),
             ),
           ),
-          child: Icon(icon, size: 15, color: color),
         ),
       ),
     );

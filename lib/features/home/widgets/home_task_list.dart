@@ -81,34 +81,41 @@ class HomeTaskList extends StatelessWidget {
 
     final isSelected = provider.selectedTaskIds.contains(item.task?.id);
     final isInSelectionMode = provider.isSelectionMode;
-    return GestureDetector(
-      onLongPress: () {
-        if (!isInSelectionMode) {
-          provider.toggleTaskSelection(item.task!.id);
-        }
-      },
-      onTap: () {
-        if (isInSelectionMode) {
-          provider.toggleTaskSelection(item.task!.id);
-        }
-      },
-      child: Row(
-        children: [
-          if (isInSelectionMode)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8.0),
-              child: Checkbox(
-                value: isSelected,
-                onChanged: (_) => provider.toggleTaskSelection(item.task!.id),
-                activeColor:
-                    isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5),
+    return Semantics(
+      label: item.task?.fileName.isNotEmpty == true
+          ? item.task!.fileName
+          : 'Download',
+      selected: isSelected,
+      child: GestureDetector(
+        onLongPress: () {
+          if (!isInSelectionMode) {
+            provider.toggleTaskSelection(item.task!.id);
+          }
+        },
+        onTap: () {
+          if (isInSelectionMode) {
+            provider.toggleTaskSelection(item.task!.id);
+          }
+        },
+        child: Row(
+          children: [
+            if (isInSelectionMode)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8.0),
+                child: Checkbox(
+                  value: isSelected,
+                  onChanged: (_) =>
+                      provider.toggleTaskSelection(item.task!.id),
+                  activeColor:
+                      isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(5),
+                  ),
                 ),
               ),
-            ),
-          Expanded(child: card),
-        ],
+            Expanded(child: card),
+          ],
+        ),
       ),
     );
   }
@@ -238,10 +245,11 @@ class HomeTaskList extends StatelessWidget {
               child: ReorderableListView.builder(
                 // ignore: deprecated_member_use
                 cacheExtent: 500.0,
-                padding: EdgeInsets.only(
-                  left: horizontalPad,
-                  right: horizontalPad,
-                  bottom: bottomPadding,
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPad,
+                  0,
+                  horizontalPad,
+                  bottomPadding,
                 ),
                 physics: const AlwaysScrollableScrollPhysics(
                   parent: BouncingScrollPhysics(),
@@ -311,18 +319,20 @@ class HomeTaskList extends StatelessWidget {
                 child: GridView.builder(
                   // ignore: deprecated_member_use
                   cacheExtent: 500.0,
-                  padding: EdgeInsets.only(
-                    left: horizontalPad,
-                    right: horizontalPad,
+                  padding: EdgeInsetsDirectional.only(
+                    start: horizontalPad,
+                    end: horizontalPad,
                     top: 4,
                     bottom: bottomPadding,
                   ),
                   physics: const AlwaysScrollableScrollPhysics(
                     parent: BouncingScrollPhysics(),
                   ),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 480,
-                    mainAxisExtent: 195,
+                    mainAxisExtent:
+                        (225 * MediaQuery.textScalerOf(context).scale(1.0))
+                            .clamp(225.0, 380.0),
                     crossAxisSpacing: 14,
                     mainAxisSpacing: 12,
                   ),
@@ -354,9 +364,9 @@ class HomeTaskList extends StatelessWidget {
                 child: ListView.separated(
                   // ignore: deprecated_member_use
                   cacheExtent: 500.0,
-                  padding: EdgeInsets.only(
-                    left: horizontalPad,
-                    right: horizontalPad,
+                  padding: EdgeInsetsDirectional.only(
+                    start: horizontalPad,
+                    end: horizontalPad,
                     bottom: bottomPadding,
                   ),
                   physics: const AlwaysScrollableScrollPhysics(

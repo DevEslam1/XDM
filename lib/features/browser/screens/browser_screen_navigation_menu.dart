@@ -231,8 +231,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         lower.startsWith('localhost:') ||
         lower.startsWith('localhost/') ||
         lower.startsWith('[::1]') ||
-        RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/.*)?$')
-            .hasMatch(lower)) {
+        RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/.*)?$').hasMatch(lower)) {
       return true;
     }
     return raw.contains('.');
@@ -599,8 +598,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
           setState(() {
             // Same create+add+switch path TabManager provides the tab
             // switcher (exposed on the base class as _openInNewTab).
-            _openInNewTab('about:blank',
-                isIncognito: true, switchToTab: true);
+            _openInNewTab('about:blank', isIncognito: true, switchToTab: true);
             _showBarsNotifier.value = true;
             _updateLruOrder();
           });
@@ -782,7 +780,8 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     final tab = _tabs[_currentTabIndex];
     if (tab.isHome || tab.isDisposed) return;
 
-    tab.onFindResultReceived = (activeOrdinal, numberOfMatches, isDoneCounting) {
+    tab.onFindResultReceived =
+        (activeOrdinal, numberOfMatches, isDoneCounting) {
       if (!mounted) return;
       setState(() {
         _findMatchCount = numberOfMatches;
@@ -821,7 +820,8 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     if (query.isEmpty) {
       try {
         await tab.controller?.evaluateJavascript(
-          source: 'try { window.getSelection()?.removeAllRanges(); } catch(e) {}',
+          source:
+              'try { window.getSelection()?.removeAllRanges(); } catch(e) {}',
         );
       } catch (_) {}
       return;
@@ -915,7 +915,8 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
   @override
   void _updateFindQuery(BrowserTab tab, String query) {
     tab.findQuery = query;
-    tab.onFindResultReceived = (activeOrdinal, numberOfMatches, isDoneCounting) {
+    tab.onFindResultReceived =
+        (activeOrdinal, numberOfMatches, isDoneCounting) {
       if (!mounted) return;
       setState(() {
         _findMatchCount = numberOfMatches;
@@ -1389,9 +1390,10 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
 
     if (logical == LogicalKeyboardKey.escape) {
       if (_isPickerModeActive) {
-        final active = (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length)
-            ? _tabs[_currentTabIndex]
-            : null;
+        final active =
+            (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length)
+                ? _tabs[_currentTabIndex]
+                : null;
         _cancelElementPicker(active);
         return KeyEventResult.handled;
       }

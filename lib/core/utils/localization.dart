@@ -12,6 +12,31 @@ import 'l10n/app_es.dart';
 import 'l10n/app_fr.dart';
 
 class L10n {
+  /// Locales shipped with full key parity against `en` (see
+  /// `test/a11y/ws5_a11y_i18n_rtl_test.dart`). Language pickers and
+  /// `MaterialApp.supportedLocales` must stay in sync with this list.
+  static const List<String> supportedLanguageCodes = [
+    'en',
+    'ar',
+    'de',
+    'es',
+    'fr',
+  ];
+
+  static const List<Locale> supportedLocales = [
+    Locale('en'),
+    Locale('ar'),
+    Locale('de'),
+    Locale('es'),
+    Locale('fr'),
+  ];
+
+  /// Translation tables keyed by language code, for parity audits.
+  @visibleForTesting
+  static Map<String, Map<String, String>> get allTranslationsForTesting => {
+        for (final code in supportedLanguageCodes) code: _loadLocale(code),
+      };
+
   static final Map<String, Map<String, String>> _cache = {};
 
   static Map<String, String> _loadLocale(String lang) {

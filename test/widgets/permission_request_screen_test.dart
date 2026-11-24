@@ -21,6 +21,7 @@ void main() {
 
     final settings = createMockSettingsProvider();
     await settings.load();
+    await settings.setCustomDownloadPath(null);
     await settings.setCustomDownloadPath('C:/tmp/xdm');
 
     await tester.pumpWidget(createTestApp(
@@ -55,5 +56,68 @@ void main() {
     drain(tester);
 
     expect(find.byType(MainNavigationContainer), findsOneWidget);
+  });
+
+  testWidgets('picking Android SAF content:// xdm folder updates path and enables Continue',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = createMockSettingsProvider();
+    await settings.load();
+    await settings.setCustomDownloadPath(null);
+
+    final safUri = Uri.parse(
+      'content://com.android.externalstorage.documents/tree/primary%3ADownload%2Fxdm',
+    );
+
+    await tester.pumpWidget(createTestApp(
+      child: PermissionRequestScreen(
+        pickDirectoryOverride: ({dialogTitle, initialDirectory}) async =>
+            safUri,
+      ),
+      settingsProvider: settings,
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+    drain(tester);
+
+    expect(settings.customDownloadPath, isNull);
+    final pickBtn = find.text('Change').evaluate().isNotEmpty
+        ? find.text('Change')
+        : find.text('Choose Folder');
+    await tester.tap(pickBtn);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    drain(tester);
+
+    expect(settings.customDownloadPath, isNotNull);
+    expect(settings.customDownloadPath, isNotEmpty);
+    final continueBtn = tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, 'Continue'),
+    );
+    expect(continueBtn.onPressed, isNotNull);
+  });
+
+  test('resolvePickedDirectoryPath resolves SAF primary tree URI and falls back cleanly',
+      () async {
+    final safUri = Uri.parse(
+      'content://com.android.externalstorage.documents/tree/primary%3ADownload%2Fxdm',
+    );
+
+    final resolved = await PermissionRequestScreen.resolvePickedDirectoryPath(
+      safUri,
+      ensureDirectoryExists: (path) async => path == '/storage/emulated/0/Download/xdm',
+    );
+    expect(resolved, '/storage/emulated/0/Download/xdm');
+
+    final fallback = await PermissionRequestScreen.resolvePickedDirectoryPath(
+      safUri,
+      ensureDirectoryExists: (_) async => false,
+    );
+    expect(fallback, safUri.toString());
   });
 }

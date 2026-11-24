@@ -135,7 +135,7 @@ class _SegmentPill extends StatelessWidget {
             child: AnimatedContainer(
               duration: AppTheme.motionBase,
               curve: AppTheme.motionCurve,
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: const BoxConstraints(minHeight: 48),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 gradient: isSelected
@@ -183,9 +183,8 @@ class _SegmentPill extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: isSelected
                             ? accentClr.withValues(alpha: isDark ? 0.20 : 0.14)
-                            : (isDark
-                                ? Colors.white.withValues(alpha: 0.07)
-                                : Colors.black.withValues(alpha: 0.06)),
+                            : AppTheme.textPrimaryOf(isDark)
+                                .withValues(alpha: isDark ? 0.07 : 0.06),
                         borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
                       ),
                       child: Text(

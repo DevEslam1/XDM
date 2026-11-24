@@ -520,7 +520,7 @@ class _DmxFloatingDock extends StatelessWidget {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  Colors.white.withValues(alpha: isDark ? 0.08 : 0.35),
+                  AppTheme.textPrimary.withValues(alpha: isDark ? 0.08 : 0.35),
                   navBg.withValues(
                     alpha:
                         settingsTuple.isAmoled ? 0.54 : (isDark ? 0.46 : 0.60),
@@ -528,7 +528,9 @@ class _DmxFloatingDock extends StatelessWidget {
                 ],
               ),
         border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.13) : borderStrong,
+          color: isDark
+              ? AppTheme.textPrimary.withValues(alpha: 0.13)
+              : borderStrong,
           width: 1.0,
         ),
       ),
@@ -656,7 +658,7 @@ class _DmxFloatingDock extends StatelessWidget {
                       ? null
                       : [
                           BoxShadow(
-                            color: Colors.black
+                            color: AppTheme.amoledBackground
                                 .withValues(alpha: isDark ? 0.50 : 0.14),
                             blurRadius: 24,
                             offset: const Offset(0, 10),
@@ -910,8 +912,20 @@ class _RailItem extends StatelessWidget {
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      Icon(displayIcon,
-                          color: color, size: isLandscapeMode ? 21 : 23),
+                      AnimatedSwitcher(
+                        duration: DmxMotion.effectiveDuration(
+                          context,
+                          const Duration(milliseconds: 120),
+                        ),
+                        switchInCurve: DmxMotion.decelerate,
+                        switchOutCurve: DmxMotion.standard,
+                        child: Icon(
+                          displayIcon,
+                          key: ValueKey<IconData>(displayIcon),
+                          color: color,
+                          size: isLandscapeMode ? 21 : 23,
+                        ),
+                      ),
                       if (index == 0)
                         PositionedDirectional(
                           top: -4,
@@ -930,7 +944,7 @@ class _RailItem extends StatelessWidget {
                         style: TextStyle(
                           fontFamily: AppTheme.fontDisplay,
                           color: color,
-                          fontSize: isLandscapeMode ? 10 : 11,
+                          fontSize: 11,
                           fontWeight:
                               isSelected ? FontWeight.w700 : FontWeight.w500,
                         ),
@@ -994,7 +1008,7 @@ class _NavItem extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             onTap: () {
-              if (settingsTuple.vibration) HapticFeedback.lightImpact();
+              if (settingsTuple.vibration) HapticFeedback.selectionClick();
               context.read<DownloadProvider>().setActiveTabIndex(index);
             },
             focusColor: AppTheme.focusRingColor(isDark).withValues(alpha: 0.25),
@@ -1007,8 +1021,11 @@ class _NavItem extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     AnimatedContainer(
-                      duration: AppTheme.motionFast,
-                      curve: AppTheme.motionCurve,
+                      duration: DmxMotion.effectiveDuration(
+                        context,
+                        DmxMotion.fast,
+                      ),
+                      curve: DmxMotion.standard,
                       width: isSelected ? 16 : 0,
                       height: 2.5,
                       margin: EdgeInsets.only(bottom: isSelected ? 3 : 0),
@@ -1022,10 +1039,20 @@ class _NavItem extends StatelessWidget {
                     Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        Icon(
-                          displayIcon,
-                          color: fgColor,
-                          size: isTabletLayout ? 22 : 20,
+                        AnimatedSwitcher(
+                          key: ValueKey<String>('dock_icon_switcher_$index'),
+                          duration: DmxMotion.effectiveDuration(
+                            context,
+                            const Duration(milliseconds: 120),
+                          ),
+                          switchInCurve: DmxMotion.decelerate,
+                          switchOutCurve: DmxMotion.standard,
+                          child: Icon(
+                            displayIcon,
+                            key: ValueKey<IconData>(displayIcon),
+                            color: fgColor,
+                            size: isTabletLayout ? 22 : 20,
+                          ),
                         ),
                         if (index == 0)
                           PositionedDirectional(
@@ -1044,7 +1071,7 @@ class _NavItem extends StatelessWidget {
                         style: TextStyle(
                           fontFamily: AppTheme.fontDisplay,
                           color: fgColor,
-                          fontSize: isTabletLayout ? 11.5 : 10.5,
+                          fontSize: isTabletLayout ? 11.5 : 11,
                           fontWeight:
                               isSelected ? FontWeight.w700 : FontWeight.w500,
                           letterSpacing: 0.15,
@@ -1085,7 +1112,7 @@ class _ActiveCountBadge extends StatelessWidget {
             style: TextStyle(
               fontFamily: AppTheme.fontDisplay,
               color: badgeFg,
-              fontSize: 9.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),

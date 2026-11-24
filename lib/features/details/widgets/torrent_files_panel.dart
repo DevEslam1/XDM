@@ -108,14 +108,13 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
     for (var i = 0; i < files.length; i++) {
       final f = files[i];
       final rawName = (f['name'] as String? ?? 'file_${i + 1}').trim();
-      if (lowerQuery.isNotEmpty && !rawName.toLowerCase().contains(lowerQuery)) {
+      if (lowerQuery.isNotEmpty &&
+          !rawName.toLowerCase().contains(lowerQuery)) {
         continue;
       }
 
-      final segments = rawName
-          .split(RegExp(r'[/\\]+'))
-          .where((s) => s.isNotEmpty)
-          .toList();
+      final segments =
+          rawName.split(RegExp(r'[/\\]+')).where((s) => s.isNotEmpty).toList();
       if (segments.isEmpty) {
         root.files.add(_IndexedTorrentFile(
           index: i,
@@ -325,7 +324,8 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
                         height: 34,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: blueClr.withValues(alpha: isDark ? 0.14 : 0.10),
+                          color:
+                              blueClr.withValues(alpha: isDark ? 0.14 : 0.10),
                           borderRadius:
                               BorderRadius.circular(DmxTokens.badgeRadius),
                           border: Border.all(
@@ -943,7 +943,6 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
                         ],
                       ],
                     ),
-
                     if (widget.cycleState == CycleState.verifying ||
                         isEstimated) ...[
                       const SizedBox(height: 5),
@@ -967,9 +966,7 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
                         ],
                       ),
                     ],
-
                     const SizedBox(height: 7),
-
                     if (selected) ...[
                       // Sleek inline progress bar
                       Stack(
@@ -1180,7 +1177,7 @@ class _StatusPill extends StatelessWidget {
             label,
             style: TextStyle(
               fontFamily: AppTheme.fontDisplay,
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               color: color,
               letterSpacing: 0.3,
@@ -1232,7 +1229,7 @@ class _PanelActionButton extends StatelessWidget {
                 style: TextStyle(
                   fontFamily: AppTheme.fontDisplay,
                   color: color,
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.3,
                 ),
@@ -1485,7 +1482,7 @@ class _PriorityBadge extends StatelessWidget {
             style: TextStyle(
               fontFamily: AppTheme.fontDisplay,
               color: priorityColor,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),

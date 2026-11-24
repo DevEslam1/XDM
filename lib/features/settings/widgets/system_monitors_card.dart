@@ -96,13 +96,15 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
   Color _getThermalColor(ThermalStatus status) {
     final isDark = widget.isDark;
     return switch (status) {
-      ThermalStatus.none => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+      ThermalStatus.none =>
+        isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
       ThermalStatus.fair => isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan,
       ThermalStatus.moderate =>
         isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
       ThermalStatus.severe =>
         isDark ? AppTheme.neonOrange : AppTheme.lightNeonOrange,
-      ThermalStatus.critical => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
+      ThermalStatus.critical =>
+        isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
     };
   }
 

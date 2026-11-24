@@ -189,10 +189,14 @@ class BrowserHistoryManager {
   static String _sanitizeTitle(String raw, String fallback) {
     var t = raw.trim();
     t = t.replaceAll(RegExp(r'<[^>]*>'), '');
-    t = t.replaceAll(RegExp(r'&#x[0-9a-fA-F]+;'), '').replaceAll(RegExp(r'&#\d+;'), '');
+    t = t
+        .replaceAll(RegExp(r'&#x[0-9a-fA-F]+;'), '')
+        .replaceAll(RegExp(r'&#\d+;'), '');
     if (t.length > 200) t = t.substring(0, 200);
     final lower = t.toLowerCase();
-    if (lower.startsWith('javascript:') || lower.startsWith('data:')) return fallback;
+    if (lower.startsWith('javascript:') || lower.startsWith('data:')) {
+      return fallback;
+    }
     if (t.isEmpty) return fallback;
     return t;
   }

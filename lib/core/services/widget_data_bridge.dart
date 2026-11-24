@@ -10,6 +10,154 @@ import 'download_engine.dart';
 import 'power_monitor.dart';
 import 'resource_probe.dart';
 
+/// Slim, isolate-safe DTO carrying only the fields rendered by launcher
+/// widgets — strictly NO `torrentFiles`, NO arbitrary metadata maps, NO
+/// thumbnail URLs or error payloads.
+class WidgetTaskDTO {
+  final String id;
+  final String name;
+  final String
+      status; // queued | downloading | paused | completed | failed | seeding
+  final double progress; // 0.0 - 1.0
+  final int speed; // bytes per second
+  final int? eta; // seconds
+  final int downloadedBytes;
+  final int totalBytes;
+  final String category;
+  final bool isTorrent;
+  final bool isAppUpdate;
+  final int priority;
+  final String speedTrend; // up | down | stable
+
+  const WidgetTaskDTO({
+    required this.id,
+    required this.name,
+    required this.status,
+    required this.progress,
+    required this.speed,
+    this.eta,
+    required this.downloadedBytes,
+    required this.totalBytes,
+    required this.category,
+    this.isTorrent = false,
+    this.isAppUpdate = false,
+    this.priority = 0,
+    this.speedTrend = 'stable',
+  });
+
+  factory WidgetTaskDTO.fromSummary(WidgetTaskSummary summary) => WidgetTaskDTO(
+        id: summary.id,
+        name: summary.fileName,
+        status: summary.status,
+        progress: summary.progress,
+        speed: summary.speedBytesPerSec,
+        eta: summary.etaSeconds,
+        downloadedBytes: summary.downloadedBytes,
+        totalBytes: summary.fileSizeBytes,
+        category: summary.category,
+        isTorrent: summary.isTorrent,
+        isAppUpdate: summary.isAppUpdate,
+        priority: summary.priority,
+        speedTrend: summary.speedTrend,
+      );
+
+  WidgetTaskSummary toSummary() => WidgetTaskSummary(
+        id: id,
+        fileName: name,
+        status: status,
+        progress: progress,
+        speedBytesPerSec: speed,
+        etaSeconds: eta,
+        fileSizeBytes: totalBytes,
+        downloadedBytes: downloadedBytes,
+        category: category,
+        isTorrent: isTorrent,
+        priority: priority,
+        isAppUpdate: isAppUpdate,
+        speedTrend: speedTrend,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'status': status,
+        'progress': progress,
+        'speed': speed,
+        'eta': eta,
+        'downloadedBytes': downloadedBytes,
+        'totalBytes': totalBytes,
+        'category': category,
+        'flags': {
+          'isTorrent': isTorrent,
+          'isAppUpdate': isAppUpdate,
+        },
+        'speedTrend': speedTrend,
+      };
+
+  static int statusRank(String status) {
+    switch (status) {
+      case 'failed':
+        return 0;
+      case 'seeding':
+      case 'downloading':
+        return 1;
+      case 'queued':
+        return 2;
+      case 'paused':
+        return 3;
+      case 'completed':
+        return 4;
+      default:
+        return 5;
+    }
+  }
+
+  /// Prioritizes failed -> active/seeding -> queued -> paused -> completed
+  /// (breaking ties by app update flag, priority desc, then name asc) and
+  /// slices to at most [limit] items BEFORE isolate transfer.
+  static List<WidgetTaskDTO> selectTopTasks(
+    Iterable<WidgetTaskDTO> tasks, {
+    int limit = 20,
+  }) {
+    final sorted = List<WidgetTaskDTO>.of(tasks)
+      ..sort((a, b) {
+        final ra = statusRank(a.status);
+        final rb = statusRank(b.status);
+        if (ra != rb) return ra.compareTo(rb);
+        if (a.isAppUpdate != b.isAppUpdate) return a.isAppUpdate ? -1 : 1;
+        final prioComp = b.priority.compareTo(a.priority);
+        if (prioComp != 0) return prioComp;
+        return a.name.compareTo(b.name);
+      });
+    return sorted.length > limit ? sorted.sublist(0, limit) : sorted;
+  }
+}
+
+class _SlimDashboardIsolateArgs {
+  final List<WidgetTaskDTO> topTasks;
+  final int availableStorageBytes;
+  final bool isOnWifi;
+  final int completedTodayCount;
+
+  const _SlimDashboardIsolateArgs({
+    required this.topTasks,
+    required this.availableStorageBytes,
+    required this.isOnWifi,
+    required this.completedTodayCount,
+  });
+}
+
+WidgetDashboard _buildDashboardFromTopDtos(_SlimDashboardIsolateArgs args) {
+  final summaries =
+      args.topTasks.map((dto) => dto.toSummary()).toList(growable: false);
+  return WidgetDashboard.fromTasks(
+    summaries,
+    availableStorageBytes: args.availableStorageBytes,
+    isOnWifi: args.isOnWifi,
+    completedTodayCount: args.completedTodayCount,
+  );
+}
+
 /// Data model for a single download task consumed by the launcher widgets.
 ///
 /// Serialised to JSON and pushed to the native layer (Android widget
@@ -227,6 +375,34 @@ class WidgetDataBridge {
   WidgetDashboard? _pendingForcedDashboard;
 
   bool get isPaused => _isPaused;
+
+  /// Exposed for performance/idle-timer audits.
+  @visibleForTesting
+  bool get hasPendingTimer => _pendingTimer != null;
+
+  /// Builds a [WidgetDashboard] from an arbitrary iterable of slim
+  /// [WidgetTaskDTO]s by slicing to the top-20 tasks BEFORE passing into
+  /// [compute], keeping isolate transfer and widget JSON payloads strictly
+  /// bounded.
+  static Future<WidgetDashboard> buildDashboardFromDtos(
+    Iterable<WidgetTaskDTO> tasks, {
+    required int availableStorageBytes,
+    required bool isOnWifi,
+    int completedTodayCount = 0,
+    bool useIsolate = true,
+  }) async {
+    final top20 = WidgetTaskDTO.selectTopTasks(tasks, limit: 20);
+    final args = _SlimDashboardIsolateArgs(
+      topTasks: top20,
+      availableStorageBytes: availableStorageBytes,
+      isOnWifi: isOnWifi,
+      completedTodayCount: completedTodayCount,
+    );
+    if (!kIsWeb && useIsolate && top20.length > 5) {
+      return compute(_buildDashboardFromTopDtos, args);
+    }
+    return _buildDashboardFromTopDtos(args);
+  }
 
   void pauseWidgetUpdates() {
     _isPaused = true;

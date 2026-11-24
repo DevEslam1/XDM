@@ -333,8 +333,9 @@ class _TrackerPanelState extends State<TrackerPanel> {
                     direction: DismissDirection.endToStart,
                     background: Container(
                       decoration: BoxDecoration(
-                        color: (isDark ? AppTheme.neonRed : AppTheme.lightNeonRed)
-                            .withValues(alpha: 0.18),
+                        color:
+                            (isDark ? AppTheme.neonRed : AppTheme.lightNeonRed)
+                                .withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
                       ),
                       alignment: AlignmentDirectional.centerEnd,
@@ -397,7 +398,7 @@ class _TrackerPanelState extends State<TrackerPanel> {
                                       _statusLabel(tracker.status),
                                       style: TextStyle(
                                         fontFamily: AppTheme.fontDisplay,
-                                        fontSize: 10.5,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                         color: statusClr,
                                       ),
@@ -423,8 +424,8 @@ class _TrackerPanelState extends State<TrackerPanel> {
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 constraints: const BoxConstraints(
-                                  minWidth: 32,
-                                  minHeight: 32,
+                                  minWidth: 48,
+                                  minHeight: 48,
                                 ),
                                 padding: EdgeInsets.zero,
                                 icon: Icon(
@@ -451,8 +452,8 @@ class _TrackerPanelState extends State<TrackerPanel> {
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 constraints: const BoxConstraints(
-                                  minWidth: 32,
-                                  minHeight: 32,
+                                  minWidth: 48,
+                                  minHeight: 48,
                                 ),
                                 padding: EdgeInsets.zero,
                                 icon: Icon(
@@ -572,8 +573,8 @@ class _HeaderIconBtn extends StatelessWidget {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
           child: SizedBox(
-            width: 34,
-            height: 34,
+            width: 48,
+            height: 48,
             child: Icon(
               icon,
               size: 16,

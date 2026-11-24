@@ -166,9 +166,12 @@ class _NeonGlowButtonState extends State<NeonGlowButton>
                                     decoration: BoxDecoration(
                                       gradient: LinearGradient(
                                         colors: [
-                                          Colors.white.withValues(alpha: 0),
-                                          Colors.white.withValues(alpha: 0.16),
-                                          Colors.white.withValues(alpha: 0),
+                                          AppTheme.textPrimary
+                                              .withValues(alpha: 0),
+                                          AppTheme.textPrimary
+                                              .withValues(alpha: 0.16),
+                                          AppTheme.textPrimary
+                                              .withValues(alpha: 0),
                                         ],
                                       ),
                                     ),

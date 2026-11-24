@@ -90,7 +90,10 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
+                                Wrap(
+                                  spacing: DmxTokens.spaceSm,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Text(
                                       L10n.of(context, 'stats_total_speed')
@@ -98,12 +101,11 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                       style: TextStyle(
                                         color: secClr,
                                         fontFamily: 'Space Grotesk',
-                                        fontSize: 9.5,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                         letterSpacing: 0.9,
                                       ),
                                     ),
-                                    const SizedBox(width: DmxTokens.spaceSm),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 7,
@@ -139,7 +141,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                             style: TextStyle(
                                               color: healthColor,
                                               fontFamily: 'Space Grotesk',
-                                              fontSize: 8.5,
+                                              fontSize: 11,
                                               fontWeight: FontWeight.w700,
                                               letterSpacing: 0.5,
                                             ),
@@ -373,9 +375,8 @@ class _MetricTile extends StatelessWidget {
     final tileBg = isSelected
         ? color.withValues(alpha: isDark ? 0.20 : 0.14)
         : (isZero
-            ? (isDark
-                ? Colors.white.withValues(alpha: 0.03)
-                : Colors.black.withValues(alpha: 0.025))
+            ? AppTheme.textPrimaryOf(isDark)
+                .withValues(alpha: isDark ? 0.03 : 0.025)
             : color.withValues(alpha: isDark ? 0.10 : 0.08));
     final tileBorder = isSelected
         ? color.withValues(alpha: isDark ? 0.55 : 0.45)
@@ -446,7 +447,7 @@ class _MetricTile extends StatelessWidget {
                   title,
                   style: TextStyle(
                     color: isSelected ? color : (isZero ? mutedClr : labelClr),
-                    fontSize: 8.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0.3,
                     fontFamily: 'Space Grotesk',

@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 /// Encapsulates the UI-specific visual state, favicon cache, preview image,
 /// theme color, and scroll offset of a browser tab.
 class BrowserTabUiState {
-  static const int maxFaviconBytes = 512 * 1024;
+  static const int maxFaviconBytes = 64 * 1024;
   static const int maxPreviewBytes = 2 * 1024 * 1024;
 
   String title;

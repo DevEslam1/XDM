@@ -52,7 +52,13 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
         subtitle: isRtl
             ? 'الاتصالات المتوازية لكل تحميل'
             : 'Parallel connections used per download',
-        keywords: const ['threads', 'cpu', 'parallel', 'connections', 'performance'],
+        keywords: const [
+          'threads',
+          'cpu',
+          'parallel',
+          'connections',
+          'performance'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => DropdownTile<int>(
@@ -80,7 +86,14 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
         subtitle: isRtl
             ? 'تلقائي: يتكيّف مع البطارية والحرارة — مثبّت: حجم ثابت'
             : 'Auto scales with battery/thermal — Pinned keeps it fixed',
-        keywords: const ['isolate', 'worker', 'pool', 'cpu', 'thermal', 'power'],
+        keywords: const [
+          'isolate',
+          'worker',
+          'pool',
+          'cpu',
+          'thermal',
+          'power'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => DropdownTile<bool>(
@@ -109,7 +122,13 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
         subtitle: isRtl
             ? 'تقليل التزامن عند ارتفاع حرارة الجهاز'
             : 'Throttle thread concurrency during thermal events',
-        keywords: const ['thermal', 'temperature', 'heat', 'throttle', 'threads'],
+        keywords: const [
+          'thermal',
+          'temperature',
+          'heat',
+          'throttle',
+          'threads'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -330,9 +349,8 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
         id: 'power.download_only_while_charging',
         categoryTitle: catTitle,
         categoryIndex: 5,
-        title: isRtl
-            ? 'التحميل أثناء الشحن فقط'
-            : 'Download only while charging',
+        title:
+            isRtl ? 'التحميل أثناء الشحن فقط' : 'Download only while charging',
         subtitle: isRtl
             ? 'إيقاف التحميلات مؤقتاً عند فصل الشاحن'
             : 'Pause downloads when unplugged from power',
@@ -391,9 +409,9 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.only(
-        left: 12.0,
-        right: 12.0,
+      padding: EdgeInsetsDirectional.only(
+        start: 12.0,
+        end: 12.0,
         top: 12.0,
         bottom: isTablet(context) ? 108.0 : 88.0,
       ),

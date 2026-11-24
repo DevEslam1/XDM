@@ -215,17 +215,34 @@ class DetailsHeroCard extends StatelessWidget {
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
-                          AnimatedBuilder(
-                            animation: pulse,
-                            builder: (context, _) {
-                              return CustomPaint(
-                                size: Size(ringDim, ringDim),
-                                painter: _RingPainter(
-                                  progress: task.progress,
-                                  color: statusColor,
-                                  glow: pulse.value,
-                                  isDark: isDark,
-                                ),
+                          TweenAnimationBuilder<double>(
+                            key: const ValueKey('details_hero_ring_tween'),
+                            tween: Tween<double>(
+                              end: task.progress.clamp(0.0, 1.0),
+                            ),
+                            duration: DmxMotion.effectiveDuration(
+                              context,
+                              const Duration(milliseconds: 400),
+                            ),
+                            curve: DmxMotion.decelerate,
+                            builder: (context, animatedProgress, _) {
+                              return AnimatedBuilder(
+                                animation: pulse,
+                                builder: (context, _) {
+                                  return ExcludeSemantics(
+                                      child: CustomPaint(
+                                    size: Size(ringDim, ringDim),
+                                    painter: _RingPainter(
+                                      progress: animatedProgress,
+                                      color: statusColor,
+                                      glow:
+                                          DmxMotion.shouldReduceMotion(context)
+                                              ? 0.0
+                                              : pulse.value,
+                                      isDark: isDark,
+                                    ),
+                                  ));
+                                },
                               );
                             },
                           ),
@@ -285,14 +302,28 @@ class DetailsHeroCard extends StatelessWidget {
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: AlignmentDirectional.centerStart,
-                          child: Text(
-                            speedText,
-                            maxLines: 1,
-                            style: AppTheme.dataStyle(
-                              isDark: isDark,
-                              size: 21,
-                              weight: FontWeight.w800,
-                              color: statusColor,
+                          child: AnimatedSwitcher(
+                            duration: DmxMotion.effectiveDuration(
+                              context,
+                              DmxMotion.fast,
+                            ),
+                            switchInCurve: DmxMotion.decelerate,
+                            switchOutCurve: DmxMotion.standard,
+                            child: Semantics(
+                              liveRegion: true,
+                              label: speedText,
+                              excludeSemantics: true,
+                              key: ValueKey<String>(speedText),
+                              child: Text(
+                                speedText,
+                                maxLines: 1,
+                                style: AppTheme.dataStyle(
+                                  isDark: isDark,
+                                  size: 21,
+                                  weight: FontWeight.w800,
+                                  color: statusColor,
+                                ),
+                              ),
                             ),
                           ),
                         ),

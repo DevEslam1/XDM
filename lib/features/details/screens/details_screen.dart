@@ -6,7 +6,7 @@ import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
-import '../../../shared/design/dmx_design.dart';
+import '../../../shared/design/dmx_semantics.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/mixins/pausable_loop_animation.dart';
 import '../../../shared/widgets/dmx_backdrop_filter.dart';
@@ -214,9 +214,7 @@ class _DetailsScreenState extends State<DetailsScreen>
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  isRtl
-                      ? 'مهمة التنزيل غير موجودة'
-                      : 'Download Task Not Found',
+                  isRtl ? 'مهمة التنزيل غير موجودة' : 'Download Task Not Found',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: AppTheme.fontDisplay,
@@ -283,8 +281,7 @@ class _DetailsScreenState extends State<DetailsScreen>
         ),
         body: Selector<DownloadProvider, (DownloadTask?, int)>(
           selector: (_, provider) {
-            final idx =
-                provider.tasks.indexWhere((t) => t.id == widget.taskId);
+            final idx = provider.tasks.indexWhere((t) => t.id == widget.taskId);
             final task = idx != -1 ? provider.tasks[idx] : null;
             final ulSpeed = task != null
                 ? provider.getTorrentUploadSpeed(task.id).toInt()
@@ -349,7 +346,12 @@ class _DetailsScreenState extends State<DetailsScreen>
                       )
                     : L10n.of(context, 'details_inactive_eta');
 
-            final statusColor = DmxStatusColors.of(task.status, isDark);
+            final statusColor = DmxSemantics.statusColor(
+              task.status,
+              context,
+              isSeeding: task.isActivelySeeding,
+              isDark: isDark,
+            );
             final isTwoColumn = shouldShowTwoPaneDetails(context);
 
             final heroWidget = _stagger(

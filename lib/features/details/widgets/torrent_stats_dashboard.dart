@@ -260,7 +260,7 @@ class TorrentStatsDashboard extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: piecesRatio,
                       minHeight: 5,
-                      backgroundColor: (isDark ? Colors.white : Colors.black)
+                      backgroundColor: AppTheme.textPrimaryOf(isDark)
                           .withValues(alpha: isDark ? 0.08 : 0.07),
                       valueColor: AlwaysStoppedAnimation<Color>(violetClr),
                     ),
@@ -309,7 +309,7 @@ class _SpeedBadge extends StatelessWidget {
             value,
             style: TextStyle(
               fontFamily: AppTheme.fontDisplay,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               color: color,
               fontFeatures: const [FontFeature.tabularFigures()],

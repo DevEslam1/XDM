@@ -8,12 +8,14 @@ import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/design/dmx_design.dart';
+import '../../../shared/design/dmx_motion.dart';
 import '../../../shared/widgets/dmx_backdrop_filter.dart';
 import '../../../shared/widgets/geometric_grid_background.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../subscription/screens/subscription_screen.dart';
 import '../provider/settings_provider.dart';
 import '../registry/settings_search_registry.dart';
+import '../widgets/settings_highlight_target.dart';
 import 'advanced_settings_page.dart';
 import 'appearance_settings_page.dart';
 import 'downloads_settings_page.dart';
@@ -51,8 +53,25 @@ class _SettingsScreenState extends State<SettingsScreen>
   late final ScrollController _chipScrollController;
   // FIX-H8: Set of loaded tab indices for lazy loading
   final Set<int> _loadedTabs = {};
+  final ValueNotifier<String?> _highlightedSettingId =
+      ValueNotifier<String?>(null);
+  Timer? _highlightTimer;
 
   final Map<int, Widget> _cachedTabs = {};
+
+  void _navigateToSetting(int categoryIndex, String settingId) {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    _highlightTimer?.cancel();
+    _highlightedSettingId.value = settingId;
+    setState(() => _searchQuery = '');
+    _onCategorySelected(categoryIndex);
+    _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted && _highlightedSettingId.value == settingId) {
+        _highlightedSettingId.value = null;
+      }
+    });
+  }
 
   Widget _buildLazyTab(int index) {
     return _cachedTabs.putIfAbsent(index, () {
@@ -70,14 +89,17 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Widget _buildLazyTabStack() {
     _loadedTabs.add(_selectedCategoryIndex);
-    return IndexedStack(
-      index: _selectedCategoryIndex,
-      children: List.generate(6, (i) {
-        if (_loadedTabs.contains(i)) {
-          return _buildLazyTab(i);
-        }
-        return const SizedBox.shrink();
-      }),
+    return SettingsHighlightScope(
+      highlightedIdListenable: _highlightedSettingId,
+      child: IndexedStack(
+        index: _selectedCategoryIndex,
+        children: List.generate(6, (i) {
+          if (_loadedTabs.contains(i)) {
+            return _buildLazyTab(i);
+          }
+          return const SizedBox.shrink();
+        }),
+      ),
     );
   }
 
@@ -146,31 +168,43 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (index == _selectedCategoryIndex) return;
     setState(() => _selectedCategoryIndex = index);
     if (_pageController.hasClients) {
-      _pageController.animateToPage(
-        index,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
+      final duration = DmxMotion.effectiveDuration(context, DmxMotion.base);
+      if (duration == Duration.zero) {
+        _pageController.jumpToPage(index);
+      } else {
+        _pageController.animateToPage(
+          index,
+          duration: duration,
+          curve: DmxMotion.standard,
+        );
+      }
     }
     if (_chipScrollController.hasClients) {
       final targetOffset = (index * 110.0).clamp(
         0.0,
         _chipScrollController.position.maxScrollExtent,
       );
-      _chipScrollController.animateTo(
-        targetOffset,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
+      final duration = DmxMotion.effectiveDuration(context, DmxMotion.base);
+      if (duration == Duration.zero) {
+        _chipScrollController.jumpTo(targetOffset);
+      } else {
+        _chipScrollController.animateTo(
+          targetOffset,
+          duration: duration,
+          curve: DmxMotion.standard,
+        );
+      }
     }
     final settings = Provider.of<SettingsProvider>(context, listen: false);
     settings.setActiveSettingsTabIndex(index);
-    triggerHaptic(settings);
+    HapticHelper.selectionClick(settings);
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _highlightTimer?.cancel();
+    _highlightedSettingId.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _pageController.dispose();
@@ -307,7 +341,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               children: [
                 // Global Search Bar
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
                   child: Theme(
                     data: Theme.of(context).copyWith(
                       primaryColor: filterAccentClr,
@@ -321,7 +355,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ),
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
+                      duration: DmxMotion.effectiveDuration(
+                        context,
+                        DmxMotion.fast,
+                      ),
+                      curve: DmxMotion.standard,
                       constraints: const BoxConstraints(minHeight: 48),
                       decoration: BoxDecoration(
                         color:
@@ -501,72 +539,89 @@ class _SettingsScreenState extends State<SettingsScreen>
                                     final selected =
                                         i == _selectedCategoryIndex;
                                     return Padding(
-                                      padding:
-                                          const EdgeInsets.only(right: 10.0),
-                                      child: GestureDetector(
-                                        onTap: () => _onCategorySelected(i),
-                                        child: AnimatedContainer(
-                                          duration:
-                                              const Duration(milliseconds: 250),
-                                          curve: Curves.easeInOut,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 10,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: selected
-                                                ? cat.color
-                                                : (isDark
-                                                    ? AppTheme.surface
-                                                    : AppTheme.lightSurface),
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            border: Border.all(
-                                              color: selected
-                                                  ? cat.color
-                                                  : cat.color
-                                                      .withValues(alpha: 0.3),
-                                              width: 1.2,
+                                      padding: const EdgeInsetsDirectional.only(
+                                          end: 10.0),
+                                      child: Semantics(
+                                        button: true,
+                                        selected: selected,
+                                        label: cat.title,
+                                        child: GestureDetector(
+                                          onTap: () => _onCategorySelected(i),
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              minHeight: 48,
                                             ),
-                                            boxShadow: selected
-                                                ? [
-                                                    BoxShadow(
-                                                      color: cat.color
-                                                          .withValues(
-                                                              alpha: 0.3),
-                                                      blurRadius: 8,
-                                                      spreadRadius: -2,
-                                                      offset:
-                                                          const Offset(0, 2),
-                                                    )
-                                                  ]
-                                                : null,
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                cat.icon,
-                                                size: 18,
+                                            child: AnimatedContainer(
+                                              duration:
+                                                  DmxMotion.effectiveDuration(
+                                                context,
+                                                DmxMotion.base,
+                                              ),
+                                              curve: DmxMotion.standard,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 16,
+                                                vertical: 10,
+                                              ),
+                                              decoration: BoxDecoration(
                                                 color: selected
-                                                    ? AppTheme.inkOn(cat.color)
-                                                    : cat.color,
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Text(
-                                                cat.title,
-                                                style: TextStyle(
+                                                    ? cat.color
+                                                    : (isDark
+                                                        ? AppTheme.surface
+                                                        : AppTheme
+                                                            .lightSurface),
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                                border: Border.all(
                                                   color: selected
-                                                      ? AppTheme.inkOn(
-                                                          cat.color)
-                                                      : cat.color,
-                                                  fontFamily: 'Space Grotesk',
-                                                  fontSize: 13,
-                                                  fontWeight: selected
-                                                      ? FontWeight.bold
-                                                      : FontWeight.w600,
+                                                      ? cat.color
+                                                      : cat.color.withValues(
+                                                          alpha: 0.3),
+                                                  width: 1.2,
                                                 ),
+                                                boxShadow: selected
+                                                    ? [
+                                                        BoxShadow(
+                                                          color: cat.color
+                                                              .withValues(
+                                                                  alpha: 0.3),
+                                                          blurRadius: 8,
+                                                          spreadRadius: -2,
+                                                          offset: const Offset(
+                                                              0, 2),
+                                                        )
+                                                      ]
+                                                    : null,
                                               ),
-                                            ],
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    cat.icon,
+                                                    size: 18,
+                                                    color: selected
+                                                        ? AppTheme.inkOn(
+                                                            cat.color)
+                                                        : cat.color,
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Text(
+                                                    cat.title,
+                                                    style: TextStyle(
+                                                      color: selected
+                                                          ? AppTheme.inkOn(
+                                                              cat.color)
+                                                          : cat.color,
+                                                      fontFamily:
+                                                          'Space Grotesk',
+                                                      fontSize: 13,
+                                                      fontWeight: selected
+                                                          ? FontWeight.bold
+                                                          : FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -607,9 +662,9 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     return ListView.builder(
       physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.only(
-        left: 16.0,
-        right: 16.0,
+      padding: EdgeInsetsDirectional.only(
+        start: 16.0,
+        end: 16.0,
         top: 16.0,
         bottom: isTablet(context) ? 108.0 : 88.0,
       ),
@@ -622,10 +677,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               InkWell(
-                onTap: () {
-                  _searchController.clear();
-                  _onCategorySelected(entry.categoryIndex);
-                },
+                onTap: () => _navigateToSetting(entry.categoryIndex, entry.id),
                 child: Padding(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -641,8 +693,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Icon(Icons.arrow_forward_ios_rounded,
-                          size: 10, color: entry.accentColor),
+                      Icon(
+                        L10n.isRtl(ctx)
+                            ? Icons.arrow_back_ios_rounded
+                            : Icons.arrow_forward_ios_rounded,
+                        size: 11,
+                        color: entry.accentColor,
+                      ),
                     ],
                   ),
                 ),

@@ -351,7 +351,7 @@ class DmxSheetHeader extends StatelessWidget {
               tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
               icon: Icon(Icons.close_rounded, size: 20, color: mutedClr),
               style: IconButton.styleFrom(
-                minimumSize: const Size(40, 40),
+                minimumSize: const Size(48, 48),
                 tapTargetSize: MaterialTapTargetSize.padded,
                 backgroundColor: dark
                     ? AppTheme.surfaceRaised.withValues(alpha: 0.7)
@@ -417,7 +417,7 @@ class DmxSheetSection extends StatelessWidget {
         children: [
           if (title != null || trailing != null) ...[
             Padding(
-              padding: const EdgeInsets.only(left: 2, right: 2, bottom: 8),
+              padding: const EdgeInsetsDirectional.only(start: 2, end: 2, bottom: 8),
               child: Row(
                 children: [
                   if (title != null)

@@ -57,9 +57,8 @@ mixin _TabsMixin on _BrowserScreenStateBase {
 
   void _onTabSwitched(int oldIndex, int newIndex) {
     _scriptsInjectedSnackbarShown = false;
-    // Fix #10: Counters are now per-tab Maps, so we only need to trigger a
-    // rebuild so the URL bar badge reads the new tab's values. No reset needed.
-    setState(() {});
+    // Callers (_switchTab and tab-switcher creation callbacks) already run
+    // inside setState(); avoid scheduling a redundant second full-screen build.
 
     if (oldIndex >= 0 && oldIndex < _tabs.length && oldIndex != newIndex) {
       final oldTab = _tabs[oldIndex];
@@ -118,18 +117,40 @@ mixin _TabsMixin on _BrowserScreenStateBase {
       final targetOffset = (_currentTabIndex * 100.0).clamp(0.0, maxExtent);
       _tabStripScrollController.animateTo(
         targetOffset,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
+        duration: DmxMotion.base,
+        curve: DmxMotion.decelerate,
       );
     });
   }
 
+  Future<void> _captureTabThumbnail(BrowserTab tab) async {
+    if (tab.isIncognito || tab.isHome || tab.isDisposed) return;
+    final controller = tab.controller;
+    if (controller == null) return;
+    final bytes = await ScreenshotService.capturePage(
+      controller,
+      isIncognito: tab.isIncognito,
+    );
+    if (bytes == null || bytes.isEmpty || tab.isDisposed || tab.isIncognito) {
+      return;
+    }
+    _tabThumbnailCache.put(tab.id, bytes, isIncognito: tab.isIncognito);
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  @visibleForTesting
+  void debugSwitchTab(int index) => _switchTab(index);
+
   void _switchTab(int newIndex) {
     if (newIndex == _currentTabIndex && _tabs.isNotEmpty) return;
     final oldIndex = _currentTabIndex;
-    if (_isPickerModeActive &&
-        oldIndex >= 0 &&
-        oldIndex < _tabs.length) {
+    if (oldIndex >= 0 && oldIndex < _tabs.length) {
+      unawaited(_captureTabThumbnail(_tabs[oldIndex]));
+    }
+    if (_isPickerModeActive && oldIndex >= 0 && oldIndex < _tabs.length) {
       _cancelElementPicker(_tabs[oldIndex]);
     }
     setState(() {
@@ -214,8 +235,8 @@ mixin _TabsMixin on _BrowserScreenStateBase {
       builder: (context) {
         return TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0.0, end: 1.0),
-          duration: const Duration(milliseconds: 650),
-          curve: Curves.easeInOutCubic,
+          duration: DmxMotion.reveal,
+          curve: DmxMotion.standard,
           onEnd: removeEntry,
           builder: (context, val, child) {
             final currentX =
@@ -320,6 +341,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
 
   @override
   void _cleanupTabState(String tabId) {
+    _tabThumbnailCache.remove(tabId);
     _mediaScanDebouncePerTab[tabId]?.cancel();
     _mediaScanDebouncePerTab.remove(tabId);
     _backForwardResetTimers[tabId]?.cancel();
@@ -361,7 +383,8 @@ mixin _TabsMixin on _BrowserScreenStateBase {
         final tabUrl = tab.url;
         final tabHost = tab.host;
         final sharedWithNormal = tabHost.isNotEmpty &&
-            _tabs.any((t) => !t.isIncognito && t.id != tabId && t.host == tabHost);
+            _tabs.any(
+                (t) => !t.isIncognito && t.id != tabId && t.host == tabHost);
         // Only delete cookies for this incognito URL if no open normal tab
         // shares the same host — never wipe normal session cookies or cache!
         if (tabUrl.isNotEmpty && tabUrl != 'about:blank' && !sharedWithNormal) {
@@ -709,6 +732,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     );
 
     if (confirm == true) {
+      heavyPulse(settings);
       final oldTabs = List<BrowserTab>.from(_tabs);
       setModalState(() {
         setState(() {
@@ -716,6 +740,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
             _recordClosedTab(t);
             _cleanupTabState(t.id);
           }
+          _tabThumbnailCache.clear();
           _tabManager.clearAllTabs();
           _openInNewTab('about:blank', switchToTab: true);
           _currentTabIndex = 0;
@@ -733,6 +758,9 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     final isDark = settings.isDarkMode;
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
     final violet = isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet;
+    if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
+      unawaited(_captureTabThumbnail(_tabs[_currentTabIndex]));
+    }
 
     showModalBottomSheet(
       context: context,
@@ -979,7 +1007,8 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                         },
                                         child: AnimatedScale(
                                           scale: isActive ? 1.03 : 1.0,
-                                          duration: AppTheme.motionFast,
+                                          duration: DmxMotion.effectiveDuration(
+                                              context, DmxMotion.fast),
                                           child: Semantics(
                                             button: true,
                                             selected: isActive,
@@ -987,14 +1016,16 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                                 'Tab: ${tab.title.isEmpty ? 'New Tab' : tab.title}',
                                             child: GestureDetector(
                                               onTap: () {
-                                                triggerHaptic(settings);
+                                                HapticHelper.selectionClick(
+                                                    settings);
                                                 _switchTab(index);
                                                 Navigator.pop(context);
                                               },
                                               child: AnimatedContainer(
-                                                duration: const Duration(
-                                                  milliseconds: 200,
-                                                ),
+                                                duration:
+                                                    DmxMotion.effectiveDuration(
+                                                        context,
+                                                        DmxMotion.base),
                                                 decoration: BoxDecoration(
                                                   color: tab.isIncognito
                                                       ? (isDark
@@ -1042,8 +1073,8 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                                       CrossAxisAlignment.start,
                                                   children: [
                                                     Container(
-                                                      padding: const EdgeInsets
-                                                          .only(
+                                                      padding:
+                                                          const EdgeInsets.only(
                                                         left: 10,
                                                         right: 4,
                                                         top: 4,
@@ -1135,60 +1166,138 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                                         ],
                                                       ),
                                                     ),
-                                                    const SizedBox(height: 10),
                                                     Expanded(
-                                                      child: Padding(
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                          horizontal: 10,
+                                                      child: ClipRRect(
+                                                        borderRadius:
+                                                            const BorderRadius
+                                                                .vertical(
+                                                          bottom:
+                                                              Radius.circular(
+                                                                  15),
                                                         ),
-                                                        child: Text(
-                                                          tab.title.isEmpty
-                                                              ? 'New Tab'
-                                                              : tab.title,
-                                                          maxLines: 2,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: TextStyle(
-                                                            color: isDark
-                                                                ? AppTheme
-                                                                    .textPrimary
-                                                                : AppTheme
-                                                                    .lightTextPrimary,
-                                                            fontSize: 12,
-                                                            fontWeight:
-                                                                FontWeight.bold,
-                                                          ),
+                                                        child: Stack(
+                                                          fit: StackFit.expand,
+                                                          children: [
+                                                            Builder(
+                                                              builder: (_) {
+                                                                final thumb = tab
+                                                                        .isIncognito
+                                                                    ? null
+                                                                    : (_tabThumbnailCache.peek(
+                                                                            tab.id,
+                                                                            isIncognito: tab.isIncognito) ??
+                                                                        tab.previewBytes);
+                                                                if (thumb !=
+                                                                        null &&
+                                                                    thumb
+                                                                        .isNotEmpty) {
+                                                                  return Image
+                                                                      .memory(
+                                                                    thumb,
+                                                                    fit: BoxFit
+                                                                        .cover,
+                                                                    alignment:
+                                                                        Alignment
+                                                                            .topCenter,
+                                                                    gaplessPlayback:
+                                                                        true,
+                                                                    errorBuilder: (_,
+                                                                            __,
+                                                                            ___) =>
+                                                                        Center(
+                                                                      child:
+                                                                          Icon(
+                                                                        Icons
+                                                                            .public_rounded,
+                                                                        size:
+                                                                            28,
+                                                                        color: tabClr.withValues(
+                                                                            alpha:
+                                                                                0.45),
+                                                                      ),
+                                                                    ),
+                                                                  );
+                                                                }
+                                                                return Container(
+                                                                  color: tabClr
+                                                                      .withValues(
+                                                                          alpha:
+                                                                              0.04),
+                                                                  padding:
+                                                                      const EdgeInsets
+                                                                          .symmetric(
+                                                                    horizontal:
+                                                                        10,
+                                                                    vertical: 8,
+                                                                  ),
+                                                                  child: Column(
+                                                                    crossAxisAlignment:
+                                                                        CrossAxisAlignment
+                                                                            .start,
+                                                                    children: [
+                                                                      Expanded(
+                                                                        child:
+                                                                            Center(
+                                                                          child:
+                                                                              Icon(
+                                                                            tab.isIncognito
+                                                                                ? Icons.visibility_off_rounded
+                                                                                : (tab.isHome ? Icons.home_rounded : Icons.public_rounded),
+                                                                            size:
+                                                                                28,
+                                                                            color:
+                                                                                tabClr.withValues(alpha: 0.4),
+                                                                          ),
+                                                                        ),
+                                                                      ),
+                                                                      Text(
+                                                                        tab.title.isEmpty
+                                                                            ? 'New Tab'
+                                                                            : tab.title,
+                                                                        maxLines:
+                                                                            1,
+                                                                        overflow:
+                                                                            TextOverflow.ellipsis,
+                                                                        style:
+                                                                            TextStyle(
+                                                                          color:
+                                                                              AppTheme.textPrimaryOf(isDark),
+                                                                          fontSize:
+                                                                              12,
+                                                                          fontWeight:
+                                                                              FontWeight.bold,
+                                                                        ),
+                                                                      ),
+                                                                      const SizedBox(
+                                                                          height:
+                                                                              2),
+                                                                      Text(
+                                                                        tab.isHome
+                                                                            ? 'Dashboard'
+                                                                            : tab.url,
+                                                                        maxLines:
+                                                                            1,
+                                                                        overflow:
+                                                                            TextOverflow.ellipsis,
+                                                                        style:
+                                                                            TextStyle(
+                                                                          color:
+                                                                              AppTheme.textMutedOf(isDark),
+                                                                          fontSize:
+                                                                              11,
+                                                                          fontFamily:
+                                                                              'monospace',
+                                                                        ),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                );
+                                                              },
+                                                            ),
+                                                          ],
                                                         ),
                                                       ),
                                                     ),
-                                                    const SizedBox(height: 6),
-                                                    Padding(
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                        horizontal: 10,
-                                                      ),
-                                                      child: Text(
-                                                        tab.isHome
-                                                            ? 'Dashboard'
-                                                            : tab.url,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                          color: isDark
-                                                              ? AppTheme
-                                                                  .textMuted
-                                                              : AppTheme
-                                                                  .lightTextMuted,
-                                                          fontSize: 12,
-                                                          fontFamily:
-                                                              'monospace',
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    const SizedBox(height: 10),
                                                   ],
                                                 ),
                                               ),
@@ -1316,12 +1425,13 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                         borderRadius: BorderRadius.circular(12),
                         child: InkWell(
                           onTap: () {
-                            lightPulse(settings);
+                            HapticHelper.selectionClick(settings);
                             _switchTab(index);
                           },
                           borderRadius: BorderRadius.circular(12),
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
+                            duration: DmxMotion.effectiveDuration(
+                                context, DmxMotion.base),
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 8),
                             decoration: BoxDecoration(
@@ -1456,18 +1566,21 @@ mixin _TabsMixin on _BrowserScreenStateBase {
             label: 'Tab: ${tab.stripLabel}',
             child: GestureDetector(
               onTap: () {
-                triggerHaptic(settings);
+                HapticHelper.selectionClick(settings);
                 _switchTab(index);
               },
               onLongPress: () => _showTabStripMenu(context, index),
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
-                padding: const EdgeInsets.only(left: 10, right: 4),
+                duration: DmxMotion.effectiveDuration(context, DmxMotion.fast),
+                margin:
+                    const EdgeInsetsDirectional.only(end: 6, top: 4, bottom: 4),
+                padding: const EdgeInsetsDirectional.only(start: 10, end: 4),
                 decoration: BoxDecoration(
                   color: isActive
                       ? accent.withValues(alpha: 0.12)
-                      : (isDark ? AppTheme.glassSurface : AppTheme.lightGlassBg),
+                      : (isDark
+                          ? AppTheme.glassSurface
+                          : AppTheme.lightGlassBg),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color: isActive

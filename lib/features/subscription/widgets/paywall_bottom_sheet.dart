@@ -4,9 +4,11 @@ import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/domain/subscription/subscription_plan.dart';
 import '../../../core/services/subscription/subscription_service.dart';
+import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
+import '../../settings/provider/settings_provider.dart';
 import '../provider/subscription_provider.dart';
 import '../screens/subscription_screen.dart';
 
@@ -113,7 +115,7 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
       showHeaderDivider: false,
       isDark: isDark,
       accentColor: accent,
-      padding: const EdgeInsets.fromLTRB(
+      padding: const EdgeInsetsDirectional.fromSTEB(
         DmxTokens.sheetHorizontalPadding,
         4,
         DmxTokens.sheetHorizontalPadding,
@@ -163,7 +165,7 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
                   tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
                   icon: Icon(Icons.close_rounded, size: 20, color: textMuted),
                   style: IconButton.styleFrom(
-                    minimumSize: const Size(38, 38),
+                    minimumSize: const Size(48, 48),
                     backgroundColor: isDark
                         ? AppTheme.surfaceRaised.withValues(alpha: 0.7)
                         : AppTheme.lightBgSunken.withValues(alpha: 0.9),
@@ -304,7 +306,7 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
       children: [
         Divider(height: 1, thickness: 0.8, color: dividerColor),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -442,6 +444,7 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
       onTap: isPurchasing
           ? null
           : () {
+              HapticHelper.selectionClick(SettingsProvider.instance);
               setState(() {
                 _selectedPlan = plan;
                 _purchaseSucceeded = false;
@@ -450,8 +453,8 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
               provider?.selectPlan(plan);
             },
       child: AnimatedContainer(
-        duration: AppTheme.motionFast,
-        curve: AppTheme.motionCurve,
+        duration: DmxMotion.effectiveDuration(context, DmxMotion.fast),
+        curve: DmxMotion.standard,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
           color: isSelected
@@ -575,6 +578,7 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
     BuildContext context,
     SubscriptionProvider? provider,
   ) async {
+    HapticHelper.mediumImpact(SettingsProvider.instance);
     if (provider != null) {
       if (provider.isPurchasing) return;
       provider.selectPlan(_selectedPlan);

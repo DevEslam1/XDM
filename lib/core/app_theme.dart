@@ -53,10 +53,10 @@ class AppTheme {
   static const Color lightGlassBorder = Color(0x14000000);
 
   // ── Accents ──
-  static const Color neonBlue = Color(0xFF3B82F6);
-  static const Color neonViolet = Color(0xFF8B5CF6);
+  static const Color neonBlue = Color(0xFF5B93F8);
+  static const Color neonViolet = Color(0xFF9B6FF8);
   static const Color neonGreen = Color(0xFF10B981);
-  static const Color neonRed = Color(0xFFEF4444);
+  static const Color neonRed = Color(0xFFF25C5C);
   static const Color neonAmber = Color(0xFFF59E0B);
   static const Color neonYellow = Color(0xFFFACC15);
   static const Color neonCyan = Color(0xFF22D3EE);
@@ -65,10 +65,10 @@ class AppTheme {
   static const Color lightNeonGreen = Color(0xFF047857);
   static const Color lightNeonRed = Color(0xFFC21F1F);
   static const Color lightNeonAmber = Color(0xFFB45309);
-  static const Color lightNeonYellow = Color(0xFFA16207);
+  static const Color lightNeonYellow = Color(0xFF975B06);
   static const Color lightNeonCyan = Color(0xFF0E7490);
   static const Color neonOrange = Color(0xFFF97316);
-  static const Color lightNeonOrange = Color(0xFFEA580C);
+  static const Color lightNeonOrange = Color(0xFFC2410C);
   static const Color accentMagenta = Color(0xFFF15BB5);
   static const Color lightAccentMagenta = Color(0xFFC0267D);
 
@@ -86,10 +86,10 @@ class AppTheme {
   // ── Text ──
   static const Color textPrimary = Color(0xFFF2F4F8);
   static const Color textSecondary = Color(0xFF9AA3B5);
-  static const Color textMuted = Color(0xFF5F6B82);
+  static const Color textMuted = Color(0xFF838EA3);
   static const Color lightTextPrimary = Color(0xFF101828);
   static const Color lightTextSecondary = Color(0xFF475467);
-  static const Color lightTextMuted = Color(0xFF8A94A6);
+  static const Color lightTextMuted = Color(0xFF5E6A7E);
 
   // ── Accessibility: focus & contrast ──
   /// High-visibility focus ring (keyboard / screen-reader focus).

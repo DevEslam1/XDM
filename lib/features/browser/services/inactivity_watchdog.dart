@@ -43,7 +43,8 @@ class InactivityWatchdog {
       // on next onResumed() instead of permanently staying idle.
       _needsRearm = true;
       _pendingOnTimeout = onTimeout;
-      _log.fine('[BrowserWatchdog] resetTimer disarmed (not mounted), will re-arm on resume.');
+      _log.fine(
+          '[BrowserWatchdog] resetTimer disarmed (not mounted), will re-arm on resume.');
       return;
     }
     _needsRearm = false;
@@ -71,9 +72,12 @@ class InactivityWatchdog {
       _inactivityTimer = Timer(inactivityDuration, () {
         cb();
       });
-    } else if (_inactivityTimer == null && _pendingOnTimeout != null && !_isHibernating) {
+    } else if (_inactivityTimer == null &&
+        _pendingOnTimeout != null &&
+        !_isHibernating) {
       // Edge: timer was cancelled externally but we still have a pending callback.
-      _log.fine('[BrowserWatchdog] Re-scheduling idle timer on resume (no active timer).');
+      _log.fine(
+          '[BrowserWatchdog] Re-scheduling idle timer on resume (no active timer).');
       final cb = _pendingOnTimeout!;
       _inactivityTimer = Timer(inactivityDuration, () {
         cb();

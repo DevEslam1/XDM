@@ -119,6 +119,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
   bool _isMetadataResolved = false;
   bool _isResolvingLink = false;
   bool _isSubmitting = false;
+  String? _submitError;
   String _resolvedFileName = '';
   int _resolvedFileSize = 0;
   int? _resolvedTorrentId;
@@ -505,8 +506,11 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                   isDark: isDark,
                   suffixIcon: IconButton(
                     padding: EdgeInsets.zero,
+                    tooltip: _obscureAuthPassword
+                        ? (isRtl ? 'إظهار كلمة المرور' : 'Show password')
+                        : (isRtl ? 'إخفاء كلمة المرور' : 'Hide password'),
                     constraints:
-                        const BoxConstraints(minWidth: 36, minHeight: 36),
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
                     icon: Icon(
                       _obscureAuthPassword
                           ? Icons.visibility_off_rounded
@@ -616,7 +620,8 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
         ),
         IconButton(
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          tooltip: isRtl ? 'إزالة الترويسة' : 'Remove header',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           icon: Icon(Icons.close_rounded, size: 16, color: mutedClr),
           onPressed: () => setState(() {
             row.dispose();
@@ -997,163 +1002,593 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
 
   Future<void> _handleDuplicateOrSubmit() async {
     if (_isSubmitting) return;
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _submitError = null;
+    });
     try {
       final settings = context.read<SettingsProvider>();
-    final isDark = settings.isDarkMode;
-    final isRtl = L10n.isRtl(context);
-    final provider = context.read<DownloadProvider>();
-    final redClr = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
-    final blueClr = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
-    final urls = _urlController.text
-        .split(RegExp(r'[\r\n]+'))
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .toList();
-    if (urls.length > 1) {
-      var addedCount = 0;
-      var duplicateCount = 0;
-      var invalidCount = 0;
-      String? bulkQualityPreset;
+      final isDark = settings.isDarkMode;
+      final isRtl = L10n.isRtl(context);
+      final provider = context.read<DownloadProvider>();
+      final redClr = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
+      final blueClr = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
+      final urls = _urlController.text
+          .split(RegExp(r'[\r\n]+'))
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      if (urls.length > 1) {
+        var addedCount = 0;
+        var duplicateCount = 0;
+        var invalidCount = 0;
+        var failedCount = 0;
+        final failedUrls = <String>[];
+        String? bulkQualityPreset;
 
-      final firstExtractable = urls.firstWhere(
-        (u) => YoutubeService.isExtractableMediaUrl(u),
-        orElse: () => '',
-      );
-      if (firstExtractable.isNotEmpty && mounted) {
-        final chosenStream =
-            await MediaQualitySheet.show(context, firstExtractable);
-        if (!mounted) return;
-        if (chosenStream == null) {
-          // User explicitly dismissed quality selection — abort bulk batch
-          if (mounted) setState(() => _isSubmitting = false);
-          return;
+        final firstExtractable = urls.firstWhere(
+          (u) => YoutubeService.isExtractableMediaUrl(u),
+          orElse: () => '',
+        );
+        if (firstExtractable.isNotEmpty && mounted) {
+          final chosenStream =
+              await MediaQualitySheet.show(context, firstExtractable);
+          if (!mounted) return;
+          if (chosenStream == null) {
+            // User explicitly dismissed quality selection — abort bulk batch
+            if (mounted) setState(() => _isSubmitting = false);
+            return;
+          }
+          final streamType = chosenStream['type'] as String? ?? 'muxed';
+          bulkQualityPreset = streamType == 'audio'
+              ? 'audio_only'
+              : chosenStream['quality'] as String?;
         }
-        final streamType = chosenStream['type'] as String? ?? 'muxed';
-        bulkQualityPreset = streamType == 'audio'
-            ? 'audio_only'
-            : chosenStream['quality'] as String?;
-      }
 
-      for (final singleUrl in urls) {
-        if (!isValidTransmissionUrl(singleUrl)) {
-          invalidCount++;
-          continue;
-        }
-        if (AddDownloadDialog.wasRecentlyAdded(singleUrl)) {
-          duplicateCount++;
-          continue;
-        }
-        // FIX(H-16): Pace bulk imports to respect the backend rate limiter.
-        // Without a delay between requests, pasting ~30+ YouTube links
-        // guarantees mid-batch BackendRateLimitException failures.
-        if (addedCount > 0) {
-          await Future.delayed(const Duration(milliseconds: 500));
-        }
-        final enteredName = _nameController.text.trim();
-        final enteredExt = _extController.text.trim();
-        final String fullName = _composeFullName(enteredName, enteredExt);
-        String singleName;
-        if (fullName.isNotEmpty) {
-          final safeName = safeFileName(fullName);
-          final ext = p.extension(safeName);
-          final base = p.basenameWithoutExtension(safeName);
-          singleName = addedCount > 0 ? '${base}_$addedCount$ext' : safeName;
-        } else {
-          singleName = fileNameFromUrl(singleUrl);
-        }
-        try {
-          if (YoutubeService.isExtractableMediaUrl(singleUrl)) {
-            try {
-              final streams =
-                  await YoutubeService.getStreamsForAnyUrl(singleUrl);
-              if (streams != null && streams.isNotEmpty) {
-                final Map<String, dynamic> bestStream;
-                if (bulkQualityPreset != null) {
-                  bestStream = _pickBulkStream(streams, bulkQualityPreset);
-                } else {
-                  bestStream = streams.first;
-                }
-                final streamUrl =
-                    (bestStream['src'] ?? bestStream['url'] ?? '') as String;
-                final title =
-                    bestStream['title'] as String? ?? 'Video Download';
-                final ext = bestStream['ext'] as String? ?? 'mp4';
-                final sName = safeFileName('$title.$ext');
-                await provider.addDownload(
-                  name: sName,
-                  url: streamUrl,
-                  size: (bestStream['size'] as num?)?.toInt() ?? 0,
-                  category: bestStream['type'] == 'audio' ? 'Audio' : 'Video',
-                  savePath: _pathController.text.trim().isNotEmpty
-                      ? _pathController.text.trim()
-                      : settings.customDownloadPath ?? '',
-                  threadCount: _selectedThreads,
-                  downloadPageUrl: singleUrl,
-                  youtubeQualityPreset:
-                      bulkQualityPreset ?? bestStream['quality'] as String?,
-                  mergedAudioUrl: bestStream['audioSrc'] as String?,
-                  audioSize: (bestStream['audioSize'] as num?)?.toInt() ?? 0,
-                  thumbnailUrl: bestStream['thumbnailUrl'] as String?,
-                  authUsername: _authUsernameOrNull,
-                  authPassword: _authPasswordOrNull,
-                  customHeaders: _collectCustomHeaders(),
-                );
-                addedCount++;
-                AddDownloadDialog.recordAddedUrl(singleUrl);
-                continue;
-              }
-            } catch (e, st) {
-              debugPrint(
-                '[AddDownloadDialog] Bulk media extract failed for $singleUrl: $e\n$st',
-              );
-              // FIX(H-16): When rate-limited, wait the indicated retry-after
-              // window and retry once instead of silently dropping the URL.
-              if (e is BackendRateLimitException &&
-                  e.retryAfterSeconds != null) {
-                await Future.delayed(
-                  Duration(seconds: e.retryAfterSeconds!),
-                );
-                try {
-                  final retryStreams =
-                      await YoutubeService.getStreamsForAnyUrl(singleUrl);
-                  if (retryStreams != null && retryStreams.isNotEmpty) {
-                    // Use the first stream as best-effort
-                    final stream = retryStreams.first;
-                    final streamUrl =
-                        (stream['src'] ?? stream['url'] ?? '') as String;
-                    final title =
-                        stream['title'] as String? ?? 'Video Download';
-                    final ext = stream['ext'] as String? ?? 'mp4';
-                    final sName = safeFileName('$title.$ext');
-                    await provider.addDownload(
-                      name: sName,
-                      url: streamUrl,
-                      size: (stream['size'] as num?)?.toInt() ?? 0,
-                      category: stream['type'] == 'audio' ? 'Audio' : 'Video',
-                      savePath: _pathController.text.trim().isNotEmpty
-                          ? _pathController.text.trim()
-                          : settings.customDownloadPath ?? '',
-                      threadCount: _selectedThreads,
-                      downloadPageUrl: singleUrl,
-                      authUsername: _authUsernameOrNull,
-                      authPassword: _authPasswordOrNull,
-                      customHeaders: _collectCustomHeaders(),
-                    );
-                    addedCount++;
-                    AddDownloadDialog.recordAddedUrl(singleUrl);
-                    continue;
+        for (final singleUrl in urls) {
+          if (!isValidTransmissionUrl(singleUrl)) {
+            invalidCount++;
+            continue;
+          }
+          if (AddDownloadDialog.wasRecentlyAdded(singleUrl)) {
+            duplicateCount++;
+            continue;
+          }
+          // FIX(H-16): Pace bulk imports to respect the backend rate limiter.
+          // Without a delay between requests, pasting ~30+ YouTube links
+          // guarantees mid-batch BackendRateLimitException failures.
+          if (addedCount > 0) {
+            await Future.delayed(const Duration(milliseconds: 500));
+          }
+          final enteredName = _nameController.text.trim();
+          final enteredExt = _extController.text.trim();
+          final String fullName = _composeFullName(enteredName, enteredExt);
+          String singleName;
+          if (fullName.isNotEmpty) {
+            final safeName = safeFileName(fullName);
+            final ext = p.extension(safeName);
+            final base = p.basenameWithoutExtension(safeName);
+            singleName = addedCount > 0 ? '${base}_$addedCount$ext' : safeName;
+          } else {
+            singleName = fileNameFromUrl(singleUrl);
+          }
+          try {
+            if (YoutubeService.isExtractableMediaUrl(singleUrl)) {
+              try {
+                final streams =
+                    await YoutubeService.getStreamsForAnyUrl(singleUrl);
+                if (streams != null && streams.isNotEmpty) {
+                  final Map<String, dynamic> bestStream;
+                  if (bulkQualityPreset != null) {
+                    bestStream = _pickBulkStream(streams, bulkQualityPreset);
+                  } else {
+                    bestStream = streams.first;
                   }
-                } catch (_) {
-                  // Give up after rate-limit retry; fall through to raw URL
+                  final streamUrl =
+                      (bestStream['src'] ?? bestStream['url'] ?? '') as String;
+                  final title =
+                      bestStream['title'] as String? ?? 'Video Download';
+                  final ext = bestStream['ext'] as String? ?? 'mp4';
+                  final sName = safeFileName('$title.$ext');
+                  await provider.addDownload(
+                    name: sName,
+                    url: streamUrl,
+                    size: (bestStream['size'] as num?)?.toInt() ?? 0,
+                    category: bestStream['type'] == 'audio' ? 'Audio' : 'Video',
+                    savePath: _pathController.text.trim().isNotEmpty
+                        ? _pathController.text.trim()
+                        : settings.customDownloadPath ?? '',
+                    threadCount: _selectedThreads,
+                    downloadPageUrl: singleUrl,
+                    youtubeQualityPreset:
+                        bulkQualityPreset ?? bestStream['quality'] as String?,
+                    mergedAudioUrl: bestStream['audioSrc'] as String?,
+                    audioSize: (bestStream['audioSize'] as num?)?.toInt() ?? 0,
+                    thumbnailUrl: bestStream['thumbnailUrl'] as String?,
+                    authUsername: _authUsernameOrNull,
+                    authPassword: _authPasswordOrNull,
+                    customHeaders: _collectCustomHeaders(),
+                  );
+                  addedCount++;
+                  AddDownloadDialog.recordAddedUrl(singleUrl);
+                  continue;
+                }
+              } catch (e, st) {
+                debugPrint(
+                  '[AddDownloadDialog] Bulk media extract failed for $singleUrl: $e\n$st',
+                );
+                // FIX(H-16): When rate-limited, wait the indicated retry-after
+                // window and retry once instead of silently dropping the URL.
+                if (e is BackendRateLimitException &&
+                    e.retryAfterSeconds != null) {
+                  await Future.delayed(
+                    Duration(seconds: e.retryAfterSeconds!),
+                  );
+                  try {
+                    final retryStreams =
+                        await YoutubeService.getStreamsForAnyUrl(singleUrl);
+                    if (retryStreams != null && retryStreams.isNotEmpty) {
+                      // Use the first stream as best-effort
+                      final stream = retryStreams.first;
+                      final streamUrl =
+                          (stream['src'] ?? stream['url'] ?? '') as String;
+                      final title =
+                          stream['title'] as String? ?? 'Video Download';
+                      final ext = stream['ext'] as String? ?? 'mp4';
+                      final sName = safeFileName('$title.$ext');
+                      await provider.addDownload(
+                        name: sName,
+                        url: streamUrl,
+                        size: (stream['size'] as num?)?.toInt() ?? 0,
+                        category: stream['type'] == 'audio' ? 'Audio' : 'Video',
+                        savePath: _pathController.text.trim().isNotEmpty
+                            ? _pathController.text.trim()
+                            : settings.customDownloadPath ?? '',
+                        threadCount: _selectedThreads,
+                        downloadPageUrl: singleUrl,
+                        authUsername: _authUsernameOrNull,
+                        authPassword: _authPasswordOrNull,
+                        customHeaders: _collectCustomHeaders(),
+                      );
+                      addedCount++;
+                      AddDownloadDialog.recordAddedUrl(singleUrl);
+                      continue;
+                    }
+                  } catch (_) {
+                    // Give up after rate-limit retry; fall through to raw URL
+                  }
                 }
               }
             }
+            await provider.addDownload(
+              name: singleName,
+              url: singleUrl,
+              size: _isMetadataResolved ? _resolvedFileSize : 0,
+              category: _selectedCategory == 'Auto' ? '' : _selectedCategory,
+              savePath: _pathController.text.trim(),
+              threadCount: _selectedThreads,
+              scheduledAt: _isScheduled ? _scheduledDateTime : null,
+              torrentFiles: _torrentFiles.isNotEmpty ? _torrentFiles : null,
+              downloadPageUrl:
+                  widget.downloadPageUrl ?? _referrerController.text.trim(),
+              youtubeQualityPreset: _resolvedYoutubeQualityPreset,
+              torrentId: _resolvedTorrentId,
+              mergedAudioUrl: _resolvedAudioUrl,
+              audioSize: _resolvedAudioSize ?? 0,
+              thumbnailUrl: _resolvedThumbnailUrl,
+              authUsername: _authUsernameOrNull,
+              authPassword: _authPasswordOrNull,
+              customHeaders: _collectCustomHeaders(),
+            );
+            if (provider.lastError != null) {
+              failedCount++;
+              failedUrls.add(singleUrl);
+              continue;
+            }
+            addedCount++;
+            AddDownloadDialog.recordAddedUrl(singleUrl);
+          } catch (e) {
+            failedCount++;
+            failedUrls.add(singleUrl);
+            if (!mounted) return;
+            ThemedSnackbar.show(
+              context,
+              message: '$singleUrl: $e',
+              color: redClr,
+              icon: Icons.error_outline,
+              isDarkMode: isDark,
+            );
           }
+        }
+        if (!mounted) return;
+        final dupParts = <String>[];
+        if (duplicateCount > 0) {
+          dupParts.add(isRtl
+              ? '$duplicateCount مكرر'
+              : '$duplicateCount duplicate${duplicateCount != 1 ? 's' : ''}');
+        }
+        if (invalidCount > 0) {
+          dupParts
+              .add(isRtl ? '$invalidCount غير صالح' : '$invalidCount invalid');
+        }
+        if (failedCount > 0) {
+          final summary = isRtl
+              ? 'تمت إضافة $addedCount، فشل $failedCount — اضغط إعادة المحاولة'
+              : '$addedCount added, $failedCount failed';
+          setState(() {
+            _submitError = summary;
+            if (failedUrls.isNotEmpty) {
+              _urlController.text = failedUrls.join('\n');
+            }
+            _isSubmitting = false;
+          });
+          ThemedSnackbar.show(
+            context,
+            message: summary,
+            color: redClr,
+            icon: Icons.error_outline,
+            isDarkMode: isDark,
+          );
+        } else if (addedCount > 0) {
+          final dupMsg = dupParts.isNotEmpty
+              ? (isRtl
+                  ? ' (${dupParts.join('، ')} تم تخطيه)'
+                  : ' (${dupParts.join(', ')} skipped)')
+              : '';
+          ThemedSnackbar.show(
+            context,
+            message: (isRtl
+                    ? 'تم إضافة $addedCount رابط'
+                    : '$addedCount URLs added') +
+                dupMsg,
+            color: isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+            icon: Icons.check_circle_outline,
+            isDarkMode: isDark,
+          );
+          if (mounted) setState(() => _isSubmitting = false);
+          Navigator.pop(context);
+        } else if (dupParts.isNotEmpty) {
+          ThemedSnackbar.show(
+            context,
+            message: isRtl
+                ? 'تم تخطي ${dupParts.join('، ')}'
+                : 'Skipped ${dupParts.join(', ')}',
+            color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+            icon: Icons.info_outline,
+            isDarkMode: isDark,
+          );
+          if (mounted) setState(() => _isSubmitting = false);
+        }
+        return;
+      }
+      final singleUrl = urls.isNotEmpty ? urls.first : '';
+      if (urls.length == 1 &&
+          YoutubeService.isExtractableMediaUrl(singleUrl) &&
+          !_isMetadataResolved) {
+        if (mounted) setState(() => _isSubmitting = false);
+        await _resolveLinkMetadata();
+        return;
+      }
+      final enteredName = _nameController.text.trim();
+      final enteredExt = _extController.text.trim();
+      final String fullEnteredName = _composeFullName(enteredName, enteredExt);
+      final finalFileName = fullEnteredName.isNotEmpty
+          ? safeFileName(fullEnteredName)
+          : fileNameFromUrl(singleUrl);
+      final int finalSize = _isMetadataResolved ? _resolvedFileSize : 0;
+      DownloadTask? duplicateTask;
+      final trimmedUrl = singleUrl.trim();
+      for (final task in provider.tasks) {
+        final normalizedTaskUrl =
+            task.url.trim().toLowerCase().replaceAll(RegExp(r'/+$'), '');
+        final normalizedNewUrl =
+            trimmedUrl.toLowerCase().replaceAll(RegExp(r'/+$'), '');
+        final isSameUrl = normalizedTaskUrl == normalizedNewUrl;
+        final isSameNameAndSize = finalSize > 0 &&
+            task.fileName.toLowerCase() == finalFileName.toLowerCase() &&
+            task.fileSize == finalSize;
+        if (isSameUrl || isSameNameAndSize) {
+          duplicateTask = task;
+          break;
+        }
+      }
+      if (duplicateTask != null) {
+        await showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) {
+            return AlertDialog(
+              backgroundColor:
+                  isDark ? AppTheme.surface : AppTheme.lightSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: BorderSide(
+                  color:
+                      isDark ? AppTheme.glassBorder : AppTheme.lightGlassBorder,
+                ),
+              ),
+              title: Text(
+                isRtl ? 'ملف مكرر' : 'DUPLICATE',
+                style: TextStyle(
+                  color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              content: Text(
+                isRtl
+                    ? 'يوجد ملف بنفس الاسم والحجم. اختر إجراء:'
+                    : 'A file with the same name and size exists. Choose an action:',
+                style: TextStyle(
+                  color: isDark
+                      ? AppTheme.textSecondary
+                      : AppTheme.lightTextSecondary,
+                  fontSize: 13,
+                ),
+              ),
+              actionsAlignment: MainAxisAlignment.center,
+              actionsOverflowButtonSpacing: 8,
+              actions: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: blueClr.withValues(alpha: 0.1),
+                    side: BorderSide(color: blueClr),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () async {
+                    triggerHaptic(settings);
+                    Navigator.pop(dialogContext);
+                    try {
+                      await provider.updateTaskUrlAndResume(
+                        duplicateTask!.id,
+                        singleUrl,
+                      );
+                      if (!mounted) return;
+                      if (!context.mounted) return;
+                      ThemedSnackbar.show(
+                        context,
+                        message: isRtl ? 'تم تحديث الرابط' : 'Link updated',
+                        color: isDark
+                            ? AppTheme.neonGreen
+                            : AppTheme.lightNeonGreen,
+                        icon: Icons.check_circle_outline,
+                        isDarkMode: isDark,
+                      );
+                      if (mounted) setState(() => _isSubmitting = false);
+                      Navigator.pop(context);
+                    } catch (e) {
+                      if (!mounted) return;
+                      if (!context.mounted) return;
+                      ThemedSnackbar.show(
+                        context,
+                        message: e.toString(),
+                        color: redClr,
+                        icon: Icons.error_outline,
+                        isDarkMode: isDark,
+                      );
+                      if (mounted) setState(() => _isSubmitting = false);
+                    }
+                  },
+                  child: Text(
+                    isRtl ? 'تحديث الرابط' : 'UPDATE LINK',
+                    style: TextStyle(
+                      color: blueClr,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: (isDark
+                            ? AppTheme.neonViolet
+                            : AppTheme.lightNeonViolet)
+                        .withValues(alpha: 0.1),
+                    side: BorderSide(
+                      color: isDark
+                          ? AppTheme.neonViolet
+                          : AppTheme.lightNeonViolet,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () async {
+                    triggerHaptic(settings);
+                    final confirmed = await showDialog<bool>(
+                      context: dialogContext,
+                      builder: (ctx) => AlertDialog(
+                        backgroundColor:
+                            isDark ? AppTheme.surface : AppTheme.lightSurface,
+                        title: Text(
+                          isRtl ? 'تأكيد البدء من جديد' : 'Confirm Restart',
+                          style: TextStyle(
+                              color: isDark
+                                  ? AppTheme.neonRed
+                                  : AppTheme.lightNeonRed),
+                        ),
+                        content: Text(
+                          isRtl
+                              ? 'سيتم حذف التقدم الحالي والبدء من الصفر. هل أنت متأكد؟'
+                              : 'This will clear all existing progress and restart from zero. Are you sure?',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: Text(isRtl ? 'إلغاء' : 'Cancel'),
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: (isDark
+                                      ? AppTheme.neonRed
+                                      : AppTheme.lightNeonRed)
+                                  .withValues(alpha: 0.2),
+                            ),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: Text(
+                              isRtl ? 'نعم، ابدأ من جديد' : 'Yes, Start Over',
+                              style: TextStyle(
+                                  color: isDark
+                                      ? AppTheme.neonRed
+                                      : AppTheme.lightNeonRed),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true) return;
+                    if (!dialogContext.mounted) return;
+                    Navigator.pop(dialogContext);
+                    try {
+                      await provider.startOverTask(
+                          duplicateTask!.id, singleUrl);
+                      if (!mounted) return;
+                      if (!context.mounted) return;
+                      ThemedSnackbar.show(
+                        context,
+                        message: isRtl ? 'بدأ من جديد' : 'Started over',
+                        color: isDark
+                            ? AppTheme.neonGreen
+                            : AppTheme.lightNeonGreen,
+                        icon: Icons.refresh,
+                        isDarkMode: isDark,
+                      );
+                      if (mounted) setState(() => _isSubmitting = false);
+                      Navigator.pop(context);
+                    } catch (e) {
+                      if (!mounted) return;
+                      if (!context.mounted) return;
+                      ThemedSnackbar.show(
+                        context,
+                        message: e.toString(),
+                        color: redClr,
+                        icon: Icons.error_outline,
+                        isDarkMode: isDark,
+                      );
+                      if (mounted) setState(() => _isSubmitting = false);
+                    }
+                  },
+                  child: Text(
+                    isRtl ? 'بدء من جديد' : 'START OVER',
+                    style: TextStyle(
+                      color: isDark
+                          ? AppTheme.neonViolet
+                          : AppTheme.lightNeonViolet,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor:
+                        (isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen)
+                            .withValues(alpha: 0.1),
+                    side: BorderSide(
+                      color:
+                          isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () async {
+                    triggerHaptic(settings);
+                    Navigator.pop(dialogContext);
+                    String numberedName = finalFileName;
+                    final ext = p.extension(finalFileName);
+                    final base = p.basenameWithoutExtension(finalFileName);
+                    var counter = 1;
+                    while (true) {
+                      final candidate = '${base}_$counter$ext';
+                      final exists = provider.tasks.any(
+                        (t) =>
+                            t.fileName.toLowerCase() == candidate.toLowerCase(),
+                      );
+                      if (!exists) {
+                        numberedName = candidate;
+                        break;
+                      }
+                      counter++;
+                    }
+                    try {
+                      await provider.addDownload(
+                        name: numberedName,
+                        url: singleUrl,
+                        size: finalSize,
+                        category: _selectedCategory == 'Auto'
+                            ? ''
+                            : _selectedCategory,
+                        savePath: _pathController.text.trim(),
+                        threadCount: _selectedThreads,
+                        scheduledAt: _isScheduled ? _scheduledDateTime : null,
+                        torrentFiles:
+                            _torrentFiles.isNotEmpty ? _torrentFiles : null,
+                        downloadPageUrl: widget.downloadPageUrl ??
+                            _referrerController.text.trim(),
+                        youtubeQualityPreset: _resolvedYoutubeQualityPreset,
+                        torrentId: _resolvedTorrentId,
+                        mergedAudioUrl: _resolvedAudioUrl,
+                        audioSize: _resolvedAudioSize ?? 0,
+                        thumbnailUrl: _resolvedThumbnailUrl,
+                        authUsername: _authUsernameOrNull,
+                        authPassword: _authPasswordOrNull,
+                        customHeaders: _collectCustomHeaders(),
+                      );
+                      if (!mounted) return;
+                      if (!context.mounted) return;
+                      AddDownloadDialog.recordAddedUrl(singleUrl);
+                      if (mounted) setState(() => _isSubmitting = false);
+                      Navigator.pop(context);
+                    } catch (e) {
+                      if (!mounted) return;
+                      if (!context.mounted) return;
+                      ThemedSnackbar.show(
+                        context,
+                        message: e.toString(),
+                        color: redClr,
+                        icon: Icons.error_outline,
+                        isDarkMode: isDark,
+                      );
+                      if (mounted) setState(() => _isSubmitting = false);
+                    }
+                  },
+                  child: Text(
+                    isRtl ? 'إضافة كملف مرقم' : 'ADD NUMBERED',
+                    style: TextStyle(
+                      color:
+                          isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    triggerHaptic(settings);
+                    if (mounted) setState(() => _isSubmitting = false);
+                    Navigator.pop(dialogContext);
+                  },
+                  child: Text(
+                    L10n.of(context, 'cancel_btn'),
+                    style: TextStyle(
+                      color:
+                          isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      } else {
+        try {
           await provider.addDownload(
-            name: singleName,
+            name: finalFileName,
             url: singleUrl,
-            size: _isMetadataResolved ? _resolvedFileSize : 0,
+            size: finalSize,
             category: _selectedCategory == 'Auto' ? '' : _selectedCategory,
             savePath: _pathController.text.trim(),
             threadCount: _selectedThreads,
@@ -1170,435 +1605,51 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
             authPassword: _authPasswordOrNull,
             customHeaders: _collectCustomHeaders(),
           );
-          addedCount++;
-          AddDownloadDialog.recordAddedUrl(singleUrl);
-        } catch (e) {
           if (!mounted) return;
+          if (!context.mounted) return;
+          if (provider.lastError != null) {
+            setState(() {
+              _submitError = provider.lastError;
+              _isSubmitting = false;
+            });
+            ThemedSnackbar.show(
+              context,
+              message: provider.lastError!,
+              color: redClr,
+              icon: Icons.error_outline,
+              isDarkMode: isDark,
+            );
+            return;
+          }
+          AddDownloadDialog.recordAddedUrl(singleUrl);
+          mediumPulse(context.read<SettingsProvider>());
           ThemedSnackbar.show(
             context,
-            message: '$singleUrl: $e',
-            color: redClr,
-            icon: Icons.error_outline,
-            isDarkMode: isDark,
-          );
-        }
-      }
-      if (!mounted) return;
-      final dupParts = <String>[];
-      if (duplicateCount > 0) {
-        dupParts.add(isRtl
-            ? '$duplicateCount مكرر'
-            : '$duplicateCount duplicate${duplicateCount != 1 ? 's' : ''}');
-      }
-      if (invalidCount > 0) {
-        dupParts
-            .add(isRtl ? '$invalidCount غير صالح' : '$invalidCount invalid');
-      }
-      if (addedCount > 0) {
-        final dupMsg = dupParts.isNotEmpty
-            ? (isRtl
-                ? ' (${dupParts.join('، ')} تم تخطيه)'
-                : ' (${dupParts.join(', ')} skipped)')
-            : '';
-        ThemedSnackbar.show(
-          context,
-          message:
-              (isRtl ? 'تم إضافة $addedCount رابط' : '$addedCount URLs added') +
-                  dupMsg,
-          color: isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-          icon: Icons.check_circle_outline,
-          isDarkMode: isDark,
-        );
-        if (mounted) setState(() => _isSubmitting = false);
-        Navigator.pop(context);
-      } else if (dupParts.isNotEmpty) {
-        ThemedSnackbar.show(
-          context,
-          message: isRtl
-              ? 'تم تخطي ${dupParts.join('، ')}'
-              : 'Skipped ${dupParts.join(', ')}',
-          color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-          icon: Icons.info_outline,
-          isDarkMode: isDark,
-        );
-        if (mounted) setState(() => _isSubmitting = false);
-      }
-      return;
-    }
-    final singleUrl = urls.isNotEmpty ? urls.first : '';
-    if (urls.length == 1 &&
-        YoutubeService.isExtractableMediaUrl(singleUrl) &&
-        !_isMetadataResolved) {
-      if (mounted) setState(() => _isSubmitting = false);
-      await _resolveLinkMetadata();
-      return;
-    }
-    final enteredName = _nameController.text.trim();
-    final enteredExt = _extController.text.trim();
-    final String fullEnteredName = _composeFullName(enteredName, enteredExt);
-    final finalFileName = fullEnteredName.isNotEmpty
-        ? safeFileName(fullEnteredName)
-        : fileNameFromUrl(singleUrl);
-    final int finalSize = _isMetadataResolved ? _resolvedFileSize : 0;
-    DownloadTask? duplicateTask;
-    final trimmedUrl = singleUrl.trim();
-    for (final task in provider.tasks) {
-      final normalizedTaskUrl =
-          task.url.trim().toLowerCase().replaceAll(RegExp(r'/+$'), '');
-      final normalizedNewUrl =
-          trimmedUrl.toLowerCase().replaceAll(RegExp(r'/+$'), '');
-      final isSameUrl = normalizedTaskUrl == normalizedNewUrl;
-      final isSameNameAndSize = finalSize > 0 &&
-          task.fileName.toLowerCase() == finalFileName.toLowerCase() &&
-          task.fileSize == finalSize;
-      if (isSameUrl || isSameNameAndSize) {
-        duplicateTask = task;
-        break;
-      }
-    }
-    if (duplicateTask != null) {
-      await showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) {
-          return AlertDialog(
-            backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: BorderSide(
-                color:
-                    isDark ? AppTheme.glassBorder : AppTheme.lightGlassBorder,
-              ),
-            ),
-            title: Text(
-              isRtl ? 'ملف مكرر' : 'DUPLICATE',
-              style: TextStyle(
-                color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
-              ),
-            ),
-            content: Text(
-              isRtl
-                  ? 'يوجد ملف بنفس الاسم والحجم. اختر إجراء:'
-                  : 'A file with the same name and size exists. Choose an action:',
-              style: TextStyle(
-                color: isDark
-                    ? AppTheme.textSecondary
-                    : AppTheme.lightTextSecondary,
-                fontSize: 13,
-              ),
-            ),
-            actionsAlignment: MainAxisAlignment.center,
-            actionsOverflowButtonSpacing: 8,
-            actions: [
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: blueClr.withValues(alpha: 0.1),
-                  side: BorderSide(color: blueClr),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () async {
-                  triggerHaptic(settings);
-                  Navigator.pop(dialogContext);
-                  try {
-                    await provider.updateTaskUrlAndResume(
-                      duplicateTask!.id,
-                      singleUrl,
-                    );
-                    if (!mounted) return;
-                    if (!context.mounted) return;
-                    ThemedSnackbar.show(
-                      context,
-                      message: isRtl ? 'تم تحديث الرابط' : 'Link updated',
-                      color:
-                          isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-                      icon: Icons.check_circle_outline,
-                      isDarkMode: isDark,
-                    );
-                    if (mounted) setState(() => _isSubmitting = false);
-                    Navigator.pop(context);
-                  } catch (e) {
-                    if (!mounted) return;
-                    if (!context.mounted) return;
-                    ThemedSnackbar.show(
-                      context,
-                      message: e.toString(),
-                      color: redClr,
-                      icon: Icons.error_outline,
-                      isDarkMode: isDark,
-                    );
-                    if (mounted) setState(() => _isSubmitting = false);
-                  }
-                },
-                child: Text(
-                  isRtl ? 'تحديث الرابط' : 'UPDATE LINK',
-                  style: TextStyle(
-                    color: blueClr,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11,
-                  ),
-                ),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor:
-                      (isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet)
-                          .withValues(alpha: 0.1),
-                  side: BorderSide(
-                    color:
-                        isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () async {
-                  triggerHaptic(settings);
-                  final confirmed = await showDialog<bool>(
-                    context: dialogContext,
-                    builder: (ctx) => AlertDialog(
-                      backgroundColor:
-                          isDark ? AppTheme.surface : AppTheme.lightSurface,
-                      title: Text(
-                        isRtl ? 'تأكيد البدء من جديد' : 'Confirm Restart',
-                        style: TextStyle(
-                            color: isDark
-                                ? AppTheme.neonRed
-                                : AppTheme.lightNeonRed),
-                      ),
-                      content: Text(
-                        isRtl
-                            ? 'سيتم حذف التقدم الحالي والبدء من الصفر. هل أنت متأكد؟'
-                            : 'This will clear all existing progress and restart from zero. Are you sure?',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: Text(isRtl ? 'إلغاء' : 'Cancel'),
-                        ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: (isDark
-                                    ? AppTheme.neonRed
-                                    : AppTheme.lightNeonRed)
-                                .withValues(alpha: 0.2),
-                          ),
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: Text(
-                            isRtl ? 'نعم، ابدأ من جديد' : 'Yes, Start Over',
-                            style: TextStyle(
-                                color: isDark
-                                    ? AppTheme.neonRed
-                                    : AppTheme.lightNeonRed),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (confirmed != true) return;
-                  if (!dialogContext.mounted) return;
-                  Navigator.pop(dialogContext);
-                  try {
-                    await provider.startOverTask(duplicateTask!.id, singleUrl);
-                    if (!mounted) return;
-                    if (!context.mounted) return;
-                    ThemedSnackbar.show(
-                      context,
-                      message: isRtl ? 'بدأ من جديد' : 'Started over',
-                      color:
-                          isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-                      icon: Icons.refresh,
-                      isDarkMode: isDark,
-                    );
-                    if (mounted) setState(() => _isSubmitting = false);
-                    Navigator.pop(context);
-                  } catch (e) {
-                    if (!mounted) return;
-                    if (!context.mounted) return;
-                    ThemedSnackbar.show(
-                      context,
-                      message: e.toString(),
-                      color: redClr,
-                      icon: Icons.error_outline,
-                      isDarkMode: isDark,
-                    );
-                    if (mounted) setState(() => _isSubmitting = false);
-                  }
-                },
-                child: Text(
-                  isRtl ? 'بدء من جديد' : 'START OVER',
-                  style: TextStyle(
-                    color:
-                        isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11,
-                  ),
-                ),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor:
-                      (isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen)
-                          .withValues(alpha: 0.1),
-                  side: BorderSide(
-                    color:
-                        isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () async {
-                  triggerHaptic(settings);
-                  Navigator.pop(dialogContext);
-                  String numberedName = finalFileName;
-                  final ext = p.extension(finalFileName);
-                  final base = p.basenameWithoutExtension(finalFileName);
-                  var counter = 1;
-                  while (true) {
-                    final candidate = '${base}_$counter$ext';
-                    final exists = provider.tasks.any(
-                      (t) =>
-                          t.fileName.toLowerCase() == candidate.toLowerCase(),
-                    );
-                    if (!exists) {
-                      numberedName = candidate;
-                      break;
-                    }
-                    counter++;
-                  }
-                  try {
-                    await provider.addDownload(
-                      name: numberedName,
-                      url: singleUrl,
-                      size: finalSize,
-                      category:
-                          _selectedCategory == 'Auto' ? '' : _selectedCategory,
-                      savePath: _pathController.text.trim(),
-                      threadCount: _selectedThreads,
-                      scheduledAt: _isScheduled ? _scheduledDateTime : null,
-                      torrentFiles:
-                          _torrentFiles.isNotEmpty ? _torrentFiles : null,
-                      downloadPageUrl: widget.downloadPageUrl ??
-                          _referrerController.text.trim(),
-                      youtubeQualityPreset: _resolvedYoutubeQualityPreset,
-                      torrentId: _resolvedTorrentId,
-                      mergedAudioUrl: _resolvedAudioUrl,
-                      audioSize: _resolvedAudioSize ?? 0,
-                      thumbnailUrl: _resolvedThumbnailUrl,
-                      authUsername: _authUsernameOrNull,
-                      authPassword: _authPasswordOrNull,
-                      customHeaders: _collectCustomHeaders(),
-                    );
-                    if (!mounted) return;
-                    if (!context.mounted) return;
-                    AddDownloadDialog.recordAddedUrl(singleUrl);
-                    if (mounted) setState(() => _isSubmitting = false);
-                    Navigator.pop(context);
-                  } catch (e) {
-                    if (!mounted) return;
-                    if (!context.mounted) return;
-                    ThemedSnackbar.show(
-                      context,
-                      message: e.toString(),
-                      color: redClr,
-                      icon: Icons.error_outline,
-                      isDarkMode: isDark,
-                    );
-                    if (mounted) setState(() => _isSubmitting = false);
-                  }
-                },
-                child: Text(
-                  isRtl ? 'إضافة كملف مرقم' : 'ADD NUMBERED',
-                  style: TextStyle(
-                    color:
-                        isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 11,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  triggerHaptic(settings);
-                  if (mounted) setState(() => _isSubmitting = false);
-                  Navigator.pop(dialogContext);
-                },
-                child: Text(
-                  L10n.of(context, 'cancel_btn'),
-                  style: TextStyle(
-                    color:
-                        isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      );
-    } else {
-      try {
-        await provider.addDownload(
-          name: finalFileName,
-          url: singleUrl,
-          size: finalSize,
-          category: _selectedCategory == 'Auto' ? '' : _selectedCategory,
-          savePath: _pathController.text.trim(),
-          threadCount: _selectedThreads,
-          scheduledAt: _isScheduled ? _scheduledDateTime : null,
-          torrentFiles: _torrentFiles.isNotEmpty ? _torrentFiles : null,
-          downloadPageUrl:
-              widget.downloadPageUrl ?? _referrerController.text.trim(),
-          youtubeQualityPreset: _resolvedYoutubeQualityPreset,
-          torrentId: _resolvedTorrentId,
-          mergedAudioUrl: _resolvedAudioUrl,
-          audioSize: _resolvedAudioSize ?? 0,
-          thumbnailUrl: _resolvedThumbnailUrl,
-          authUsername: _authUsernameOrNull,
-          authPassword: _authPasswordOrNull,
-          customHeaders: _collectCustomHeaders(),
-        );
-        if (!mounted) return;
-        if (!context.mounted) return;
-        if (provider.lastError != null) {
-          ThemedSnackbar.show(
-            context,
-            message: provider.lastError!,
-            color: redClr,
-            icon: Icons.error_outline,
+            message: isRtl ? 'تمت إضافة التحميل' : 'Download added',
+            color: blueClr,
+            icon: Icons.rocket_launch_outlined,
             isDarkMode: isDark,
           );
           if (mounted) setState(() => _isSubmitting = false);
-          return;
+          Navigator.pop(context);
+        } catch (e) {
+          if (mounted) {
+            setState(() {
+              _submitError = e.toString().replaceFirst('Exception: ', '');
+              _isSubmitting = false;
+            });
+            ThemedSnackbar.show(
+              context,
+              message: e.toString(),
+              color: redClr,
+              icon: Icons.error_outline,
+              isDarkMode: isDark,
+            );
+          }
+        } finally {
+          if (mounted) setState(() => _isSubmitting = false);
         }
-        AddDownloadDialog.recordAddedUrl(singleUrl);
-        ThemedSnackbar.show(
-          context,
-          message: isRtl ? 'تمت إضافة التحميل' : 'Download added',
-          color: blueClr,
-          icon: Icons.rocket_launch_outlined,
-          isDarkMode: isDark,
-        );
-        if (mounted) setState(() => _isSubmitting = false);
-        Navigator.pop(context);
-      } catch (e) {
-        if (mounted) {
-          setState(() => _isSubmitting = false);
-          ThemedSnackbar.show(
-            context,
-            message: e.toString(),
-            color: redClr,
-            icon: Icons.error_outline,
-            isDarkMode: isDark,
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _isSubmitting = false);
       }
-    }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -2096,6 +2147,66 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                   );
                 },
               ),
+
+              if (_submitError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Container(
+                    key: const Key('add_download_inline_error'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: redClr.withValues(alpha: isDark ? 0.14 : 0.09),
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                      border: Border.all(
+                        color: redClr.withValues(alpha: 0.4),
+                        width: 0.9,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: redClr,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _submitError!,
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontBody,
+                              color: textClr,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          key: const Key('add_download_retry_btn'),
+                          onPressed: _isSubmitting
+                              ? null
+                              : () {
+                                  if (_formKey.currentState?.validate() ??
+                                      true) {
+                                    _handleDuplicateOrSubmit();
+                                  }
+                                },
+                          child: Text(
+                            isRtl ? 'إعادة المحاولة' : 'Retry',
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontDisplay,
+                              color: redClr,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
 
               // ── 2. File Name (Full Width) ─────────────────────────────────
               const SizedBox(height: 16),
@@ -2656,8 +2767,9 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                       crossFadeState: _showAdvanced
                           ? CrossFadeState.showSecond
                           : CrossFadeState.showFirst,
-                      duration: const Duration(milliseconds: 220),
-                      sizeCurve: Curves.easeInOut,
+                      duration:
+                          DmxMotion.effectiveDuration(context, DmxMotion.base),
+                      sizeCurve: DmxMotion.standard,
                     ),
                   ],
                 ),

@@ -171,15 +171,13 @@ class _AddShortcutDialogState extends State<_AddShortcutDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor:
-          widget.isDark ? AppTheme.surface : AppTheme.lightSurface,
+      backgroundColor: widget.isDark ? AppTheme.surface : AppTheme.lightSurface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(
         widget.isRtl ? 'إضافة اختصار جديد' : 'Add Custom Shortcut',
         style: TextStyle(
-          color: widget.isDark
-              ? AppTheme.textPrimary
-              : AppTheme.lightTextPrimary,
+          color:
+              widget.isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
         ),
       ),
       content: SingleChildScrollView(

@@ -169,6 +169,8 @@ class CategoryDetailScreen extends StatelessWidget {
                           builder: (context) {
                             final isWide = isMultiColumnLayout(context);
                             if (isWide) {
+                              final fontScale =
+                                  MediaQuery.textScalerOf(context).scale(1.0);
                               return GridView.builder(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
@@ -176,9 +178,10 @@ class CategoryDetailScreen extends StatelessWidget {
                                 ),
                                 physics: const BouncingScrollPhysics(),
                                 gridDelegate:
-                                    const SliverGridDelegateWithMaxCrossAxisExtent(
+                                    SliverGridDelegateWithMaxCrossAxisExtent(
                                   maxCrossAxisExtent: 480,
-                                  mainAxisExtent: 190,
+                                  mainAxisExtent:
+                                      (190 * fontScale).clamp(190.0, 340.0),
                                   crossAxisSpacing: 14,
                                   mainAxisSpacing: 12,
                                 ),
@@ -360,7 +363,7 @@ class _SummaryCard extends StatelessWidget {
                             '$completedCount done',
                             style: TextStyle(
                               color: secClr,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -381,7 +384,7 @@ class _SummaryCard extends StatelessWidget {
                             '$failedCount failed',
                             style: TextStyle(
                               color: secClr,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ),
                         ],

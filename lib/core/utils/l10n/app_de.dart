@@ -1,4 +1,9 @@
 const Map<String, String> deTranslations = {
+  'channels_decrease_action': 'Verbindungen verringern',
+  'channels_increase_action': 'Verbindungen erhöhen',
+  'meta_edit_action': 'Bearbeiten',
+  'meta_copy_action': 'Kopieren',
+  'meta_open_action': 'Öffnen',
   'waiting_wifi': 'Warten auf WLAN',
   'waiting_for_slot': 'Warten auf freien Platz ({active}/{max} aktiv)',
   'active_connections': 'Aktive Verbindungen',

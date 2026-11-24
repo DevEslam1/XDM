@@ -269,9 +269,8 @@ class TabManager extends ChangeNotifier {
     final inactive = _tabs.where((t) => t.id != prevActiveId).toList();
     if (inactive.isEmpty) return;
 
-    final idleCandidates = inactive
-        .where((t) => !t.isPlayingAudio && !t.isDownloading)
-        .toList();
+    final idleCandidates =
+        inactive.where((t) => !t.isPlayingAudio && !t.isDownloading).toList();
     final pool = idleCandidates.isNotEmpty ? idleCandidates : inactive;
     pool.sort((a, b) => a.lastVisitedAt.compareTo(b.lastVisitedAt));
     final oldest = pool.first;

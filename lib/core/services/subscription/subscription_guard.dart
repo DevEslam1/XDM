@@ -91,7 +91,7 @@ class _UpgradeBottomSheet extends StatelessWidget {
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-              color: Colors.grey.withValues(alpha: 0.3),
+              color: AppTheme.textMutedOf(isDark).withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -113,7 +113,7 @@ class _UpgradeBottomSheet extends StatelessWidget {
           Text(
             L10n.of(context, 'subscription_upgrade_to_unlock'),
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Colors.grey,
+                  color: AppTheme.textSecondaryOf(isDark),
                 ),
             textAlign: TextAlign.center,
           ),
@@ -127,7 +127,7 @@ class _UpgradeBottomSheet extends StatelessWidget {
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.neonCyan,
-                foregroundColor: Colors.black,
+                foregroundColor: AppTheme.inkOn(AppTheme.neonCyan),
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -147,7 +147,7 @@ class _UpgradeBottomSheet extends StatelessWidget {
             onPressed: () => Navigator.of(context).pop(),
             child: Text(
               L10n.of(context, 'maybe_later'),
-              style: TextStyle(color: Colors.grey[400]),
+              style: TextStyle(color: AppTheme.textMutedOf(isDark)),
             ),
           ),
           const SizedBox(height: 16),
@@ -180,7 +180,7 @@ class _DownloadLimitBottomSheet extends StatelessWidget {
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-              color: Colors.grey.withValues(alpha: 0.3),
+              color: AppTheme.textMutedOf(isDark).withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -202,7 +202,7 @@ class _DownloadLimitBottomSheet extends StatelessWidget {
           Text(
             L10n.of(context, 'subscription_free_limit', args: {'0': '$limit'}),
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Colors.grey,
+                  color: AppTheme.textSecondaryOf(isDark),
                 ),
             textAlign: TextAlign.center,
           ),
@@ -216,7 +216,7 @@ class _DownloadLimitBottomSheet extends StatelessWidget {
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.neonCyan,
-                foregroundColor: Colors.black,
+                foregroundColor: AppTheme.inkOn(AppTheme.neonCyan),
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -236,7 +236,7 @@ class _DownloadLimitBottomSheet extends StatelessWidget {
             onPressed: () => Navigator.of(context).pop(),
             child: Text(
               L10n.of(context, 'maybe_later'),
-              style: TextStyle(color: Colors.grey[400]),
+              style: TextStyle(color: AppTheme.textMutedOf(isDark)),
             ),
           ),
           const SizedBox(height: 16),

@@ -11,12 +11,36 @@ mixin HapticHelper {
   static bool get isSupported =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
-  /// Standardized haptic trigger across all browser widgets (static).
-  static void triggerHaptic(SettingsProvider settings) {
+  /// Selection click for tabs, filter chips, and segmented controls.
+  static void selectionClick(SettingsProvider settings) {
+    if (isSupported && settings.vibration) {
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  /// Light impact for toggles, checkboxes, and standard buttons.
+  static void lightImpact(SettingsProvider settings) {
     if (isSupported && settings.vibration) {
       HapticFeedback.lightImpact();
     }
   }
+
+  /// Medium impact for primary commits (add download, purchase, completion).
+  static void mediumImpact(SettingsProvider settings) {
+    if (isSupported && settings.vibration) {
+      HapticFeedback.mediumImpact();
+    }
+  }
+
+  /// Heavy impact reserved exclusively for destructive confirmations.
+  static void heavyImpact(SettingsProvider settings) {
+    if (isSupported && settings.vibration) {
+      HapticFeedback.heavyImpact();
+    }
+  }
+
+  /// Standardized haptic trigger across all widgets (static).
+  static void triggerHaptic(SettingsProvider settings) => lightImpact(settings);
 
   /// Instance method proxying the standardized trigger.
   void triggerHapticFeedback(SettingsProvider settings) {

@@ -103,7 +103,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       _drain(tester);
 
-      expect(find.text('SIGNAL VALID'), findsOneWidget);
+      expect(find.text('Valid link'), findsOneWidget);
     });
 
     testWidgets('shows invalid signal for an invalid URL', (tester) async {
@@ -114,7 +114,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       _drain(tester);
 
-      expect(find.text('INVALID SIGNAL'), findsOneWidget);
+      expect(find.text('Invalid link'), findsOneWidget);
     });
 
     testWidgets('counts multiple valid URLs', (tester) async {
@@ -128,7 +128,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       _drain(tester);
 
-      expect(find.text('2 VALID SIGNALS'), findsOneWidget);
+      expect(find.text('2 valid links'), findsOneWidget);
     });
 
     testWidgets('renders the site intelligence chip after analysis',

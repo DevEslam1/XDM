@@ -1,4 +1,9 @@
 const Map<String, String> frTranslations = {
+  'channels_decrease_action': 'Réduire les connexions',
+  'channels_increase_action': 'Augmenter les connexions',
+  'meta_edit_action': 'Modifier',
+  'meta_copy_action': 'Copier',
+  'meta_open_action': 'Ouvrir',
   'waiting_wifi': 'En attente du Wi-Fi',
   'waiting_for_slot': 'En attente de place ({active}/{max} actifs)',
   'active_connections': 'Connexions actives',

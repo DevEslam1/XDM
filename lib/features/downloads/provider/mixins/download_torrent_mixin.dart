@@ -172,8 +172,8 @@ mixin DownloadTorrentMixin {
     } catch (e, st) {
       // BUG9: a swallowed seeding restart used to be completely silent —
       // log it at severe and surface a one-line status on the task.
-      LoggingService.logger('DownloadTorrentMixin').severe(
-          'Failed to restart seeding for task ${task.id}', e, st);
+      LoggingService.logger('DownloadTorrentMixin')
+          .severe('Failed to restart seeding for task ${task.id}', e, st);
       debugPrint('Failed to restart seeding for task ${task.id}: $e');
       try {
         final tIdx = providerTasks.indexWhere((t) => t.id == task.id);
@@ -402,10 +402,10 @@ mixin DownloadTorrentMixin {
         }
       }
 
-      final globalLimitBytes = providerSettingsProvider
-              .globalTorrentSeedingLimited
-          ? providerSettingsProvider.globalTorrentSeedingLimitKbps * 1024
-          : 0;
+      final globalLimitBytes =
+          providerSettingsProvider.globalTorrentSeedingLimited
+              ? providerSettingsProvider.globalTorrentSeedingLimitKbps * 1024
+              : 0;
 
       // FIX: [Audit] Sum per-task limits rather than taking minimum to avoid throttling all torrents
       if (hasSpecificTaskLimit) {

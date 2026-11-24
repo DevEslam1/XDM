@@ -304,7 +304,7 @@ class _PeerCard extends StatelessWidget {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: (isDark ? Colors.white : Colors.black)
+                              color: AppTheme.textPrimaryOf(isDark)
                                   .withValues(alpha: isDark ? 0.08 : 0.06),
                               borderRadius:
                                   BorderRadius.circular(DmxTokens.radiusSm),
@@ -313,7 +313,7 @@ class _PeerCard extends StatelessWidget {
                               peer.flags,
                               style: TextStyle(
                                 fontFamily: AppTheme.fontDisplay,
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: AppTheme.textSecondaryOf(isDark),
                               ),
@@ -347,7 +347,7 @@ class _PeerCard extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: clampedProgress,
                     minHeight: 4,
-                    backgroundColor: (isDark ? Colors.white : Colors.black)
+                    backgroundColor: AppTheme.textPrimaryOf(isDark)
                         .withValues(alpha: isDark ? 0.08 : 0.07),
                     valueColor: AlwaysStoppedAnimation<Color>(accent),
                   ),

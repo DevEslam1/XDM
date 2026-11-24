@@ -243,6 +243,10 @@ class _MediaQualitySheetState extends State<MediaQualitySheet> {
               : 'Failed to fetch streams: $errorStr';
         }
       });
+    } finally {
+      if (mounted && _isLoading) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -535,7 +539,8 @@ class _MediaQualitySheetState extends State<MediaQualitySheet> {
                   return false;
                 },
                 child: AnimatedSwitcher(
-                  duration: AppTheme.motionFast,
+                  duration:
+                      DmxMotion.effectiveDuration(context, DmxMotion.fast),
                   transitionBuilder: (child, animation) =>
                       FadeTransition(opacity: animation, child: child),
                   child: ListView(

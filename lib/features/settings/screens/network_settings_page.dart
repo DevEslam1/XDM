@@ -10,15 +10,21 @@ import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../features/browser/services/ad_blocker_service.dart';
 import '../../../features/browser/services/adblock_filter_updater.dart';
+import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../models/settings_search_entry.dart';
 import '../provider/settings_provider.dart';
+import '../widgets/settings_highlight_target.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
 
 class NetworkSettingsPage extends StatefulWidget {
-  const NetworkSettingsPage({super.key});
+  /// Optional async hook invoked when applying proxy & SSL settings,
+  /// allowing tests to deterministically exercise loading/error/retry/success.
+  final Future<void> Function(SettingsProvider settings)? onApplyProxy;
+
+  const NetworkSettingsPage({super.key, this.onApplyProxy});
 
   /// Mirrors the persisted httpsOnly + proxy settings into [DioNetworkPolicy].
   static void syncPolicyFromSettings(SettingsProvider settings) {
@@ -46,7 +52,14 @@ class NetworkSettingsPage extends StatefulWidget {
         categoryIndex: 2,
         title: L10n.of(context, 'settings_wifi_only'),
         subtitle: L10n.of(context, 'settings_wifi_only_sub'),
-        keywords: const ['wifi', 'wi-fi', 'cellular', 'mobile', 'data', 'network'],
+        keywords: const [
+          'wifi',
+          'wi-fi',
+          'cellular',
+          'mobile',
+          'data',
+          'network'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -89,7 +102,13 @@ class NetworkSettingsPage extends StatefulWidget {
         subtitle: isRtl
             ? 'إخفاء بصمات الأتمتة navigator.webdriver في المتصفح'
             : 'Obscure navigator.webdriver & WebView signatures to prevent bot detection',
-        keywords: const ['fingerprint', 'privacy', 'webdriver', 'bot', 'tracking'],
+        keywords: const [
+          'fingerprint',
+          'privacy',
+          'webdriver',
+          'bot',
+          'tracking'
+        ],
         accentColor: accent,
         builder: (ctx) => Consumer<SettingsProvider>(
           builder: (ctx, s, _) => SwitchTile(
@@ -200,7 +219,56 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
   // FIX-5: State variable for testing backend health
   bool _testingBackend = false;
   bool _updatingAdblock = false;
+  bool _applyingProxy = false;
+  String? _proxyApplyError;
+  String? _proxyApplySuccess;
   DateTime? _lastAdblockUpdateTime;
+
+  Future<void> _applyProxyAndSsl(
+    SettingsProvider settings, {
+    required bool isRtl,
+  }) async {
+    if (_applyingProxy) return;
+    setState(() {
+      _applyingProxy = true;
+      _proxyApplyError = null;
+      _proxyApplySuccess = null;
+    });
+    try {
+      final type = ProxyType.fromString(settings.proxyType);
+      final host = _proxyHostController.text.trim();
+      final portText = _proxyPortController.text.trim();
+      final port = int.tryParse(portText);
+      if (type != ProxyType.none) {
+        if (host.isEmpty) {
+          throw const FormatException('Proxy host is required');
+        }
+        if (port == null || port < 1 || port > 65535) {
+          throw const FormatException('Proxy port must be between 1 and 65535');
+        }
+      }
+      _updateProxy(settings, host: host, port: port ?? settings.proxyPort);
+      _syncPolicyFromSettings(settings);
+      if (widget.onApplyProxy != null) {
+        await widget.onApplyProxy!(settings);
+      }
+      if (!mounted) return;
+      setState(() {
+        _proxyApplySuccess = isRtl
+            ? 'تم تطبيق إعدادات الوكيل و SSL بنجاح'
+            : 'Proxy & SSL settings applied';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _proxyApplyError = e.toString().replaceFirst('FormatException: ', '');
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _applyingProxy = false);
+      }
+    }
+  }
 
   void _loadLastAdblockUpdateTime() async {
     final dt = await AdBlockFilterUpdater().getLastUpdateTime();
@@ -299,9 +367,9 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.only(
-        left: 12.0,
-        right: 12.0,
+      padding: EdgeInsetsDirectional.only(
+        start: 12.0,
+        end: 12.0,
         top: 16.0,
         bottom: isTablet(context) ? 108.0 : 88.0,
       ),
@@ -451,24 +519,27 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
           SettingsSectionGroup(
             accentColor: accent,
             children: [
-              DropdownTile<ProxyType>(
-                accentColor: accent,
-                title: isRtl ? 'نوع الوكيل' : 'Proxy Type',
-                subtitle: isRtl
-                    ? 'HTTP يُطبّق على التنزيلات؛ SOCKS5 للتورنت'
-                    : 'HTTP applies to downloads; SOCKS5 is torrent-only',
-                value: ProxyType.fromString(settings.proxyType),
-                items: ProxyType.values,
-                itemLabels: {
-                  for (final t in ProxyType.values) t: t.displayName,
-                },
-                onChanged: (val) {
-                  if (val != null) _updateProxy(settings, type: val);
-                },
+              SettingsHighlightTarget(
+                settingId: 'network.proxy_type',
+                child: DropdownTile<ProxyType>(
+                  accentColor: accent,
+                  title: isRtl ? 'نوع الوكيل' : 'Proxy Type',
+                  subtitle: isRtl
+                      ? 'HTTP يُطبّق على التنزيلات؛ SOCKS5 للتورنت'
+                      : 'HTTP applies to downloads; SOCKS5 is torrent-only',
+                  value: ProxyType.fromString(settings.proxyType),
+                  items: ProxyType.values,
+                  itemLabels: {
+                    for (final t in ProxyType.values) t: t.displayName,
+                  },
+                  onChanged: (val) {
+                    if (val != null) _updateProxy(settings, type: val);
+                  },
+                ),
               ),
               if (ProxyType.fromString(settings.proxyType) == ProxyType.socks5)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 10),
                   child: Text(
                     isRtl
                         ? 'ملاحظة: تنزيلات HTTP/HTTPS العادية لا تمر عبر SOCKS5 — يُستخدم للتورنت فقط.'
@@ -515,6 +586,141 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
                 obscureText: true,
                 onChanged: (_) => _updateProxy(settings),
                 onSubmitted: (_) => _updateProxy(settings),
+              ),
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_proxyApplyError != null) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (isDark
+                                  ? AppTheme.neonRed
+                                  : AppTheme.lightNeonRed)
+                              .withValues(alpha: 0.10),
+                          borderRadius:
+                              BorderRadius.circular(DmxTokens.radiusSm),
+                          border: Border.all(
+                            color: (isDark
+                                    ? AppTheme.neonRed
+                                    : AppTheme.lightNeonRed)
+                                .withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.error_outline,
+                              size: 18,
+                              color: isDark
+                                  ? AppTheme.neonRed
+                                  : AppTheme.lightNeonRed,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _proxyApplyError!,
+                                style: TextStyle(
+                                  fontFamily: AppTheme.fontBody,
+                                  fontSize: DmxTokens.textSm,
+                                  color: isDark
+                                      ? AppTheme.neonRed
+                                      : AppTheme.lightNeonRed,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _applyingProxy
+                                  ? null
+                                  : () => _applyProxyAndSsl(
+                                        settings,
+                                        isRtl: isRtl,
+                                      ),
+                              child: Text(
+                                isRtl ? 'إعادة المحاولة' : 'Retry',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.fontDisplay,
+                                  fontSize: DmxTokens.textSm,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark
+                                      ? AppTheme.neonRed
+                                      : AppTheme.lightNeonRed,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (_proxyApplySuccess != null) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (isDark
+                                  ? AppTheme.neonGreen
+                                  : AppTheme.lightNeonGreen)
+                              .withValues(alpha: 0.10),
+                          borderRadius:
+                              BorderRadius.circular(DmxTokens.radiusSm),
+                          border: Border.all(
+                            color: (isDark
+                                    ? AppTheme.neonGreen
+                                    : AppTheme.lightNeonGreen)
+                                .withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle_outline,
+                              size: 18,
+                              color: isDark
+                                  ? AppTheme.neonGreen
+                                  : AppTheme.lightNeonGreen,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _proxyApplySuccess!,
+                                style: TextStyle(
+                                  fontFamily: AppTheme.fontBody,
+                                  fontSize: DmxTokens.textSm,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? AppTheme.neonGreen
+                                      : AppTheme.lightNeonGreen,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    NeonGlowButton(
+                      isFilled: false,
+                      color: accent,
+                      text: _applyingProxy
+                          ? (isRtl ? 'جاري التطبيق...' : 'APPLYING...')
+                          : (isRtl
+                              ? 'تطبيق إعدادات الوكيل و SSL'
+                              : 'APPLY PROXY & SSL'),
+                      onPressed: _applyingProxy
+                          ? null
+                          : () => _applyProxyAndSsl(settings, isRtl: isRtl),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

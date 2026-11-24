@@ -80,7 +80,7 @@ void main() {
     );
 
     expect(find.byType(BrowserDownloadSheet), findsOneWidget);
-    expect(find.text('SIGNAL LOCKED'), findsOneWidget);
+    expect(find.text('Download ready'), findsOneWidget);
     expect(find.text('My Clip'), findsOneWidget);
     expect(find.text('A nice video'), findsOneWidget);
     expect(find.text('DOWNLOAD'), findsOneWidget);

@@ -1,5 +1,7 @@
 import 'package:flutter/animation.dart';
-import '../../core/app_theme.dart';
+import 'dmx_motion.dart';
+
+export 'dmx_motion.dart';
 
 /// DMX Design Tokens — Single source of truth for all visual constants
 abstract final class DmxTokens {
@@ -54,13 +56,14 @@ abstract final class DmxTokens {
   static const double cardMinHeight = 80.0;
   static const double cardMaxWidth = 600.0;
 
-  // === ANIMATION DURATIONS (Unified with AppTheme motion tokens) ===
-  static const Duration animFast = AppTheme.motionFast;
-  static const Duration animNormal = AppTheme.motionBase;
-  static const Duration animSlow = AppTheme.motionSlow;
-  static const Duration animReveal = AppTheme.motionReveal;
-  static const Curve animCurve = AppTheme.motionCurve;
-  static const Curve animSpring = AppTheme.motionSpring;
+  // === ANIMATION DURATIONS (Unified with DmxMotion tokens) ===
+  static const Duration animInstant = DmxMotion.instant;
+  static const Duration animFast = DmxMotion.fast;
+  static const Duration animNormal = DmxMotion.base;
+  static const Duration animSlow = DmxMotion.slow;
+  static const Duration animReveal = DmxMotion.reveal;
+  static const Curve animCurve = DmxMotion.standard;
+  static const Curve animSpring = DmxMotion.spring;
 
   // === ELEVATION ===
   static const double elevationSm = 2.0;

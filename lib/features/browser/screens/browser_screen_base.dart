@@ -4,7 +4,11 @@ part of 'browser_screen.dart';
 abstract interface class BrowserScreenDebugState {
   List<String> get debugLruTabIds;
   List<String> get debugTabIds;
+  int get debugBuildCount;
+  BrowserTab? get debugActiveTab;
   void debugReplaceLruTabIds(List<String> ids);
+  void debugSwitchTab(int index);
+  void debugOpenTab(String url);
 }
 
 /// Shared fields, simple getters, and small service instances used across
@@ -486,6 +490,10 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   final List<String> _lruTabIds = [];
 
+  final TabThumbnailCache _tabThumbnailCache = TabThumbnailCache();
+
+  int _debugBuildCount = 0;
+
   @override
   @visibleForTesting
   List<String> get debugLruTabIds => List.unmodifiable(_lruTabIds);
@@ -497,10 +505,27 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   @override
   @visibleForTesting
+  int get debugBuildCount => _debugBuildCount;
+
+  @override
+  @visibleForTesting
+  BrowserTab? get debugActiveTab =>
+      (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length)
+          ? _tabs[_currentTabIndex]
+          : null;
+
+  @override
+  @visibleForTesting
   void debugReplaceLruTabIds(List<String> ids) {
     _lruTabIds
       ..clear()
       ..addAll(ids);
+  }
+
+  @override
+  @visibleForTesting
+  void debugOpenTab(String url) {
+    _openInNewTab(url, switchToTab: true);
   }
 
   final Map<String, Timer> _loadingTimeoutTimers = {};

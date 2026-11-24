@@ -397,8 +397,8 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                               if (_searchQuery.isNotEmpty)
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(
-                                        0, DmxTokens.touchTargetMin),
+                                    minimumSize:
+                                        const Size(0, DmxTokens.touchTargetMin),
                                     foregroundColor: accent,
                                     side: BorderSide(color: accent),
                                     padding: const EdgeInsets.symmetric(
@@ -418,8 +418,8 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                               else
                                 ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
-                                    minimumSize: const Size(
-                                        0, DmxTokens.touchTargetMin),
+                                    minimumSize:
+                                        const Size(0, DmxTokens.touchTargetMin),
                                     backgroundColor: accent,
                                     foregroundColor: AppTheme.inkOn(accent),
                                     padding: const EdgeInsets.symmetric(
