@@ -107,6 +107,7 @@ Future<void> showClearHistoryConfirmSheet({
           }
         },
         isDarkMode: isDark,
+        alreadyCommitted: true,
       ),
     );
   }

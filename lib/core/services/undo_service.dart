@@ -23,25 +23,36 @@ class UndoService {
     required Future<void> Function() action,
     required Future<void> Function() undo,
     Duration duration = const Duration(seconds: 5),
+    Duration? snackbarDuration,
     bool isDarkMode = true,
+    bool alreadyCommitted = false,
   }) async {
-    bool undone = false;
+    bool cancelled = false;
+    bool committed = alreadyCommitted;
 
     ThemedSnackbar.show(
       context,
       message: message,
       color: isDarkMode ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
       isDarkMode: isDarkMode,
+      duration: snackbarDuration ?? duration,
       actionLabel: 'UNDO',
       onAction: () async {
-        undone = true;
-        await undo();
+        if (committed) {
+          // FIX-P2-26: Post-commit UNDO calls restore to revert the action.
+          await undo();
+        } else {
+          // FIX-P2-26: Pre-commit UNDO cancels the pending action without
+          // invoking restore because the destructive action has not run yet.
+          cancelled = true;
+        }
       },
     );
 
     // Give user 5s window to press undo before permanent action commits
     await Future.delayed(duration);
-    if (!undone) {
+    if (!cancelled && !committed) {
+      committed = true;
       await action();
     }
   }

@@ -50,7 +50,9 @@ void main() {
       expect(undoCalled, isFalse);
     });
 
-    testWidgets('runs undo and skips the action when tapped', (tester) async {
+    testWidgets(
+        'P2-26: pre-commit UNDO cancels pending action without calling restore',
+        (tester) async {
       late BuildContext ctx;
       await tester.pumpWidget(
         wrap(Builder(builder: (context) {
@@ -60,13 +62,13 @@ void main() {
       );
 
       var actionCalled = false;
-      var undoCalled = false;
+      var restoreCalled = false;
 
       final future = UndoService.instance.execute(
         context: ctx,
         message: 'Deleted item B',
         action: () async => actionCalled = true,
-        undo: () async => undoCalled = true,
+        undo: () async => restoreCalled = true,
         duration: const Duration(seconds: 5),
         isDarkMode: false,
       );
@@ -84,8 +86,90 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await future;
 
-      expect(undoCalled, isTrue);
       expect(actionCalled, isFalse);
+      expect(restoreCalled, isFalse);
+    });
+
+    testWidgets('P2-26: post-commit UNDO calls restore (alreadyCommitted)',
+        (tester) async {
+      late BuildContext ctx;
+      await tester.pumpWidget(
+        wrap(Builder(builder: (context) {
+          ctx = context;
+          return const SizedBox.shrink();
+        })),
+      );
+
+      var actionCalled = false;
+      var restoreCalled = false;
+
+      final future = UndoService.instance.execute(
+        context: ctx,
+        message: 'Cleared history',
+        action: () async => actionCalled = true,
+        undo: () async => restoreCalled = true,
+        duration: const Duration(seconds: 5),
+        alreadyCommitted: true,
+      );
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('UNDO'), findsOneWidget);
+      final actionButton = tester.widget<TextButton>(
+        find.ancestor(
+          of: find.text('UNDO'),
+          matching: find.byType(TextButton),
+        ),
+      );
+      actionButton.onPressed!();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      await future;
+
+      expect(actionCalled, isFalse);
+      expect(restoreCalled, isTrue);
+    });
+
+    testWidgets(
+        'P2-26: post-commit UNDO calls restore when tapped after commit window',
+        (tester) async {
+      late BuildContext ctx;
+      await tester.pumpWidget(
+        wrap(Builder(builder: (context) {
+          ctx = context;
+          return const SizedBox.shrink();
+        })),
+      );
+
+      var actionCalled = false;
+      var restoreCalled = false;
+
+      final future = UndoService.instance.execute(
+        context: ctx,
+        message: 'Deleted item C',
+        action: () async => actionCalled = true,
+        undo: () async => restoreCalled = true,
+        duration: const Duration(milliseconds: 200),
+        snackbarDuration: const Duration(seconds: 5),
+      );
+
+      // Advance past the 200ms commit window so action() commits while snackbar stays visible.
+      await tester.pump(const Duration(milliseconds: 250));
+      await future;
+      expect(actionCalled, isTrue);
+      expect(restoreCalled, isFalse);
+
+      expect(find.text('UNDO'), findsOneWidget);
+      final actionButton = tester.widget<TextButton>(
+        find.ancestor(
+          of: find.text('UNDO'),
+          matching: find.byType(TextButton),
+        ),
+      );
+      actionButton.onPressed!();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(restoreCalled, isTrue);
     });
   });
 }
