@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/undo_service.dart';
 import '../../../core/utils/intl_formatters.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
@@ -11,6 +14,103 @@ import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../downloads/widgets/filter_chips_bar.dart';
 import 'home_segmented_tabs.dart';
+
+/// Returns the full set of completed and failed (non-seeding) tasks in
+/// [provider], independent of any active search query or category filter.
+List<DownloadTask> getClearableHistoryTasks(DownloadProvider provider) {
+  return provider.tasks.where((task) => !isHomeActiveTask(task)).toList();
+}
+
+/// Unified clear-history confirmation sheet used by both [HomeSectionHeader]
+/// and [HistoryScreen]. Operates on the full completed/failed set, states the
+/// exact count, and routes through [UndoService] with a restore snapshot.
+Future<void> showClearHistoryConfirmSheet({
+  required BuildContext context,
+  required DownloadProvider provider,
+  required bool isDark,
+  required bool isAmoled,
+  required bool isRtl,
+}) async {
+  final tasksToClear = getClearableHistoryTasks(provider);
+  if (tasksToClear.isEmpty) return;
+
+  final redClr = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
+  final title = isRtl
+      ? 'مسح سجل التنزيلات (${tasksToClear.length})'
+      : 'Clear Download History (${tasksToClear.length})';
+  final message = isRtl
+      ? 'هل أنت متأكد من حذف جميع ${tasksToClear.length} سجل مكتمل وفاشل؟ يمكنك التراجع عن هذا الإجراء فوراً.'
+      : 'Clear all ${tasksToClear.length} completed and failed records? You can undo this immediately.';
+
+  final confirmed = await showDmxModalBottomSheet<bool>(
+    context: context,
+    builder: (sheetCtx) => DmxSheetContainer(
+      isDark: isDark,
+      isAmoled: isAmoled,
+      accentColor: redClr,
+      header: DmxSheetHeader(
+        title: title,
+        icon: Icons.delete_sweep_rounded,
+        accentColor: redClr,
+        isDark: isDark,
+      ),
+      footer: DmxSheetActionBar(
+        isDark: isDark,
+        isAmoled: isAmoled,
+        secondaryLabel: L10n.of(context, 'cancel_btn'),
+        onSecondary: () => Navigator.of(sheetCtx).pop(false),
+        primaryLabel: L10n.of(context, 'clear_all').toUpperCase(),
+        primaryDestructive: true,
+        primaryIcon: Icons.delete_outline_rounded,
+        onPrimary: () => Navigator.of(sheetCtx).pop(true),
+      ),
+      child: DmxSheetSection(
+        isDark: isDark,
+        isAmoled: isAmoled,
+        accentColor: redClr,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.warning_amber_rounded, color: redClr, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  fontFamily: AppTheme.fontBody,
+                  fontSize: 13,
+                  height: 1.45,
+                  color: AppTheme.textSecondaryOf(isDark),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  if (confirmed == true && context.mounted) {
+    final snapshot = List<DownloadTask>.from(tasksToClear);
+    await provider.clearHistoryTasks(snapshot.map((t) => t.id).toList());
+    if (!context.mounted) return;
+    unawaited(
+      UndoService.instance.execute(
+        context: context,
+        message: isRtl
+            ? 'تم مسح ${snapshot.length} سجل من التنزيلات'
+            : 'Cleared ${snapshot.length} history record${snapshot.length == 1 ? '' : 's'}',
+        action: () async {},
+        undo: () async {
+          for (final task in snapshot) {
+            await provider.restoreTask(task);
+          }
+        },
+        isDarkMode: isDark,
+      ),
+    );
+  }
+}
 
 /// Section header above the task list with count badge, sort menu, and
 /// clear-history action (using the unified [DmxSheetContainer] confirmation sheet).
@@ -32,7 +132,6 @@ class HomeSectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final textClr = AppTheme.textPrimaryOf(isDark);
     final secClr = AppTheme.textSecondaryOf(isDark);
-    final mutedClr = AppTheme.textMutedOf(isDark);
     final surfaceClr = AppTheme.surfaceColor(isDark, isAmoled: isAmoled);
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
     final activeColor = context.select<DownloadProvider, Color>(
@@ -53,71 +152,46 @@ class HomeSectionHeader extends StatelessWidget {
                 }
                 return count;
               },
-              builder: (context, count, _) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              builder: (context, count, _) => Row(
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          selectedTab == 0
-                              ? L10n.of(context, 'active_transmissions_header')
-                              : L10n.of(
-                                  context, 'completed_transmissions_header'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: AppTheme.fontDisplay,
-                            color: textClr,
-                            fontSize: responsiveFontSize(context, 13),
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
+                  Flexible(
+                    child: Text(
+                      selectedTab == 0
+                          ? L10n.of(context, 'active_transmissions_header')
+                          : L10n.of(context, 'completed_transmissions_header'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: AppTheme.fontDisplay,
+                        color: textClr,
+                        fontSize: responsiveFontSize(context, 13),
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.panelBg(isDark, isAmoled: isAmoled),
-                          borderRadius:
-                              BorderRadius.circular(DmxTokens.radiusSm),
-                          border: Border.all(
-                            color: borderClr,
-                            width: DmxTokens.borderThin,
-                          ),
-                        ),
-                        child: Text(
-                          formatLocalizedNumber(context, count),
-                          style: AppTheme.dataStyle(
-                            isDark: isDark,
-                            size: 11,
-                            weight: FontWeight.w700,
-                            color: secClr,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    L10n.of(
-                      context,
-                      count == 1
-                          ? 'items_count_singular'
-                          : 'items_count_plural',
-                      args: {'count': count},
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: AppTheme.fontBody,
-                      color: mutedClr,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.panelBg(isDark, isAmoled: isAmoled),
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                      border: Border.all(
+                        color: borderClr,
+                        width: DmxTokens.borderThin,
+                      ),
+                    ),
+                    child: Text(
+                      formatLocalizedNumber(context, count),
+                      style: AppTheme.dataStyle(
+                        isDark: isDark,
+                        size: 11,
+                        weight: FontWeight.w700,
+                        color: secClr,
+                      ),
                     ),
                   ),
                 ],
@@ -206,8 +280,7 @@ class HomeSectionHeader extends StatelessWidget {
             },
           ),
           Selector<DownloadProvider, int>(
-            selector: (_, p) =>
-                p.filteredTasks.where((t) => !isHomeActiveTask(t)).length,
+            selector: (_, p) => getClearableHistoryTasks(p).length,
             builder: (context, clearableLength, _) {
               if (selectedTab != 1 || clearableLength == 0) {
                 return const SizedBox.shrink();
@@ -219,9 +292,12 @@ class HomeSectionHeader extends StatelessWidget {
                   color: Colors.transparent,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                    onTap: () => _showClearHistorySheet(
-                      context,
-                      context.read<DownloadProvider>(),
+                    onTap: () => showClearHistoryConfirmSheet(
+                      context: context,
+                      provider: context.read<DownloadProvider>(),
+                      isDark: isDark,
+                      isAmoled: isAmoled,
+                      isRtl: isRtl,
                     ),
                     child: Tooltip(
                       message: L10n.of(context, 'clear_all'),
@@ -292,76 +368,5 @@ class HomeSectionHeader extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  Future<void> _showClearHistorySheet(
-    BuildContext context,
-    DownloadProvider provider,
-  ) async {
-    final tasksToClear = provider.filteredTasks
-        .where((task) => !isHomeActiveTask(task))
-        .toList();
-    if (tasksToClear.isEmpty) return;
-
-    final redClr = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
-    final title = isRtl
-        ? 'مسح سجل التنزيلات (${tasksToClear.length})'
-        : 'Clear Download History (${tasksToClear.length})';
-    final message = isRtl
-        ? 'هل أنت متأكد من حذف جميع ${tasksToClear.length} سجل مكتمل؟ لا يمكن التراجع عن هذا الإجراء.'
-        : 'Delete all ${tasksToClear.length} completed records? This action cannot be undone.';
-
-    final confirmed = await showDmxModalBottomSheet<bool>(
-      context: context,
-      builder: (sheetCtx) => DmxSheetContainer(
-        isDark: isDark,
-        isAmoled: isAmoled,
-        accentColor: redClr,
-        header: DmxSheetHeader(
-          title: title,
-          icon: Icons.delete_sweep_rounded,
-          accentColor: redClr,
-          isDark: isDark,
-        ),
-        footer: DmxSheetActionBar(
-          isDark: isDark,
-          isAmoled: isAmoled,
-          secondaryLabel: L10n.of(context, 'cancel_btn'),
-          onSecondary: () => Navigator.of(sheetCtx).pop(false),
-          primaryLabel: L10n.of(context, 'clear_all').toUpperCase(),
-          primaryDestructive: true,
-          primaryIcon: Icons.delete_outline_rounded,
-          onPrimary: () => Navigator.of(sheetCtx).pop(true),
-        ),
-        child: DmxSheetSection(
-          isDark: isDark,
-          isAmoled: isAmoled,
-          accentColor: redClr,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.warning_amber_rounded, color: redClr, size: 20),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  message,
-                  style: TextStyle(
-                    fontFamily: AppTheme.fontBody,
-                    fontSize: 13,
-                    height: 1.45,
-                    color: AppTheme.textSecondaryOf(isDark),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    if (confirmed == true && context.mounted) {
-      await provider
-          .deleteMultipleTasks(tasksToClear.map((t) => t.id).toList());
-    }
   }
 }

@@ -135,7 +135,6 @@ void main() {
         category: 'Video',
         status: DownloadStatus.downloading,
         threadCount: 2,
-        chunks: const [0.5, 0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -160,7 +159,6 @@ void main() {
         tempFilePath: '${tempDir.path}/torrent_data',
         category: 'Torrent',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         torrentFiles: [

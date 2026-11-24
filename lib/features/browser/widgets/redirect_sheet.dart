@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
@@ -21,49 +22,71 @@ class RedirectSheet extends StatelessWidget {
     required this.onSelected,
   });
 
-  /// Helper to show the sheet cleanly.
+  /// Helper to show the sheet cleanly without double-popping the host route.
   static Future<void> show(
     BuildContext context, {
     required List<String> candidates,
     required ValueChanged<String> onSelected,
   }) {
-    if (candidates.isEmpty) return Future.value();
-    final navigator = Navigator.of(context);
+    final unique = candidates
+        .map((c) => c.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList();
+    if (unique.isEmpty) return Future.value();
+
+    var handled = false;
     return showDmxModalBottomSheet<void>(
       context: context,
-      builder: (_) => RedirectSheet(
-        candidates: candidates,
+      builder: (sheetCtx) => RedirectSheet(
+        candidates: unique,
         onSelected: (url) {
-          navigator.pop();
+          if (handled) return;
+          handled = true;
+          if (sheetCtx.mounted) {
+            final nav = Navigator.maybeOf(sheetCtx);
+            if (nav != null && nav.canPop()) {
+              nav.pop();
+            }
+          }
           onSelected(url);
         },
       ),
     );
   }
 
-  bool _resolveDark(BuildContext context) {
+  SettingsProvider? _tryWatchSettings(BuildContext context) {
     try {
-      return context.watch<SettingsProvider>().isDarkMode;
+      return context.watch<SettingsProvider>();
     } catch (_) {
-      return Theme.of(context).brightness == Brightness.dark;
+      return null;
     }
   }
 
-  bool _resolveAmoled(BuildContext context) {
-    try {
-      return context.watch<SettingsProvider>().isAmoledMode;
-    } catch (_) {
-      return false;
+  void _safePop(BuildContext context) {
+    if (!context.mounted) return;
+    final nav = Navigator.maybeOf(context);
+    if (nav != null && nav.canPop()) {
+      nav.pop();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = _resolveDark(context);
-    final isAmoled = _resolveAmoled(context);
+    final settings = _tryWatchSettings(context);
+    final isDark = settings?.isDarkMode ??
+        (Theme.of(context).brightness == Brightness.dark);
+    final isAmoled = isDark && (settings?.isAmoledMode ?? false);
     final isRtl = L10n.isRtl(context);
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
     final amber = isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
+    final textMuted = AppTheme.textMutedOf(isDark);
+
+    final uniqueCandidates = candidates
+        .map((c) => c.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList();
 
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
@@ -87,39 +110,73 @@ class RedirectSheet extends StatelessWidget {
           subtitle: isRtl
               ? 'تبدو هذه الصفحة كجسر إعلاني. اختر الوجهة الحقيقية:'
               : 'This page appears to be an ad bridge. Select the real destination:',
+          onClose: () {
+            if (settings != null) HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+          },
         ),
         footer: DmxSheetActionBar(
           isDark: isDark,
           isAmoled: isAmoled,
           secondaryLabel: isRtl ? 'البقاء في الصفحة' : 'Stay on page',
-          onSecondary: () => Navigator.of(context).pop(),
-          primaryLabel: candidates.length == 1
+          onSecondary: () {
+            if (settings != null) HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+          },
+          primaryLabel: uniqueCandidates.length == 1
               ? (isRtl ? 'فتح الوجهة' : 'Open destination')
               : null,
-          primaryIcon:
-              candidates.length == 1 ? Icons.open_in_new_rounded : null,
+          primaryIcon: uniqueCandidates.length == 1
+              ? Icons.open_in_new_rounded
+              : null,
           primaryColor: accent,
-          onPrimary: candidates.length == 1
-              ? () => onSelected(candidates.first)
+          onPrimary: uniqueCandidates.length == 1
+              ? () {
+                  if (settings != null) HapticHelper.triggerHaptic(settings);
+                  onSelected(uniqueCandidates.first);
+                }
               : null,
         ),
-        child: ListView.separated(
-          shrinkWrap: true,
-          physics: const BouncingScrollPhysics(),
-          itemCount: candidates.length,
-          separatorBuilder: (_, __) =>
-              const SizedBox(height: DmxTokens.cardGap),
-          itemBuilder: (context, index) {
-            final url = candidates[index];
-            return _RedirectCandidateTile(
-              url: url,
-              isDark: isDark,
-              isAmoled: isAmoled,
-              isRtl: isRtl,
-              onTap: () => onSelected(url),
-            );
-          },
-        ),
+        child: uniqueCandidates.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    isRtl
+                        ? 'لم يتم العثور على روابط وجهة صالحة'
+                        : 'No redirect destinations available.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontBody,
+                      fontSize: 13,
+                      color: textMuted,
+                    ),
+                  ),
+                ),
+              )
+            : ListView.separated(
+                shrinkWrap: true,
+                physics: const BouncingScrollPhysics(),
+                itemCount: uniqueCandidates.length,
+                separatorBuilder: (_, __) =>
+                    const SizedBox(height: DmxTokens.cardGap),
+                itemBuilder: (context, index) {
+                  final url = uniqueCandidates[index];
+                  return _RedirectCandidateTile(
+                    url: url,
+                    isDark: isDark,
+                    isAmoled: isAmoled,
+                    isRtl: isRtl,
+                    settings: settings,
+                    onTap: () {
+                      if (settings != null) {
+                        HapticHelper.triggerHaptic(settings);
+                      }
+                      onSelected(url);
+                    },
+                  );
+                },
+              ),
       ),
     );
   }
@@ -130,6 +187,7 @@ class _RedirectCandidateTile extends StatelessWidget {
   final bool isDark;
   final bool isAmoled;
   final bool isRtl;
+  final SettingsProvider? settings;
   final VoidCallback onTap;
 
   const _RedirectCandidateTile({
@@ -137,6 +195,7 @@ class _RedirectCandidateTile extends StatelessWidget {
     required this.isDark,
     required this.isAmoled,
     required this.isRtl,
+    required this.settings,
     required this.onTap,
   });
 
@@ -166,145 +225,157 @@ class _RedirectCandidateTile extends StatelessWidget {
         ? '/'
         : '$path${query.isNotEmpty ? '?$query' : ''}';
 
-    return Container(
-      decoration: BoxDecoration(
-        color:
-            AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: true),
-        borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
-        border: Border.all(
-          color: AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
-          width: DmxTokens.borderThin,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
+    return Semantics(
+      button: true,
+      label: '$host $pathDisplay',
+      child: Container(
+        decoration: BoxDecoration(
+          color:
+              AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: true),
           borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
-          child: Padding(
-            padding: const EdgeInsets.all(DmxTokens.cardPadding),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: isDark ? 0.14 : 0.10),
-                    borderRadius: BorderRadius.circular(DmxTokens.badgeRadius),
-                    border: Border.all(
-                      color: badgeColor.withValues(alpha: 0.25),
-                      width: DmxTokens.borderThin,
+          border: Border.all(
+            color: AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
+            width: DmxTokens.borderThin,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
+            child: Padding(
+              padding: const EdgeInsets.all(DmxTokens.cardPadding),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color:
+                          badgeColor.withValues(alpha: isDark ? 0.14 : 0.10),
+                      borderRadius:
+                          BorderRadius.circular(DmxTokens.badgeRadius),
+                      border: Border.all(
+                        color: badgeColor.withValues(alpha: 0.25),
+                        width: DmxTokens.borderThin,
+                      ),
+                    ),
+                    child: Icon(
+                      isDirectFile
+                          ? Icons.download_rounded
+                          : Icons.language_rounded,
+                      color: badgeColor,
+                      size: 20,
                     ),
                   ),
-                  child: Icon(
-                    isDirectFile
-                        ? Icons.download_rounded
-                        : Icons.language_rounded,
-                    color: badgeColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              host,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: AppTheme.fontDisplay,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: textPrimary,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(
-                            isSecure
-                                ? Icons.lock_rounded
-                                : Icons.lock_open_rounded,
-                            size: 13,
-                            color: isSecure ? green : amber,
-                          ),
-                          if (isDirectFile) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: green.withValues(
-                                  alpha: isDark ? 0.16 : 0.12,
-                                ),
-                                borderRadius:
-                                    BorderRadius.circular(DmxTokens.radiusSm),
-                                border: Border.all(
-                                  color: green.withValues(alpha: 0.30),
-                                  width: DmxTokens.borderThin,
-                                ),
-                              ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
                               child: Text(
-                                'FILE',
+                                host,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontFamily: AppTheme.fontDisplay,
-                                  fontSize: DmxTokens.textXs,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w700,
-                                  color: green,
+                                  color: textPrimary,
                                 ),
                               ),
                             ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              isSecure
+                                  ? Icons.lock_rounded
+                                  : Icons.lock_open_rounded,
+                              size: 13,
+                              color: isSecure ? green : amber,
+                            ),
+                            if (isDirectFile) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: green.withValues(
+                                    alpha: isDark ? 0.16 : 0.12,
+                                  ),
+                                  borderRadius:
+                                      BorderRadius.circular(DmxTokens.radiusSm),
+                                  border: Border.all(
+                                    color: green.withValues(alpha: 0.30),
+                                    width: DmxTokens.borderThin,
+                                  ),
+                                ),
+                                child: Text(
+                                  'FILE',
+                                  style: TextStyle(
+                                    fontFamily: AppTheme.fontDisplay,
+                                    fontSize: DmxTokens.textXs,
+                                    fontWeight: FontWeight.w700,
+                                    color: green,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        pathDisplay,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: AppTheme.fontBody,
-                          fontSize: DmxTokens.textSm,
-                          color: textSecondary,
-                          height: 1.3,
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Tooltip(
-                  message: isRtl ? 'نسخ الرابط' : 'Copy link',
-                  child: IconButton(
-                    icon: Icon(
-                      Icons.copy_rounded,
-                      size: 18,
-                      color: textMuted,
+                        const SizedBox(height: 4),
+                        Text(
+                          pathDisplay,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontBody,
+                            fontSize: DmxTokens.textSm,
+                            color: textSecondary,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
                     ),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: url));
-                      ThemedSnackbar.show(
-                        context,
-                        message: isRtl
-                            ? 'تم نسخ الرابط'
-                            : 'Link copied to clipboard',
-                        color: accent,
-                        icon: Icons.copy_rounded,
-                        isDarkMode: isDark,
-                      );
-                    },
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: isRtl ? 'نسخ الرابط' : 'Copy link',
+                    child: IconButton(
+                      constraints: const BoxConstraints(
+                        minWidth: DmxTokens.touchTargetMin,
+                        minHeight: DmxTokens.touchTargetMin,
+                      ),
+                      icon: Icon(
+                        Icons.copy_rounded,
+                        size: 18,
+                        color: textMuted,
+                      ),
+                      onPressed: () {
+                        if (settings != null) {
+                          HapticHelper.triggerHaptic(settings!);
+                        }
+                        Clipboard.setData(ClipboardData(text: url));
+                        ThemedSnackbar.show(
+                          context,
+                          message: isRtl
+                              ? 'تم نسخ الرابط'
+                              : 'Link copied to clipboard',
+                          color: accent,
+                          icon: Icons.copy_rounded,
+                          isDarkMode: isDark,
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

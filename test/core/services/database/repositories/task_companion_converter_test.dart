@@ -46,7 +46,6 @@ void main() {
       localFilePath: '/tmp/file.zip',
       tempFilePath: '/tmp/file.zip.dmx',
       threadCount: 4,
-      chunks: const [0.5, 0.25],
       createdAt: now,
       updatedAt: now,
       completedAt: now,
@@ -70,7 +69,7 @@ void main() {
       final companion = TaskCompanionConverter.taskToCompanion(task());
       expect(companion.id.value, 't1');
       expect(companion.status.value, 'downloading');
-      expect(companion.chunks.value, [0.5, 0.25]);
+      expect(companion.chunks.present, isFalse);
       expect(companion.supportsResume.value, isTrue);
       expect(companion.seedingLimitKbps.value, 750);
       expect(companion.completedAt.value, isNotNull);
@@ -104,7 +103,6 @@ void main() {
       expect(restored.id, original.id);
       expect(restored.fileName, original.fileName);
       expect(restored.status, original.status);
-      expect(restored.chunks, original.chunks);
       expect(restored.supportsResume, isTrue);
       expect(restored.completedAt, isNotNull);
     });

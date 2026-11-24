@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/app_theme.dart';
 import '../../../../core/utils/localization.dart';
 import '../../../../core/utils/responsive.dart';
+import '../../../../shared/design/dmx_semantics.dart';
 import '../../../../shared/design/dmx_tokens.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../models/download_task.dart';
@@ -13,28 +14,17 @@ import '../provider/download_provider.dart';
 Color getActiveFilterColor(DownloadProvider provider, bool isDark) {
   final catFilters = provider.categoryFilters;
   if (catFilters.isNotEmpty) {
-    final cat = catFilters.first.toLowerCase();
-    return switch (cat) {
-      'video' => isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-      'audio' => isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-      'document' => isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan,
-      'archive' => isDark ? AppTheme.neonOrange : AppTheme.lightNeonOrange,
-      'apk' => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-      _ => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-    };
+    return DmxSemantics.categoryColorForDark(catFilters.first, isDark);
   }
 
   final status = provider.statusFilter;
-  return switch (status) {
-    'All' => isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
-    'Downloading' => isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-    'Completed' => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-    'Failed' => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
-    'Paused' => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
-    'Scheduled' => isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-    'Torrents' => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-    _ => isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
-  };
+  if (status == 'Scheduled') {
+    return isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
+  }
+  if (status == 'Torrents') {
+    return DmxSemantics.categoryColorForDark('Torrent', isDark);
+  }
+  return DmxSemantics.statusFilterColorForDark(status, isDark);
 }
 
 class FilterChipsBar extends StatelessWidget {
@@ -185,13 +175,7 @@ class FilterChipsBar extends StatelessWidget {
   }
 
   static Color _colorForCategory(String category, bool isDark) {
-    return switch (category.toLowerCase()) {
-      'video' => isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-      'audio' => isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-      'document' => isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan,
-      'archive' => isDark ? AppTheme.neonOrange : AppTheme.lightNeonOrange,
-      _ => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-    };
+    return DmxSemantics.categoryColorForDark(category, isDark);
   }
 
   static const List<String> _historyFilters = ['All', 'Completed', 'Failed'];
@@ -247,16 +231,13 @@ class _StatusFilterPills extends StatelessWidget {
   };
 
   Color _colorForFilter(String filter) {
-    return switch (filter) {
-      'All' => isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
-      'Downloading' => isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-      'Completed' => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-      'Failed' => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
-      'Paused' => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
-      'Scheduled' => isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
-      'Torrents' => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-      _ => isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
-    };
+    if (filter == 'Scheduled') {
+      return isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
+    }
+    if (filter == 'Torrents') {
+      return DmxSemantics.categoryColorForDark('Torrent', isDark);
+    }
+    return DmxSemantics.statusFilterColorForDark(filter, isDark);
   }
 
   IconData _iconForFilter(String filter) {
@@ -265,10 +246,15 @@ class _StatusFilterPills extends StatelessWidget {
 
   String _labelFor(BuildContext context, String filter) {
     final key = _filterL10nKeys[filter];
-    if (key != null) {
-      return L10n.of(context, key);
+    final raw = key != null ? L10n.of(context, key) : filter;
+    // Normalize ALL-CAPS Latin labels (e.g. "ALL", "PAUSED") to Title Case
+    // so every chip in the bar shares consistent typography.
+    if (raw.length > 1 &&
+        raw == raw.toUpperCase() &&
+        raw != raw.toLowerCase()) {
+      return raw[0].toUpperCase() + raw.substring(1).toLowerCase();
     }
-    return filter;
+    return raw;
   }
 
   @override
@@ -315,33 +301,21 @@ class _StatusFilterPills extends StatelessWidget {
             ? AppTheme.surface.withValues(alpha: 0.65)
             : AppTheme.lightSurface.withValues(alpha: 0.90));
 
-    final bgColor = selected ? color : inactiveBg;
     final fgColor = selected
-        ? AppTheme.inkOn(color)
-        : (isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary);
-    final iconColor = selected ? fgColor : color.withValues(alpha: 0.9);
-    final borderColor = selected
         ? color
+        : (isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary);
+    final iconColor = selected ? color : color.withValues(alpha: 0.85);
+    final borderColor = selected
+        ? color.withValues(alpha: isDark ? 0.45 : 0.36)
         : (isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle);
 
-    final shadows = (selected && glow && !classicUi)
-        ? [
-            BoxShadow(
-              color: color.withValues(alpha: isDark ? 0.28 : 0.18),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ]
-        : const <BoxShadow>[];
-
     final badgeBg = selected
-        ? fgColor.withValues(alpha: 0.18)
-        : (isDark
-            ? Colors.white.withValues(alpha: 0.07)
-            : Colors.black.withValues(alpha: 0.06));
+        ? color.withValues(alpha: isDark ? 0.20 : 0.14)
+        : AppTheme.textPrimaryOf(isDark)
+            .withValues(alpha: isDark ? 0.07 : 0.06);
 
     final badgeFg = selected
-        ? fgColor
+        ? color
         : (isDark ? AppTheme.textMuted : AppTheme.lightTextMuted);
 
     return Semantics(
@@ -362,13 +336,22 @@ class _StatusFilterPills extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: bgColor,
+              color: selected ? null : inactiveBg,
+              gradient: selected
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        color.withValues(alpha: isDark ? 0.24 : 0.16),
+                        color.withValues(alpha: isDark ? 0.11 : 0.08),
+                      ],
+                    )
+                  : null,
               borderRadius: BorderRadius.circular(DmxTokens.radiusFull),
               border: Border.all(
                 color: borderColor,
                 width: selected ? 1.0 : DmxTokens.borderThin,
               ),
-              boxShadow: shadows,
             ),
             child: Row(
               mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
@@ -406,7 +389,7 @@ class _StatusFilterPills extends StatelessWidget {
                       style: TextStyle(
                         color: badgeFg,
                         fontFamily: 'Space Grotesk',
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

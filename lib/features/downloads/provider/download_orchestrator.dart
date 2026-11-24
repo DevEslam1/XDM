@@ -91,7 +91,6 @@ abstract class DownloadOrchestratorHost {
   void pumpQueue();
   Future<void> flushPendingProgress(String id);
   int effectiveSpeedLimit();
-  List<double> buildChunks(int threadCount, int fileSize, int downloadedBytes);
   ({int total, List<Map<String, dynamic>>? files}) scanExistingTorrentData(
     String rootPath,
     List<Map<String, dynamic>>? fileList,
@@ -466,7 +465,10 @@ class DownloadOrchestrator {
             result.migratedFrom != null) {
           task = task.copyWith(
             downloadedBytes: state.downloadedBytes,
-            chunks: state.chunkRatios,
+            chunkDetails: state.chunks.isNotEmpty
+                ? chunkDetailsFromTransferChunks(state.chunks)
+                : null,
+            clearChunkDetails: state.chunks.isEmpty,
             statusMessage: result.migratedFrom != null
                 ? 'Resumed from legacy state'
                 : null,
@@ -523,8 +525,7 @@ class DownloadOrchestrator {
           if (!stateExists) {
             task = task.copyWith(
               downloadedBytes: 0,
-              chunks:
-                  List.filled(task.threadCount > 0 ? task.threadCount : 1, 0.0),
+              clearChunkDetails: true,
               clearStatusMessage: true,
             );
             await _host.setTaskState(task);
@@ -1877,7 +1878,7 @@ class DownloadOrchestrator {
 
         speed: 0,
         eta: 0,
-        chunks: List<double>.filled(current.threadCount, 1.0),
+        clearChunkDetails: true,
         completedAt: now,
         updatedAt: now,
         torrentFiles: current.torrentFiles != null
@@ -2077,8 +2078,7 @@ class DownloadOrchestrator {
         }
         task = task.copyWith(
           downloadedBytes: 0,
-          chunks: List<double>.filled(
-              task.threadCount > 0 ? task.threadCount : 1, 0.0),
+          clearChunkDetails: true,
         );
         await _host.setTaskState(task);
       }
@@ -2165,7 +2165,7 @@ class DownloadOrchestrator {
     int videoSizeSoFar = videoTransferSize;
 
     void pushCombinedProgress({
-      List<double>? chunksOverride,
+      List<ChunkDetail>? chunkDetailsOverride,
       bool? supportsResumeOverride,
       List<Map<String, dynamic>>? torrentFilesOverride,
       String? fileNameOverride,
@@ -2325,15 +2325,11 @@ class DownloadOrchestrator {
             speed: combinedSpeed,
             eta: calculatedEta,
             clearEta: calculatedEta == null,
-            chunks: (!hasAudio &&
-                    chunksOverride != null &&
-                    chunksOverride.isNotEmpty)
-                ? chunksOverride.map((c) => c.clamp(0.0, 1.0)).toList()
-                : normalizeChunks(
-                    chunksOverride ?? base.chunks,
-                    effectiveVideoSize > 0 ? effectiveVideoSize : totalSize,
-                    hasAudio ? videoBytesSoFar : totalDownloaded,
-                  ),
+            chunkDetails: (!hasAudio &&
+                    chunkDetailsOverride != null &&
+                    chunkDetailsOverride.isNotEmpty)
+                ? chunkDetailsOverride
+                : null,
             supportsResume: supportsResumeOverride ?? base.supportsResume,
             torrentFiles: torrentFilesOverride ?? base.torrentFiles,
             // Merge owns the cycle state once it starts, so a trailing engine
@@ -3159,23 +3155,8 @@ class DownloadOrchestrator {
                     }).toList();
                   }
 
-                  final List<double>? computedChunks = progress.chunks ??
-                      (progress.chunkDetails != null &&
-                              progress.chunkDetails!.isNotEmpty
-                          ? progress.chunkDetails!.map((c) => c.ratio).toList()
-                          : null);
-
                   pushCombinedProgress(
-                    chunksOverride: computedChunks ??
-                        (base.chunks.isNotEmpty
-                            ? base.chunks
-                            : _host.buildChunks(
-                                streamThreadCount,
-                                videoSizeSoFar > 0
-                                    ? videoSizeSoFar
-                                    : videoTransferSize,
-                                progress.downloadedBytes,
-                              )),
+                    chunkDetailsOverride: progress.chunkDetails,
                     supportsResumeOverride: progress.supportsResume,
                     torrentFilesOverride: resolvedFiles,
                     fileNameOverride: newFileName,
@@ -3263,8 +3244,7 @@ class DownloadOrchestrator {
                     task = task.copyWith(
                       url: freshUrl,
                       downloadedBytes: 0,
-                      chunks: List<double>.filled(
-                          task.threadCount > 0 ? task.threadCount : 1, 0.0),
+                      clearChunkDetails: true,
                       videoStreamSize: 0,
                     );
                   } else {
@@ -3656,8 +3636,7 @@ class DownloadOrchestrator {
                     url: refreshedUrl,
                     mergedAudioUrl: refreshedAudioUrl ?? task.mergedAudioUrl,
                     downloadedBytes: 0,
-                    chunks: List<double>.filled(
-                        task.threadCount > 0 ? task.threadCount : 1, 0.0),
+                    clearChunkDetails: true,
                     audioProgress: 0.0,
                     audioDownloadedBytes: 0,
                     videoStreamSize: 0,
@@ -3747,8 +3726,7 @@ class DownloadOrchestrator {
               task = task.copyWith(
                 url: newUrl,
                 downloadedBytes: 0,
-                chunks: List<double>.filled(
-                    task.threadCount > 0 ? task.threadCount : 1, 0.0),
+                clearChunkDetails: true,
                 audioProgress: 0.0,
                 audioDownloadedBytes: 0,
               );
@@ -3776,31 +3754,6 @@ class DownloadOrchestrator {
       // Apply global connection cap override from queue pump (runtime-only, never mutates stored task)
       final runtimeThreadCount =
           _host.effectiveThreadOverrides.remove(task.id) ?? task.threadCount;
-
-      // FIX-H1: Clamp chunk sum to prevent >100% display after redistribution
-      try {
-        if (task.chunks.isNotEmpty && task.fileSize > 0) {
-          final chunkSumBytes = task.chunks.fold<double>(0.0, (s, c) => s + c) *
-              (task.fileSize / task.chunks.length);
-          if (chunkSumBytes > task.fileSize) {
-            final scale = task.fileSize / chunkSumBytes;
-            final clampedChunks =
-                task.chunks.map((c) => (c * scale).clamp(0.0, 1.0)).toList();
-            task = task.copyWith(chunks: clampedChunks);
-          }
-        }
-      } catch (e) {
-        debugPrint('[FIX-H1] Chunk clamping error: $e');
-      }
-      // FIX-9: After any chunk redistribution, keep sum(chunks) aligned with
-      // downloadedBytes/fileSize so bar segments stay consistent.
-      task = task.copyWith(
-        chunks: normalizeChunks(
-          task.chunks,
-          task.fileSize,
-          task.downloadedBytes,
-        ),
-      );
 
       final hasWifiOrEthernet = _host.networkMonitor.hasWifiOrEthernet;
       if (_host.providerSettingsProvider.wifiOnly && !hasWifiOrEthernet) {
@@ -3871,10 +3824,7 @@ class DownloadOrchestrator {
       if (itagChanged && resolved.downloadedBytes > 0) {
         resolved = resolved.copyWith(
           downloadedBytes: 0,
-          chunks: List<double>.filled(
-            resolved.threadCount > 0 ? resolved.threadCount : 1,
-            0.0,
-          ),
+          clearChunkDetails: true,
           audioProgress: 0.0,
           audioDownloadedBytes: 0,
           clearError: true,
@@ -4646,10 +4596,7 @@ class DownloadOrchestrator {
           );
           task = task.copyWith(
             downloadedBytes: 0,
-            chunks: List<double>.filled(
-              task.threadCount > 0 ? task.threadCount : 1,
-              0.0,
-            ),
+            clearChunkDetails: true,
             clearError: true,
             clearStatusMessage: true,
           );
@@ -4770,10 +4717,7 @@ class DownloadOrchestrator {
       if (!task.isTorrent && !task.supportsResume && task.downloadedBytes > 0) {
         task = task.copyWith(
           downloadedBytes: 0,
-          chunks: List<double>.filled(
-            task.threadCount > 0 ? task.threadCount : 1,
-            0.0,
-          ),
+          clearChunkDetails: true,
         );
         await _host.setTaskState(task);
         // FIX H-S1: Delete the stale temp file and state sidecars so the
@@ -5731,6 +5675,28 @@ class DownloadOrchestrator {
   }) async {
     return actualDownloadedBytes(tempFilePath,
         threadCount: threadCount, taskId: taskId);
+  }
+
+  /// Converts persisted [ChunkState] entries into UI [ChunkDetail] snapshots.
+  static List<ChunkDetail> chunkDetailsFromTransferChunks(
+    List<ChunkState> chunks,
+  ) {
+    return chunks.asMap().entries.map((e) {
+      final c = e.value;
+      final rawRatio = c.ratio;
+      final safeRatio =
+          (rawRatio.isNaN || rawRatio.isInfinite || rawRatio < 0.0)
+              ? 0.0
+              : rawRatio.clamp(0.0, 1.0);
+      return ChunkDetail(
+        index: e.key,
+        start: c.start,
+        end: c.end,
+        downloaded: c.downloaded,
+        size: c.size,
+        ratio: safeRatio,
+      );
+    }).toList();
   }
 
   /// FIX-9: Normalizes a chunk list so its sum equals `downloadedBytes /

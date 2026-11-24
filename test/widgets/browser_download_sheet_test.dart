@@ -10,8 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import '../helpers/fake_services.dart';
 import '../helpers/test_helpers.dart';
 
-/// A DownloadProvider whose task list is provided directly, avoiding the heavy
-/// async `load()` pipeline.
 class _StaticTasksProvider extends DownloadProvider {
   _StaticTasksProvider({
     required DatabaseService database,
@@ -50,8 +48,9 @@ void main() {
     VoidCallback? onOpenInIncognito,
     List<MediaSourceItem> sources = const [],
     DownloadProvider? provider,
+    Size viewport = const Size(1200, 2000),
   }) async {
-    tester.view.physicalSize = const Size(1200, 2000);
+    tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -103,7 +102,8 @@ void main() {
     }
   });
 
-  testWidgets('open callback fires', (tester) async {
+  testWidgets('open callback fires safely without popping root route',
+      (tester) async {
     var open = 0;
     await pumpSheet(
       tester,
@@ -115,6 +115,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(open, 1);
+    expect(find.byType(BrowserDownloadSheet), findsOneWidget);
   });
 
   testWidgets('open in background callback fires', (tester) async {
@@ -159,18 +160,22 @@ void main() {
     expect(incog, 1);
   });
 
-  testWidgets('quality callback fires', (tester) async {
+  testWidgets('quality callback fires and renders cleanly on narrow 320px viewport',
+      (tester) async {
     var quality = 0;
     await pumpSheet(
       tester,
       suggestedName: 'clip.mp4',
       onQuality: () => quality++,
+      viewport: const Size(320, 560),
     );
 
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('QUALITY'));
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(quality, 1);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('sources render and are tappable', (tester) async {
@@ -187,6 +192,15 @@ void main() {
     expect(find.text('SOURCES'), findsOneWidget);
     expect(find.text('720p'), findsOneWidget);
     expect(find.text('1080p'), findsOneWidget);
+  });
+
+  testWidgets('disables primary download button when url and sources are empty',
+      (tester) async {
+    await pumpSheet(tester, url: '', sources: const []);
+
+    expect(find.text('No downloadable URL detected.'), findsOneWidget);
+    final downloadBtn = tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(downloadBtn.onPressed, isNull);
   });
 
   testWidgets('download deduplicates an existing completed task',
@@ -212,7 +226,7 @@ void main() {
     expect(provider.tasks, hasLength(1));
   });
 
-  testWidgets('dismiss closes the sheet', (tester) async {
+  testWidgets('dismiss closes the sheet safely', (tester) async {
     await pumpSheet(tester, suggestedName: 'clip.mp4');
 
     await tester.tap(find.text('DISMISS'));

@@ -7,18 +7,22 @@ import '../../../core/services/subscription/subscription_service.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
+import '../provider/subscription_provider.dart';
+import '../screens/subscription_screen.dart';
 
 /// Bottom sheet shown when a free user attempts a premium-only action.
 ///
 /// Displays the upgrade CTA with plan options and pricing.
 class PaywallBottomSheet extends StatefulWidget {
   final SubscriptionService subscriptionService;
+  final SubscriptionProvider? subscriptionProvider;
   final String? featureName;
   final VoidCallback? onDismiss;
 
   const PaywallBottomSheet({
     super.key,
     required this.subscriptionService,
+    this.subscriptionProvider,
     this.featureName,
     this.onDismiss,
   });
@@ -27,11 +31,21 @@ class PaywallBottomSheet extends StatefulWidget {
     BuildContext context, {
     String? featureName,
     VoidCallback? onDismiss,
+    SubscriptionProvider? subscriptionProvider,
   }) {
+    SubscriptionProvider? resolvedProvider = subscriptionProvider;
+    if (resolvedProvider == null) {
+      try {
+        resolvedProvider = context.read<SubscriptionProvider>();
+      } on ProviderNotFoundException {
+        resolvedProvider = null;
+      }
+    }
     return showDmxModalBottomSheet<void>(
       context: context,
       builder: (_) => PaywallBottomSheet(
         subscriptionService: context.read<SubscriptionService>(),
+        subscriptionProvider: resolvedProvider,
         featureName: featureName,
         onDismiss: onDismiss,
       ),
@@ -44,15 +58,42 @@ class PaywallBottomSheet extends StatefulWidget {
 
 class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
   SubscriptionPlan _selectedPlan = SubscriptionPlan.annual;
+  bool _purchaseSucceeded = false;
+
+  SubscriptionProvider? _resolveProvider(BuildContext context) {
+    if (widget.subscriptionProvider != null) {
+      return widget.subscriptionProvider;
+    }
+    try {
+      return context.watch<SubscriptionProvider>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final provider = _resolveProvider(context);
+    if (widget.subscriptionProvider != null) {
+      return ListenableBuilder(
+        listenable: widget.subscriptionProvider!,
+        builder: (context, _) => _buildContent(context, provider),
+      );
+    }
+    return _buildContent(context, provider);
+  }
+
+  Widget _buildContent(
+    BuildContext context,
+    SubscriptionProvider? provider,
+  ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isRtl = L10n.isRtl(context);
     final accent = isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
     final textPrimary = AppTheme.textPrimaryOf(isDark);
     final textSecondary = AppTheme.textSecondaryOf(isDark);
     final textMuted = AppTheme.textMutedOf(isDark);
+    final isPurchasing = provider?.isPurchasing ?? false;
 
     final highlights = isRtl
         ? const [
@@ -78,7 +119,7 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
         DmxTokens.sheetHorizontalPadding,
         16,
       ),
-      footer: _buildFooter(context, isDark, accent, textMuted),
+      footer: _buildFooter(context, provider, isDark, accent, textMuted),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -228,7 +269,14 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
           ...SubscriptionPlan.all.map(
             (plan) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: _buildPlanOption(context, plan, isDark, accent),
+              child: _buildPlanOption(
+                context,
+                plan,
+                isDark,
+                accent,
+                isPurchasing: isPurchasing,
+                provider: provider,
+              ),
             ),
           ),
         ],
@@ -238,11 +286,18 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
 
   Widget _buildFooter(
     BuildContext context,
+    SubscriptionProvider? provider,
     bool isDark,
     Color accent,
     Color textMuted,
   ) {
     final dividerColor = AppTheme.hairlineBorder(isDark);
+    final isPurchasing = provider?.isPurchasing ?? false;
+    final error = provider?.error;
+    final isSuccess = _purchaseSucceeded || (provider?.isPremium ?? false);
+    final green = isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
+    final red = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -254,8 +309,74 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (error != null && error.isNotEmpty) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: red.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                    border: Border.all(
+                      color: red.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline, color: red, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          error,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontBody,
+                            fontSize: 12,
+                            color: red,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (isSuccess) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: green.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                    border: Border.all(
+                      color: green.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline, color: green, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          L10n.of(context, 'subscription_welcome_premium'),
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontBody,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: green,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               FilledButton(
-                onPressed: () => _subscribe(context),
+                onPressed:
+                    isPurchasing ? null : () => _subscribe(context, provider),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 50),
                   backgroundColor: accent,
@@ -265,15 +386,24 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
                     borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
                   ),
                 ),
-                child: Text(
-                  L10n.of(context, 'subscription_subscribe_now'),
-                  style: const TextStyle(
-                    fontFamily: AppTheme.fontDisplay,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    letterSpacing: 0.2,
-                  ),
-                ),
+                child: isPurchasing
+                    ? SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppTheme.inkOn(accent),
+                        ),
+                      )
+                    : Text(
+                        L10n.of(context, 'subscription_subscribe_now'),
+                        style: const TextStyle(
+                          fontFamily: AppTheme.fontDisplay,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
               ),
               const SizedBox(height: 10),
               Text(
@@ -297,8 +427,10 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
     BuildContext context,
     SubscriptionPlan plan,
     bool isDark,
-    Color accent,
-  ) {
+    Color accent, {
+    required bool isPurchasing,
+    required SubscriptionProvider? provider,
+  }) {
     final isSelected = _selectedPlan.id == plan.id;
     final textPrimary = AppTheme.textPrimaryOf(isDark);
     final textSecondary = AppTheme.textSecondaryOf(isDark);
@@ -307,7 +439,16 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
     final unselectedBorder = AppTheme.hairlineBorder(isDark);
 
     return GestureDetector(
-      onTap: () => setState(() => _selectedPlan = plan),
+      onTap: isPurchasing
+          ? null
+          : () {
+              setState(() {
+                _selectedPlan = plan;
+                _purchaseSucceeded = false;
+              });
+              provider?.clearError();
+              provider?.selectPlan(plan);
+            },
       child: AnimatedContainer(
         duration: AppTheme.motionFast,
         curve: AppTheme.motionCurve,
@@ -389,7 +530,7 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
                             'POPULAR',
                             style: TextStyle(
                               fontFamily: AppTheme.fontDisplay,
-                              fontSize: 10,
+                              fontSize: DmxTokens.textXs,
                               fontWeight: FontWeight.w700,
                               color: amber,
                               letterSpacing: 0.5,
@@ -430,8 +571,43 @@ class _PaywallBottomSheetState extends State<PaywallBottomSheet> {
     );
   }
 
-  void _subscribe(BuildContext context) {
-    Navigator.of(context).pop();
-    Navigator.of(context).pushNamed('/subscription');
+  Future<void> _subscribe(
+    BuildContext context,
+    SubscriptionProvider? provider,
+  ) async {
+    if (provider != null) {
+      if (provider.isPurchasing) return;
+      provider.selectPlan(_selectedPlan);
+      final success = await provider.purchaseSelectedPlan();
+      if (!mounted || !context.mounted) return;
+      if (success) {
+        setState(() => _purchaseSucceeded = true);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(L10n.of(context, 'subscription_welcome_premium')),
+            backgroundColor: AppTheme.neonGreen,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        );
+        final navigator = Navigator.of(context);
+        if (navigator.canPop()) {
+          navigator.pop();
+        }
+      }
+      return;
+    }
+
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    }
+    await navigator.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const SubscriptionScreen(),
+      ),
+    );
   }
 }

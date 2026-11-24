@@ -68,7 +68,6 @@ void main() {
         localFilePath: taskFile.path,
         tempFilePath: taskFile.path,
         threadCount: 2,
-        chunks: const [0.05, 0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -76,7 +75,7 @@ void main() {
       final result = await orchestrator.validateResumeState(task);
 
       expect(result.downloadedBytes, equals(0));
-      expect(result.chunks.every((c) => c == 0.0), isTrue);
+      expect(result.sanitizedChunks.every((c) => c == 0.0), isTrue);
       expect(await stateFile.exists(), isFalse);
       expect(mockHost.lastTaskState, isNotNull);
       expect(mockHost.lastTaskState!.downloadedBytes, equals(0));
@@ -100,7 +99,6 @@ void main() {
         localFilePath: taskFile.path,
         tempFilePath: taskFile.path,
         threadCount: 2,
-        chunks: const [0.05, 0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -108,7 +106,7 @@ void main() {
       final result = await orchestrator.validateResumeState(task);
 
       expect(result.downloadedBytes, equals(0));
-      expect(result.chunks.every((c) => c == 0.0), isTrue);
+      expect(result.sanitizedChunks.every((c) => c == 0.0), isTrue);
       expect(await stateFile.exists(), isFalse);
     });
 
@@ -134,7 +132,6 @@ void main() {
         localFilePath: taskFile.path,
         tempFilePath: taskFile.path,
         threadCount: 2,
-        chunks: const [0.05, 0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -142,7 +139,7 @@ void main() {
       final result = await orchestrator.validateResumeState(task);
 
       expect(result.downloadedBytes, equals(500));
-      expect(result.chunks, equals(const [0.1, 0.0]));
+      expect(result.sanitizedChunks, equals(const [0.1, 0.0]));
       expect(await stateFile.exists(), isTrue);
     });
   });

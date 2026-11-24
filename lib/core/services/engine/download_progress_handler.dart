@@ -50,9 +50,14 @@ class DownloadProgressHandler {
   bool _disposed = false;
   int _lastChunkDetailsHash = 0;
   int _emittedChunkDetailsHash = -1;
+  int _torrentFilesFingerprint = 0;
+  int _emittedTorrentFilesFingerprint = -1;
+  int _pendingChunkDetailsHash = -1;
+  int _pendingTorrentFilesFingerprint = -1;
   int _lastEmittedTorrentFileCount = -1;
 
   int get chunkFingerprint => _lastChunkDetailsHash;
+  int get torrentFilesFingerprint => _torrentFilesFingerprint;
 
   void dispose() {
     _disposed = true;
@@ -61,6 +66,11 @@ class DownloadProgressHandler {
             _pendingProgress!.cycleState == CycleState.paused)) {
       final pending = _pendingProgress!;
       _pendingProgress = null;
+      _commitEmissionMetadata(
+        pending,
+        chunkHash: _pendingChunkDetailsHash,
+        torrentFilesFingerprint: _pendingTorrentFilesFingerprint,
+      );
       emit(pending);
     }
     _throttleTimer?.cancel();
@@ -507,21 +517,19 @@ class DownloadProgressHandler {
 
     final bool chunkHashChanged =
         _lastChunkDetailsHash != _emittedChunkDetailsHash;
-    final List<ChunkDetail>? chunkDetailsToEmit;
-    if (chunkHashChanged) {
-      chunkDetailsToEmit = lastChunkDetails;
-      _emittedChunkDetailsHash = _lastChunkDetailsHash;
-    } else {
-      chunkDetailsToEmit = null;
-    }
+    final List<ChunkDetail>? chunkDetailsToEmit =
+        chunkHashChanged ? lastChunkDetails : null;
+
+    final bool torrentFilesChanged = lastTorrentFiles != null &&
+        _torrentFilesFingerprint != _emittedTorrentFilesFingerprint;
+    final List<Map<String, dynamic>>? torrentFilesToEmit =
+        torrentFilesChanged ? lastTorrentFiles : null;
 
     final progress = DownloadProgress(
       downloadedBytes: lastDownloadedBytes,
       fileSize: lastFileSize,
       speed: (p['speed'] as num?)?.toDouble() ?? 0.0,
       eta: (p['eta'] as num?)?.toInt(),
-      chunks:
-          p['chunks'] != null ? List<double>.from(p['chunks'] as List) : null,
       fileName: p['fileName'] as String? ?? resolvedFileName,
       supportsResume: p['supportsResume'] as bool? ?? resolvedSupportsResume,
       statusMessage: sm,
@@ -537,7 +545,7 @@ class DownloadProgressHandler {
           (isTorrent || lastChunkDetails == null) ? null : lastTotalChunks,
       completedChunks:
           (isTorrent || lastChunkDetails == null) ? null : lastCompletedChunks,
-      torrentFiles: lastTorrentFiles,
+      torrentFiles: torrentFilesToEmit,
       totalFiles: lastTotalFiles,
       completedFiles: lastCompletedFiles,
       totalFileBytes: lastTotalFileBytes,
@@ -587,17 +595,18 @@ class DownloadProgressHandler {
       _throttleTimer = null;
       _pendingProgress = null;
       lastProgressEmitTime = now;
-      _lastEmittedBytes = progress.downloadedBytes;
-      _lastEmittedFileSize = progress.fileSize;
-      _lastEmittedStatusMessage = sm ?? '';
-      _lastEmittedPeerCount = (p['numPeers'] as num?)?.toInt() ?? 0;
-      _lastEmittedSeedCount = (p['numSeeds'] as num?)?.toInt() ?? 0;
-      if (progress.torrentFiles != null) {
-        _lastEmittedTorrentFileCount = progress.torrentFiles!.length;
-      }
+      _commitEmissionMetadata(
+        progress,
+        peerCount: (p['numPeers'] as num?)?.toInt() ?? 0,
+        seedCount: (p['numSeeds'] as num?)?.toInt() ?? 0,
+        chunkHash: _lastChunkDetailsHash,
+        torrentFilesFingerprint: _torrentFilesFingerprint,
+      );
       emit(progress);
     } else {
       _pendingProgress = progress;
+      _pendingChunkDetailsHash = _lastChunkDetailsHash;
+      _pendingTorrentFilesFingerprint = _torrentFilesFingerprint;
       if (_throttleTimer == null) {
         final elapsed = now.difference(lastProgressEmitTime!).inMilliseconds;
         final remainingMs = intervalMs - elapsed;
@@ -614,13 +623,36 @@ class DownloadProgressHandler {
           if (pending != null) {
             _pendingProgress = null;
             lastProgressEmitTime = DateTime.now();
-            _lastEmittedBytes = pending.downloadedBytes;
-            _lastEmittedFileSize = pending.fileSize;
-            _lastEmittedStatusMessage = pending.statusMessage ?? '';
+            _commitEmissionMetadata(
+              pending,
+              chunkHash: _pendingChunkDetailsHash,
+              torrentFilesFingerprint: _pendingTorrentFilesFingerprint,
+            );
             emit(pending);
           }
         });
       }
+    }
+  }
+
+  void _commitEmissionMetadata(
+    DownloadProgress progress, {
+    int? peerCount,
+    int? seedCount,
+    required int chunkHash,
+    required int torrentFilesFingerprint,
+  }) {
+    _lastEmittedBytes = progress.downloadedBytes;
+    _lastEmittedFileSize = progress.fileSize;
+    _lastEmittedStatusMessage = progress.statusMessage ?? '';
+    if (peerCount != null) _lastEmittedPeerCount = peerCount;
+    if (seedCount != null) _lastEmittedSeedCount = seedCount;
+    if (progress.chunkDetails != null) {
+      _emittedChunkDetailsHash = chunkHash;
+    }
+    if (progress.torrentFiles != null) {
+      _lastEmittedTorrentFileCount = progress.torrentFiles!.length;
+      _emittedTorrentFilesFingerprint = torrentFilesFingerprint;
     }
   }
 
@@ -642,5 +674,17 @@ class DownloadProgressHandler {
     lastCompletedFiles = result.done;
     lastDownloadedFileBytes = result.downloaded;
     lastHasEstimatedFileProgress = result.hasEstimated;
+
+    var hash = 0x1F;
+    for (final f in result.normalizedFiles) {
+      final dl = (f['downloadedBytes'] as num?)?.toInt() ?? 0;
+      final len = (f['length'] as num?)?.toInt() ?? 0;
+      final lengthKnown = len > 0 || (f['lengthKnown'] as bool?) == true;
+      final isComplete = (f['isComplete'] as bool?) ??
+          (f['completed'] as bool?) ??
+          (lengthKnown && dl >= len);
+      hash = Object.hash(hash, dl, isComplete);
+    }
+    _torrentFilesFingerprint = hash;
   }
 }

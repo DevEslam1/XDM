@@ -22,6 +22,12 @@ class LongPressPayload {
       if (map == null) return null;
       final url = (map['url'] as String?)?.trim() ?? '';
       if (url.isEmpty) return null;
+      final lowerUrl = url.toLowerCase();
+      if (lowerUrl.startsWith('javascript:') ||
+          lowerUrl.startsWith('vbscript:') ||
+          lowerUrl.startsWith('data:text/html')) {
+        return null;
+      }
       return LongPressPayload(
         url: url,
         type: (map['type'] as String?)?.trim().toLowerCase() ?? 'link',

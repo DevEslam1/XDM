@@ -108,7 +108,6 @@ void main() {
       localFilePath: '${tempDir.path}/test.zip',
       tempFilePath: '${tempDir.path}/test.zip.tmp',
       threadCount: 2,
-      chunks: const [0.0, 0.0],
       createdAt: now,
       updatedAt: now,
       pausedByUser: true,
@@ -274,7 +273,6 @@ void main() {
       localFilePath: '${tempDir.path}/cancel_me.zip',
       tempFilePath: '${tempDir.path}/cancel_me.zip.tmp',
       threadCount: 2,
-      chunks: const [0.0, 0.0],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       errorMessage: 'Transfer cancelled.',
@@ -348,7 +346,6 @@ void main() {
       localFilePath: '${tempDir.path}/network_file.zip',
       tempFilePath: '${tempDir.path}/network_file.zip.tmp',
       threadCount: 2,
-      chunks: const [0.0, 0.0],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       errorMessage:

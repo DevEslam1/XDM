@@ -133,7 +133,7 @@ const Map<String, String> enTranslations = {
   'browser_js_css_warning':
       'WARNING: Code runs on web pages. Do not enter sensitive data.',
   'browser_lazy_video': 'Lazy-Loaded Video',
-  'browser_max_tabs': 'Maximum tab limit of 10 reached.',
+  'browser_max_tabs': 'Maximum tab limit of {max} reached.',
   'browser_media_detector_off': 'Media detector disabled',
   'browser_media_detector_on': 'Media detector enabled',
   'browser_media_stream': 'Media Stream',
@@ -564,7 +564,7 @@ const Map<String, String> enTranslations = {
   'stop_loading': 'Stop',
   'storage_analytics': 'STORAGE ANALYTICS',
   'storage_label': 'Storage: ',
-  'tab_limit_reached': 'Tab Limit Reached (10 Max)',
+  'tab_limit_reached': 'Tab Limit Reached ({max} Max)',
   'tap_element_block': 'Tap an element on the page to block it',
   'tap_to_copy': 'Tap to copy',
   'tap_to_open': 'Tap to open',

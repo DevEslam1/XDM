@@ -1,34 +1,53 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>XDM Download Interceptor</title>
+  <title>DMX Download Redirect</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="panel">
-    <div class="header">
-      <div class="logo">XDM</div>
-      <div class="title">Download Redirect</div>
+  <main class="panel" aria-label="DMX Download Redirect Settings">
+    <header class="header">
+      <div class="logo" aria-hidden="true">DMX</div>
+      <div class="header-text">
+        <div class="title" data-i18n="extensionName">DMX Download Redirect</div>
+        <div class="subtitle" id="counterText">0 downloads redirected</div>
+      </div>
+    </header>
+
+    <div class="error-banner" id="errorBanner" role="alert" hidden>
+      <div class="error-message" id="errorMessage"></div>
+      <button type="button" class="error-dismiss" id="dismissErrorBtn" aria-label="Dismiss error">Dismiss</button>
     </div>
+
     <hr class="divider">
+
     <div class="row">
-      <span>Intercept downloads</span>
+      <label class="row-label" for="toggleEnabled" data-i18n="toggleInterceptLabel">Intercept downloads</label>
       <label class="switch">
-        <input type="checkbox" id="toggleEnabled" checked>
+        <input type="checkbox" id="toggleEnabled" role="switch" aria-checked="true" checked>
         <span class="slider"></span>
       </label>
     </div>
-    <div class="row">
-      <span>Intercept ALL downloads</span>
+
+    <div class="row" id="rowAll">
+      <div class="row-label-group">
+        <label class="row-label" for="toggleAll" data-i18n="toggleAllLabel">Intercept ALL files</label>
+        <span class="row-hint" data-i18n="toggleAllHint">Off = media, archives &amp; large files only</span>
+      </div>
       <label class="switch">
-        <input type="checkbox" id="toggleAll" checked>
+        <input type="checkbox" id="toggleAll" role="switch" aria-checked="true" checked>
         <span class="slider"></span>
       </label>
     </div>
-    <div class="status" id="statusText">XDM: active</div>
-  </div>
+
+    <button type="button" class="action-btn" id="sendTabBtn" data-i18n="sendCurrentUrlBtn">
+      Send Current Tab URL to DMX
+    </button>
+
+    <div class="status" id="statusText" role="status" aria-live="polite">DMX: Intercepting active</div>
+  </main>
   <script src="popup.js"></script>
 </body>
 </html>

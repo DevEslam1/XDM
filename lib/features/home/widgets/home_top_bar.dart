@@ -43,22 +43,25 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 4);
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 8);
 
   @override
   Widget build(BuildContext context) {
     final textClr = AppTheme.textPrimaryOf(isDark);
+    final secClr = AppTheme.textSecondaryOf(isDark);
     final surfaceClr = AppTheme.surfaceColor(isDark, isAmoled: isAmoled);
+    final panelBg = AppTheme.panelBg(isDark, isAmoled: isAmoled);
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
     final screenWidth = MediaQuery.sizeOf(context).width;
 
     return AppBar(
-      toolbarHeight: kToolbarHeight + 4,
+      toolbarHeight: kToolbarHeight + 8,
+      automaticallyImplyLeading: false,
       backgroundColor: classicUi
           ? surfaceClr
           : (isAmoled
               ? AppTheme.amoledBackground
-              : surfaceClr.withValues(alpha: isDark ? 0.72 : 0.86)),
+              : surfaceClr.withValues(alpha: isDark ? 0.78 : 0.90)),
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -71,7 +74,24 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
           width: DmxTokens.borderThin,
         ),
       ),
-      titleSpacing: isSearching ? 8 : 12,
+      leadingWidth: 58,
+      leading: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 14),
+        child: Center(
+          child: Builder(
+            builder: (ctx) => _HeaderIconChip(
+              icon: Icons.menu,
+              color: textClr,
+              tooltip: MaterialLocalizations.of(ctx).openAppDrawerTooltip,
+              isDark: isDark,
+              panelBg: panelBg,
+              borderClr: borderClr,
+              onPressed: () => Scaffold.of(ctx).openDrawer(),
+            ),
+          ),
+        ),
+      ),
+      titleSpacing: isSearching ? 8 : 10,
       title: AnimatedSwitcher(
         duration: AppTheme.motionFast,
         switchInCurve: AppTheme.motionCurve,
@@ -89,16 +109,16 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
             : Row(
                 key: const ValueKey('home_brand_row'),
                 children: [
-                  const DmxAppIcon(size: 24, showGlow: false),
-                  const SizedBox(width: 8),
+                  const DmxAppIcon(size: 26, showGlow: false),
+                  const SizedBox(width: 9),
                   Text(
                     'XDM',
                     style: TextStyle(
                       fontFamily: AppTheme.fontDisplay,
                       color: textClr,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 1.6,
-                      fontSize: 17,
+                      letterSpacing: 1.5,
+                      fontSize: 17.5,
                     ),
                   ),
                   if (screenWidth >= 360) ...[
@@ -115,54 +135,79 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
       ),
       actions: [
         if (!isSearching) ...[
-          _HeaderActionButton(
-            icon: Icons.category_outlined,
-            color: textClr,
-            tooltip: 'Categories',
-            isDark: isDark,
-            onPressed: () {
-              runHaptic(context.read<SettingsProvider>());
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const CategoriesScreen()),
-              );
-            },
+          Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              color: panelBg,
+              borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+              border: Border.all(
+                color: borderClr,
+                width: DmxTokens.borderThin,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _HeaderActionButton(
+                  icon: Icons.category_outlined,
+                  color: secClr,
+                  tooltip: 'Categories',
+                  isDark: isDark,
+                  onPressed: () {
+                    runHaptic(context.read<SettingsProvider>());
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const CategoriesScreen(),
+                      ),
+                    );
+                  },
+                ),
+                Container(width: 0.8, height: 16, color: borderClr),
+                _HeaderActionButton(
+                  icon: Icons.history_rounded,
+                  color: secClr,
+                  tooltip: 'History',
+                  isDark: isDark,
+                  onPressed: () {
+                    runHaptic(context.read<SettingsProvider>());
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                    );
+                  },
+                ),
+                Container(width: 0.8, height: 16, color: borderClr),
+                _HeaderActionButton(
+                  icon: showAnalytics
+                      ? Icons.pie_chart_rounded
+                      : Icons.pie_chart_outline_rounded,
+                  color: showAnalytics ? accentClr : secClr,
+                  isActive: showAnalytics,
+                  activeColor: accentClr,
+                  tooltip: L10n.of(context, 'storage_analytics'),
+                  isDark: isDark,
+                  onPressed: onToggleAnalytics,
+                ),
+              ],
+            ),
           ),
-          _HeaderActionButton(
-            icon: Icons.history_rounded,
-            color: textClr,
-            tooltip: 'History',
-            isDark: isDark,
-            onPressed: () {
-              runHaptic(context.read<SettingsProvider>());
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const HistoryScreen()),
-              );
-            },
-          ),
-          _HeaderActionButton(
-            icon: showAnalytics
-                ? Icons.pie_chart_rounded
-                : Icons.pie_chart_outline_rounded,
-            color: showAnalytics ? accentClr : textClr,
-            isActive: showAnalytics,
-            activeColor: accentClr,
-            tooltip: L10n.of(context, 'storage_analytics'),
-            isDark: isDark,
-            onPressed: onToggleAnalytics,
-          ),
+          const SizedBox(width: 8),
         ],
-        _HeaderActionButton(
+        _HeaderIconChip(
           icon: isSearching ? Icons.close_rounded : Icons.search_rounded,
           color: isSearching ? accentClr : textClr,
-          isActive: isSearching,
-          activeColor: accentClr,
           tooltip: isSearching ? L10n.of(context, 'cancel_btn') : 'Search',
           isDark: isDark,
+          panelBg: isSearching
+              ? accentClr.withValues(alpha: isDark ? 0.16 : 0.11)
+              : panelBg,
+          borderClr:
+              isSearching ? accentClr.withValues(alpha: 0.40) : borderClr,
           onPressed: onToggleSearch,
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 14),
       ],
     );
   }
@@ -323,6 +368,48 @@ class _HomeSearchField extends StatelessWidget {
   }
 }
 
+class _HeaderIconChip extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String? tooltip;
+  final bool isDark;
+  final Color panelBg;
+  final Color borderClr;
+  final VoidCallback onPressed;
+
+  const _HeaderIconChip({
+    required this.icon,
+    required this.color,
+    this.tooltip,
+    required this.isDark,
+    required this.panelBg,
+    required this.borderClr,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final button = Material(
+      color: panelBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+        side: BorderSide(color: borderClr, width: DmxTokens.borderThin),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: SizedBox(
+          width: 38,
+          height: 38,
+          child: Icon(icon, color: color, size: 19),
+        ),
+      ),
+    );
+    if (tooltip == null || tooltip!.isEmpty) return button;
+    return Tooltip(message: tooltip!, child: button);
+  }
+}
+
 class _HeaderActionButton extends StatelessWidget {
   final IconData icon;
   final Color color;
@@ -347,18 +434,20 @@ class _HeaderActionButton extends StatelessWidget {
     final bgColor = isActive && activeColor != null
         ? activeColor!.withValues(alpha: isDark ? 0.16 : 0.11)
         : Colors.transparent;
-    return IconButton(
-      icon: Icon(icon, color: color, size: 21),
-      tooltip: tooltip,
-      onPressed: onPressed,
-      constraints: const BoxConstraints(minWidth: 42, minHeight: 42),
-      style: IconButton.styleFrom(
-        backgroundColor: bgColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(DmxTokens.badgeRadius),
+    return Tooltip(
+      message: tooltip ?? '',
+      child: Material(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(DmxTokens.radiusSm + 2),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: SizedBox(
+            width: 34,
+            height: 34,
+            child: Icon(icon, color: color, size: 18),
+          ),
         ),
-        highlightColor: color.withValues(alpha: 0.12),
-        hoverColor: color.withValues(alpha: 0.08),
       ),
     );
   }
@@ -381,7 +470,7 @@ class HomeSelectionAppBar extends StatelessWidget
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 4);
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 8);
 
   @override
   Widget build(BuildContext context) {
@@ -391,10 +480,11 @@ class HomeSelectionAppBar extends StatelessWidget
     final textClr = AppTheme.textPrimaryOf(isDark);
     final surfaceClr =
         AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: true);
+    final panelBg = AppTheme.panelBg(isDark, isAmoled: isAmoled);
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
 
     return AppBar(
-      toolbarHeight: kToolbarHeight + 4,
+      toolbarHeight: kToolbarHeight + 8,
       backgroundColor: surfaceClr,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
@@ -402,20 +492,42 @@ class HomeSelectionAppBar extends StatelessWidget
       shape: Border(
         bottom: BorderSide(color: borderClr, width: DmxTokens.borderThin),
       ),
-      leading: IconButton(
-        icon: Icon(Icons.close_rounded, color: textClr),
-        tooltip: L10n.of(context, 'deselect_btn'),
-        onPressed: () => provider.clearTaskSelection(),
+      leadingWidth: 58,
+      leading: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 14),
+        child: Center(
+          child: _HeaderIconChip(
+            icon: Icons.close_rounded,
+            color: textClr,
+            tooltip: L10n.of(context, 'deselect_btn'),
+            isDark: isDark,
+            panelBg: panelBg,
+            borderClr: borderClr,
+            onPressed: () => provider.clearTaskSelection(),
+          ),
+        ),
       ),
-      title: Text(
-        L10n.of(context, 'selected_count', args: {'count': count}),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontFamily: AppTheme.fontDisplay,
-          color: textClr,
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
+      titleSpacing: 10,
+      title: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: accentClr.withValues(alpha: isDark ? 0.14 : 0.10),
+          borderRadius: BorderRadius.circular(DmxTokens.radiusFull),
+          border: Border.all(
+            color: accentClr.withValues(alpha: 0.30),
+            width: DmxTokens.borderThin,
+          ),
+        ),
+        child: Text(
+          L10n.of(context, 'selected_count', args: {'count': count}),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: AppTheme.fontDisplay,
+            color: accentClr,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       actions: [

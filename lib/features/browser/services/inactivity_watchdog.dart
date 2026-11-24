@@ -85,18 +85,17 @@ class InactivityWatchdog {
 
   /// Pauses video/audio elements on [tab].
   void pauseTabMedia(BrowserTab tab) {
-    if (!tab.isHome) {
-      try {
-        _pausedByInactivityTabIds.add(tab.id);
-        tab.controller
-            ?.evaluateJavascript(
-              source:
-                  "try { document.querySelectorAll('video,audio').forEach(function(m){ if(!m.paused) { m.__pausedByXdm = true; m.pause(); } }); } catch(e){}",
-            )
-            .catchError((_) => null);
-      } catch (e) {
-        _log.warning('[Browser] Pause media error: $e');
-      }
+    if (tab.isHome || tab.isDisposed) return;
+    try {
+      _pausedByInactivityTabIds.add(tab.id);
+      tab.controller
+          ?.evaluateJavascript(
+            source:
+                "try { document.querySelectorAll('video,audio').forEach(function(m){ if(!m.paused) { m.__pausedByXdm = true; m.pause(); } }); } catch(e){}",
+          )
+          .catchError((_) => null);
+    } catch (e) {
+      _log.warning('[Browser] Pause media error: $e');
     }
   }
 
@@ -104,7 +103,9 @@ class InactivityWatchdog {
   void resumeTabMedia(BrowserTab tab) {
     // FIX(B12): resumeTabMedia already removes the id via remove(); this also
     // releases the paused flag so a future hibernate can re-pause cleanly.
-    if (!tab.isHome && _pausedByInactivityTabIds.remove(tab.id)) {
+    if (!tab.isHome &&
+        !tab.isDisposed &&
+        _pausedByInactivityTabIds.remove(tab.id)) {
       try {
         tab.controller
             ?.evaluateJavascript(
@@ -124,6 +125,14 @@ class InactivityWatchdog {
     _pausedByInactivityTabIds.remove(tabId);
   }
 
+  /// Returns true if [tab] is eligible to be hibernated in the background.
+  static bool canHibernateTab(BrowserTab tab, {required bool isActiveTab}) {
+    if (isActiveTab) return false;
+    if (tab.isHome || tab.isDisposed) return false;
+    if (tab.isPlayingAudio || tab.isDownloading) return false;
+    return true;
+  }
+
   /// Executes background hibernation cleanup on inactivity timeout or memory pressure.
   void hibernate({
     required bool isMounted,
@@ -138,25 +147,28 @@ class InactivityWatchdog {
       '[BrowserWatchdog] 5 minutes of inactivity reached. Cleaning up browser services & background tab resources to save RAM and battery.',
     );
 
-    for (final tab in tabs) {
-      pauseTabMedia(tab);
-    }
-
     for (var i = 0; i < tabs.length; i++) {
-      if (i != currentTabIndex) {
-        final tab = tabs[i];
-        if (!tab.isHome) {
-          try {
-            tab.controller
-                ?.evaluateJavascript(
-                    source: 'try { window.stop(); } catch(e){}')
-                .catchError((_) => null);
-          } catch (e, st) {
-            LoggingService.logger('InactivityWatchdog')
-                .warning('Operation failed', e, st);
-          }
-          tab.isSuspended = true;
+      final tab = tabs[i];
+      final isActiveTab = i == currentTabIndex;
+      // Never interrupt tabs actively playing background audio or downloading.
+      if (tab.isPlayingAudio || tab.isDownloading || tab.isDisposed) {
+        continue;
+      }
+      if (!isActiveTab) {
+        pauseTabMedia(tab);
+      }
+      if (canHibernateTab(tab, isActiveTab: isActiveTab)) {
+        try {
+          tab.controller
+              ?.evaluateJavascript(source: 'try { window.stop(); } catch(e){}')
+              .catchError((_) => null);
+        } catch (e, st) {
+          LoggingService.logger('InactivityWatchdog')
+              .warning('Operation failed', e, st);
         }
+        tab.isLoading = false;
+        tab.isTimedOut = false;
+        tab.isSuspended = true;
       }
     }
 
@@ -164,18 +176,21 @@ class InactivityWatchdog {
     saveTabs();
   }
 
-  /// Handles AppLifecycleState transitions (resumed vs paused/inactive).
+  /// Handles AppLifecycleState transitions (resumed vs paused/hidden).
   void handleAppLifecycleState({
     required AppLifecycleState state,
     required List<BrowserTab> tabs,
     required VoidCallback resetInactivityTimer,
   }) {
     if (state == AppLifecycleState.resumed) {
+      onResumed();
       resetInactivityTimer();
     } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.hidden) {
       for (final tab in tabs) {
-        pauseTabMedia(tab);
+        if (!tab.isPlayingAudio && !tab.isDownloading) {
+          pauseTabMedia(tab);
+        }
       }
     }
   }
@@ -185,5 +200,6 @@ class InactivityWatchdog {
     _inactivityTimer = null;
     _pendingOnTimeout = null;
     _needsRearm = false;
+    _pausedByInactivityTabIds.clear();
   }
 }

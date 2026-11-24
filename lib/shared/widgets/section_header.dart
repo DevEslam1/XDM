@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../core/app_theme.dart';
+import '../design/dmx_design.dart';
 import '../design/dmx_tokens.dart';
 
 /// A reusable, polished section header with accent indicator and consistent
@@ -179,7 +180,7 @@ class DragHandle extends StatelessWidget {
   }
 }
 
-/// A polished empty state widget with icon, title, subtitle, and optional CTA.
+/// Thin forwarding alias to [DmxEmptyState] for backward compatibility.
 class EmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -202,106 +203,13 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent =
-        accentColor ?? (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-
-    final badge = Container(
-      width: 80,
-      height: 80,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: [
-            accent.withValues(alpha: isDark ? 0.18 : 0.12),
-            accent.withValues(alpha: isDark ? 0.05 : 0.03),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        border: Border.all(
-          color: accent.withValues(alpha: isDark ? 0.25 : 0.20),
-          width: 1.0,
-        ),
-      ),
-      child: Icon(icon, size: 36, color: accent),
-    );
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28.0),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 340),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (reduceMotion)
-                badge
-              else
-                TweenAnimationBuilder<double>(
-                  tween: Tween<double>(begin: 0.9, end: 1.0),
-                  duration: AppTheme.motionSlow,
-                  curve: AppTheme.motionCurve,
-                  builder: (context, value, child) =>
-                      Transform.scale(scale: value, child: child),
-                  child: badge,
-                ),
-              const SizedBox(height: 18),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppTheme.textPrimaryOf(isDark),
-                  fontFamily: AppTheme.fontDisplay,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                  letterSpacing: -0.1,
-                ),
-              ),
-              if (subtitle != null && subtitle!.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  subtitle!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppTheme.textSecondaryOf(isDark),
-                    fontFamily: AppTheme.fontBody,
-                    fontSize: 13,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-              if (actionLabel != null && onAction != null) ...[
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: onAction,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(
-                    actionLabel!,
-                    style: const TextStyle(
-                      fontFamily: AppTheme.fontDisplay,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: accent,
-                    foregroundColor: AppTheme.inkOn(accent),
-                    elevation: 0,
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+    return DmxEmptyState(
+      icon: icon,
+      title: title,
+      subtitle: subtitle ?? '',
+      buttonText: actionLabel,
+      onButtonPressed: onAction,
+      accentColor: accentColor,
     );
   }
 }

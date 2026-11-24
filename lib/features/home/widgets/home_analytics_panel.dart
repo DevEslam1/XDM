@@ -6,6 +6,7 @@ import '../../../core/app_theme.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_design.dart';
+import '../../../shared/design/dmx_semantics.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../settings/provider/settings_provider.dart';
@@ -40,32 +41,32 @@ class HomeAnalyticsPanel extends StatelessWidget {
     final categories = [
       (
         name: 'Video',
-        color: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+        color: DmxSemantics.categoryColorForDark('Video', isDark),
         icon: Icons.movie_rounded,
       ),
       (
         name: 'Audio',
-        color: isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
+        color: DmxSemantics.categoryColorForDark('Audio', isDark),
         icon: Icons.audiotrack_rounded,
       ),
       (
         name: 'Document',
-        color: isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+        color: DmxSemantics.categoryColorForDark('Document', isDark),
         icon: Icons.description_rounded,
       ),
       (
         name: 'Archive',
-        color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+        color: DmxSemantics.categoryColorForDark('Archive', isDark),
         icon: Icons.folder_zip_rounded,
       ),
       (
         name: 'APK',
-        color: const Color(0xFFE05297),
+        color: DmxSemantics.categoryColorForDark('APK', isDark),
         icon: Icons.android_rounded,
       ),
       (
         name: 'Other',
-        color: AppTheme.textSecondaryOf(isDark),
+        color: DmxSemantics.categoryColorForDark('Other', isDark),
         icon: Icons.insert_drive_file_rounded,
       ),
     ];

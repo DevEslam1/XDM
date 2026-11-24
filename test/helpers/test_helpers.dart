@@ -117,7 +117,7 @@ DownloadTask createTestTask({
   double speed = 5242880.0, // 5 MB/s
   int eta = 11,
   int threadCount = 8,
-  List<double>? chunks,
+  List<ChunkDetail>? chunkDetails,
   bool isTorrent = false,
   String category = 'Compressed',
   List<Map<String, dynamic>>? torrentFiles,
@@ -139,7 +139,7 @@ DownloadTask createTestTask({
     speed: speed,
     eta: eta,
     threadCount: threadCount,
-    chunks: chunks ?? List.filled(threadCount, progress),
+    chunkDetails: chunkDetails,
     category: category,
     savePath: '/storage/emulated/0/Download',
     localFilePath: '/storage/emulated/0/Download/$fileName',

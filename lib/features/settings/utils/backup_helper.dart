@@ -160,7 +160,7 @@ abstract final class BackupHelper {
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: accentColor,
-                foregroundColor: Colors.white,
+                foregroundColor: AppTheme.inkOn(accentColor),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 8,
@@ -282,7 +282,7 @@ abstract final class BackupHelper {
       password: cleanPassword.isNotEmpty ? cleanPassword : null,
     );
     await SharePlus.instance.share(
-      ShareParams(text: jsonStr, subject: 'XDM Backup Signal Logs'),
+      ShareParams(text: jsonStr, subject: 'XDM Settings & Downloads Backup'),
     );
   }
 

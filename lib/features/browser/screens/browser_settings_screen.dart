@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/app_theme.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
+import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../services/ad_blocker_service.dart';
@@ -60,12 +62,15 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final isDark = settings.isDarkMode;
-    final isAmoled = settings.isAmoledMode;
-    final bgClr = isAmoled
-        ? Colors.black
-        : (isDark ? AppTheme.surface : AppTheme.lightSurface);
-    final textClr = isDark ? Colors.white : Colors.black87;
-    final subtitleClr = isDark ? Colors.white54 : Colors.black54;
+    final isAmoled = isDark && settings.isAmoledMode;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final isRtl = L10n.isRtl(context);
+
+    final bgClr = AppTheme.getBackground(isDark, isAmoled: isAmoled);
+    final textClr = highContrast
+        ? (isDark ? AppTheme.hcTextDark : AppTheme.hcTextLight)
+        : AppTheme.textPrimaryOf(isDark);
+    final subtitleClr = AppTheme.textSecondaryOf(isDark);
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
 
     final currentEngine = SearchEngineConfig.isValid(settings.searchEngine)
@@ -79,7 +84,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
         elevation: 0,
         scrolledUnderElevation: 0,
         title: Text(
-          L10n.isRtl(context) ? 'إعدادات المتصفح' : 'Browser Settings',
+          isRtl ? 'إعدادات المتصفح' : 'Browser Settings',
           style: TextStyle(
             color: textClr,
             fontSize: 18,
@@ -89,6 +94,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
         ),
         centerTitle: false,
         leading: IconButton(
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           icon: Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
@@ -99,7 +105,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           ),
           onPressed: () {
             HapticHelper.triggerHaptic(settings);
-            Navigator.pop(context);
+            final nav = Navigator.maybeOf(context);
+            if (nav != null && nav.canPop()) nav.pop();
           },
         ),
       ),
@@ -107,8 +114,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
           SectionHeader(
-            title: L10n.isRtl(context) ? 'البحث والأداء' : 'Search Engine',
-            subtitle: L10n.isRtl(context)
+            title: isRtl ? 'البحث والأداء' : 'Search Engine',
+            subtitle: isRtl
                 ? 'اختر محرك البحث الافتراضي'
                 : 'Choose your default search provider',
             icon: Icons.search_rounded,
@@ -119,94 +126,122 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           SettingsCard(
             isDark: isDark,
             isAmoled: isAmoled,
+            highContrast: highContrast,
             children: [
-              ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                leading: _SettingIconBadge(
-                  icon: Icons.travel_explore_rounded,
-                  color: accent,
-                  isDark: isDark,
-                ),
-                title: Text(
-                  L10n.isRtl(context) ? 'محرك البحث' : 'Default Search Engine',
-                  style: TextStyle(
+              Material(
+                type: MaterialType.transparency,
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  leading: _SettingIconBadge(
+                    icon: Icons.travel_explore_rounded,
+                    color: accent,
+                    isDark: isDark,
+                  ),
+                  title: Text(
+                    isRtl ? 'محرك البحث' : 'Default Search Engine',
+                    style: TextStyle(
                       color: textClr,
                       fontWeight: FontWeight.w600,
-                      fontSize: 14),
-                ),
-                subtitle: Text(
-                  currentEngine,
-                  style: TextStyle(
-                      color: accent, fontWeight: FontWeight.bold, fontSize: 12),
-                ),
-                trailing: PopupMenuButton<String>(
-                  initialValue: currentEngine,
-                  color: isDark ? AppTheme.cardBg : AppTheme.lightCardBg,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: isDark
-                          ? AppTheme.border.withValues(alpha: 0.5)
-                          : AppTheme.lightBorder,
+                      fontSize: 14,
                     ),
                   ),
-                  onSelected: (engine) {
-                    HapticHelper.triggerHaptic(settings);
-                    settings.setSearchEngine(engine);
-                  },
-                  itemBuilder: (context) => SearchEngineConfig.engines.map((e) {
-                    return PopupMenuItem<String>(
-                      value: e.name,
-                      child: Row(
-                        children: [
-                          Icon(
-                            e.name == currentEngine
-                                ? Icons.radio_button_checked_rounded
-                                : Icons.radio_button_off_rounded,
-                            size: 16,
-                            color: e.name == currentEngine
-                                ? accent
-                                : (isDark ? Colors.white38 : Colors.black38),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            e.name,
-                            style: TextStyle(
-                              color: e.name == currentEngine
-                                  ? textClr
-                                  : subtitleClr,
-                              fontWeight: e.name == currentEngine
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
+                  subtitle: Text(
+                    currentEngine,
+                    style: TextStyle(
+                      color: accent,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          currentEngine,
-                          style: TextStyle(
-                            color: accent,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                  ),
+                  trailing: PopupMenuButton<String>(
+                    initialValue: currentEngine,
+                    tooltip: isRtl ? 'تغيير محرك البحث' : 'Select search engine',
+                    color: AppTheme.surfaceColor(
+                      isDark,
+                      isAmoled: isAmoled,
+                      elevated: true,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(
+                        color: AppTheme.hairlineBorder(
+                          isDark,
+                          isAmoled: isAmoled,
+                          strong: true,
+                        ),
+                      ),
+                    ),
+                    onSelected: (engine) {
+                      HapticHelper.triggerHaptic(settings);
+                      settings.setSearchEngine(engine);
+                    },
+                    itemBuilder: (context) =>
+                        SearchEngineConfig.engines.map((e) {
+                      return PopupMenuItem<String>(
+                        value: e.name,
+                        child: Row(
+                          children: [
+                            Icon(
+                              e.name == currentEngine
+                                  ? Icons.radio_button_checked_rounded
+                                  : Icons.radio_button_off_rounded,
+                              size: 16,
+                              color: e.name == currentEngine
+                                  ? accent
+                                  : AppTheme.textMutedOf(isDark),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              e.name,
+                              style: TextStyle(
+                                color: e.name == currentEngine
+                                    ? textClr
+                                    : subtitleClr,
+                                fontWeight: e.name == currentEngine
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: DmxTokens.touchTargetMin,
+                      ),
+                      child: Center(
+                        widthFactor: 1.0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                currentEngine,
+                                style: TextStyle(
+                                  color: accent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.arrow_drop_down_rounded,
+                                color: accent,
+                                size: 18,
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.arrow_drop_down_rounded,
-                            color: accent, size: 18),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -215,10 +250,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           ),
           const SizedBox(height: 24),
           SectionHeader(
-            title: L10n.isRtl(context)
-                ? 'الحماية والخصوصية'
-                : 'Privacy & Security',
-            subtitle: L10n.isRtl(context)
+            title: isRtl ? 'الحماية والخصوصية' : 'Privacy & Security',
+            subtitle: isRtl
                 ? 'إعدادات الأمان ومنع التتبع وحفظ السجل'
                 : 'Ad blocker, sniffer, history & anti-tracking',
             icon: Icons.security_rounded,
@@ -229,14 +262,15 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           SettingsCard(
             isDark: isDark,
             isAmoled: isAmoled,
+            highContrast: highContrast,
             children: [
               _buildSettingsSwitch(
                 context: context,
                 icon: _adBlocker.isEnabled
                     ? Icons.shield_rounded
                     : Icons.shield_outlined,
-                title: L10n.isRtl(context) ? 'مانع الإعلانات' : 'Ad Blocker',
-                subtitle: L10n.isRtl(context)
+                title: isRtl ? 'مانع الإعلانات' : 'Ad Blocker',
+                subtitle: isRtl
                     ? 'حجب الإعلانات والنوافذ المنبثقة التلقائية'
                     : 'Block ads, popups & trackers',
                 value: _adBlocker.isEnabled,
@@ -255,8 +289,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                 icon: _snifferEnabled
                     ? Icons.radar_rounded
                     : Icons.radar_outlined,
-                title: L10n.isRtl(context) ? 'كاشف الوسائط' : 'Media Sniffer',
-                subtitle: L10n.isRtl(context)
+                title: isRtl ? 'كاشف الوسائط' : 'Media Sniffer',
+                subtitle: isRtl
                     ? 'الكشف عن الفيديوهات وملفات الصوت للتحميل'
                     : 'Detect downloadable videos & audio',
                 value: _snifferEnabled,
@@ -274,9 +308,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _buildSettingsSwitch(
                 context: context,
                 icon: Icons.history_toggle_off_rounded,
-                title:
-                    L10n.isRtl(context) ? 'حفظ السجل' : 'Save Browsing History',
-                subtitle: L10n.isRtl(context)
+                title: isRtl ? 'حفظ السجل' : 'Save Browsing History',
+                subtitle: isRtl
                     ? 'تسجيل المواقع المزارة في السجل'
                     : 'Keep record of visited websites',
                 value: settings.saveBrowserHistory,
@@ -293,10 +326,10 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _buildSettingsSwitch(
                 context: context,
                 icon: Icons.lock_outline_rounded,
-                title: L10n.isRtl(context)
+                title: isRtl
                     ? 'الاتصال الآمن فقط (HTTPS)'
                     : 'HTTPS-Only Mode',
-                subtitle: L10n.isRtl(context)
+                subtitle: isRtl
                     ? 'ترقية جميع الاتصالات إلى HTTPS المشفر'
                     : 'Upgrade insecure HTTP requests to HTTPS',
                 value: settings.httpsOnly,
@@ -313,10 +346,9 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _buildSettingsSwitch(
                 context: context,
                 icon: Icons.fingerprint_rounded,
-                title: L10n.isRtl(context)
-                    ? 'مقاومة التتبع الرقمي'
-                    : 'Anti-Fingerprinting',
-                subtitle: L10n.isRtl(context)
+                title:
+                    isRtl ? 'مقاومة التتبع الرقمي' : 'Anti-Fingerprinting',
+                subtitle: isRtl
                     ? 'حماية هوية المتصفح من التعقب'
                     : 'Shield canvas, audio & navigator fingerprinting',
                 value: settings.antiFingerprinting,
@@ -333,10 +365,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _buildSettingsSwitch(
                 context: context,
                 icon: Icons.password_rounded,
-                title: L10n.isRtl(context)
-                    ? 'الملء التلقائي للنماذج'
-                    : 'Form Autofill',
-                subtitle: L10n.isRtl(context)
+                title: isRtl ? 'الملء التلقائي للنماذج' : 'Form Autofill',
+                subtitle: isRtl
                     ? 'حفظ وتعبئة الحقول والنماذج تلقائياً'
                     : 'Save & autofill login credentials and inputs',
                 value: settings.formAutofill,
@@ -353,10 +383,10 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           ),
           const SizedBox(height: 24),
           SectionHeader(
-            title: L10n.isRtl(context)
+            title: isRtl
                 ? 'علامات التبويب والموارد'
                 : 'Tabs & Resource Management',
-            subtitle: L10n.isRtl(context)
+            subtitle: isRtl
                 ? 'الحد الأقصى للألسنة وإدارة الذاكرة'
                 : 'Maximum tabs limit and memory allocation',
             icon: Icons.tab_rounded,
@@ -367,6 +397,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           SettingsCard(
             isDark: isDark,
             isAmoled: isAmoled,
+            highContrast: highContrast,
             children: [
               Padding(
                 padding:
@@ -375,28 +406,26 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            _SettingIconBadge(
-                              icon: Icons.layers_rounded,
-                              color: accent,
-                              isDark: isDark,
-                            ),
-                            const SizedBox(width: 12),
-                            Text(
-                              L10n.isRtl(context)
-                                  ? 'أقصى عدد للألسنة'
-                                  : 'Max Open Tabs',
-                              style: TextStyle(
-                                color: textClr,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ],
+                        _SettingIconBadge(
+                          icon: Icons.layers_rounded,
+                          color: accent,
+                          isDark: isDark,
                         ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            isRtl ? 'أقصى عدد للألسنة' : 'Max Open Tabs',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: textClr,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 4),
@@ -421,6 +450,9 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                       min: 4.0,
                       max: 30.0,
                       divisions: 26,
+                      label: '${settings.maxTabs}',
+                      semanticFormatterCallback: (v) =>
+                          isRtl ? '${v.round()} تبويب' : '${v.round()} tabs',
                       activeColor: accent,
                       inactiveColor: isDark ? Colors.white12 : Colors.black12,
                       onChanged: (v) {
@@ -429,7 +461,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                       },
                     ),
                     Text(
-                      L10n.isRtl(context)
+                      isRtl
                           ? 'عند تجاوز الحد، يتم تعليق الألسنة غير النشطة لتوفير الذاكرة'
                           : 'Inactive tabs are suspended when exceeding limit to preserve RAM',
                       style: TextStyle(color: subtitleClr, fontSize: 11),
@@ -441,10 +473,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           ),
           const SizedBox(height: 24),
           SectionHeader(
-            title: L10n.isRtl(context)
-                ? 'العرض والتصفح'
-                : 'Display & Web Rendering',
-            subtitle: L10n.isRtl(context)
+            title: isRtl ? 'العرض والتصفح' : 'Display & Web Rendering',
+            subtitle: isRtl
                 ? 'تخصيص طريقة عرض الصفحات'
                 : 'Customize page rendering options',
             icon: Icons.tune_rounded,
@@ -455,14 +485,15 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           SettingsCard(
             isDark: isDark,
             isAmoled: isAmoled,
+            highContrast: highContrast,
             children: [
               _buildSettingsSwitch(
                 context: context,
                 icon: settings.desktopMode
                     ? Icons.desktop_mac_rounded
                     : Icons.smartphone_rounded,
-                title: L10n.isRtl(context) ? 'وضع سطح المكتب' : 'Desktop Mode',
-                subtitle: L10n.isRtl(context)
+                title: isRtl ? 'وضع سطح المكتب' : 'Desktop Mode',
+                subtitle: isRtl
                     ? 'طلب نسَخ سطح المكتب من المواقع تلقائياً'
                     : 'Request desktop version of websites',
                 value: settings.desktopMode,
@@ -479,9 +510,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _buildSettingsSwitch(
                 context: context,
                 icon: Icons.zoom_in_rounded,
-                title:
-                    L10n.isRtl(context) ? 'التقريب بالأصابع' : 'Pinch to Zoom',
-                subtitle: L10n.isRtl(context)
+                title: isRtl ? 'التقريب بالأصابع' : 'Pinch to Zoom',
+                subtitle: isRtl
                     ? 'السماح بالتقريب على جميع الصفحات'
                     : 'Allow zoom gesture on all web pages',
                 value: settings.pinchToZoom,
@@ -518,8 +548,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                 icon: settings.blockImages
                     ? Icons.hide_image_rounded
                     : Icons.image_rounded,
-                title: L10n.isRtl(context) ? 'حظر الصور' : 'Block Images',
-                subtitle: L10n.isRtl(context)
+                title: isRtl ? 'حظر الصور' : 'Block Images',
+                subtitle: isRtl
                     ? 'توفير البيانات وعدم تحميل الصور'
                     : 'Save data by hiding web images',
                 value: settings.blockImages,
@@ -536,10 +566,10 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _buildSettingsSwitch(
                 context: context,
                 icon: Icons.open_in_new_rounded,
-                title: L10n.isRtl(context)
+                title: isRtl
                     ? 'فتح الروابط في التطبيقات'
                     : 'Open Links in External App',
-                subtitle: L10n.isRtl(context)
+                subtitle: isRtl
                     ? 'توجيه روابط التطبيقات المخصصة تلقائياً'
                     : 'Open app-specific URLs in external apps',
                 value: settings.openLinksInApp,
@@ -556,10 +586,10 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           ),
           const SizedBox(height: 24),
           SectionHeader(
-            title: L10n.isRtl(context)
+            title: isRtl
                 ? 'أدوات المطورين والسكربتات'
                 : 'Developer & Scripts',
-            subtitle: L10n.isRtl(context)
+            subtitle: isRtl
                 ? 'إدارة السكربتات والأنماط المخصصة'
                 : 'Manage custom scripts and styles',
             icon: Icons.code_rounded,
@@ -570,48 +600,59 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
           SettingsCard(
             isDark: isDark,
             isAmoled: isAmoled,
+            highContrast: highContrast,
             children: [
-              ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                leading: _SettingIconBadge(
-                  icon: Icons.code_rounded,
-                  color: accent,
-                  isDark: isDark,
-                ),
-                title: Text(
-                  L10n.isRtl(context)
-                      ? 'سكربتات و CSS مخصص'
-                      : 'Custom JS & CSS Scripts',
-                  style: TextStyle(
+              Material(
+                type: MaterialType.transparency,
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  leading: _SettingIconBadge(
+                    icon: Icons.code_rounded,
+                    color: accent,
+                    isDark: isDark,
+                  ),
+                  title: Text(
+                    isRtl
+                        ? 'سكربتات و CSS مخصص'
+                        : 'Custom JS & CSS Scripts',
+                    style: TextStyle(
                       color: textClr,
                       fontWeight: FontWeight.w600,
-                      fontSize: 14),
-                ),
-                subtitle: Text(
-                  L10n.isRtl(context)
-                      ? 'إدارة وحقن كود JavaScript/CSS مخصص للصفحات'
-                      : 'Inject user scripts & styles into web pages',
-                  style: TextStyle(color: subtitleClr, fontSize: 12),
-                ),
-                trailing: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.chevron_right_rounded,
-                      color: accent, size: 20),
-                ),
-                onTap: () {
-                  HapticHelper.triggerHaptic(settings);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const ScriptManagerScreen(),
+                      fontSize: 14,
                     ),
-                  );
-                },
+                  ),
+                  subtitle: Text(
+                    isRtl
+                        ? 'إدارة وحقن كود JavaScript/CSS مخصص للصفحات'
+                        : 'Inject user scripts & styles into web pages',
+                    style: TextStyle(color: subtitleClr, fontSize: 12),
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      isRtl
+                          ? Icons.chevron_left_rounded
+                          : Icons.chevron_right_rounded,
+                      color: accent,
+                      size: 20,
+                    ),
+                  ),
+                  onTap: () {
+                    HapticHelper.triggerHaptic(settings);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ScriptManagerScreen(),
+                      ),
+                    );
+                  },
+                ),
               ),
             ],
           ),
@@ -628,7 +669,7 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    L10n.isRtl(context)
+                    isRtl
                         ? 'يتم حفظ التغييرات تلقائياً'
                         : 'Changes are saved automatically',
                     style: TextStyle(
@@ -668,33 +709,36 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
     required bool isDark,
     required ValueChanged<bool> onChanged,
   }) {
-    return SwitchListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      secondary: _SettingIconBadge(
-        icon: icon,
-        color: value
-            ? accent
-            : (isDark ? AppTheme.textMuted : AppTheme.lightTextMuted),
-        isDark: isDark,
-      ),
-      title: Text(
-        title,
-        style: TextStyle(
-          color: textClr,
-          fontWeight: FontWeight.w600,
-          fontSize: 14,
+    return Material(
+      type: MaterialType.transparency,
+      clipBehavior: Clip.antiAlias,
+      child: SwitchListTile(
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        secondary: _SettingIconBadge(
+          icon: icon,
+          color: value ? accent : AppTheme.textMutedOf(isDark),
+          isDark: isDark,
         ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(
-          color: subtitleClr,
-          fontSize: 12,
+        title: Text(
+          title,
+          style: TextStyle(
+            color: textClr,
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
         ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(
+            color: subtitleClr,
+            fontSize: 12,
+          ),
+        ),
+        activeThumbColor: accent,
+        value: value,
+        onChanged: onChanged,
       ),
-      activeThumbColor: accent,
-      value: value,
-      onChanged: onChanged,
     );
   }
 }
@@ -703,12 +747,14 @@ class SettingsCard extends StatelessWidget {
   final List<Widget> children;
   final bool isDark;
   final bool isAmoled;
+  final bool highContrast;
 
   const SettingsCard({
     super.key,
     required this.children,
     required this.isDark,
     this.isAmoled = false,
+    this.highContrast = false,
   });
 
   @override
@@ -716,20 +762,21 @@ class SettingsCard extends StatelessWidget {
     final bg = isAmoled
         ? const Color(0xFF0A0A0A)
         : (isDark ? AppTheme.cardBg : AppTheme.lightCardBg);
-    final borderClr =
-        isDark ? AppTheme.border.withValues(alpha: 0.4) : AppTheme.lightBorder;
+    final borderClr = highContrast
+        ? (isDark ? AppTheme.hcBorderDark : AppTheme.hcBorderLight)
+        : (isDark
+            ? AppTheme.border.withValues(alpha: 0.4)
+            : AppTheme.lightBorder);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: bg,
+    return Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderClr, width: 0.8),
+        side: BorderSide(color: borderClr, width: highContrast ? 1.4 : 0.8),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Column(
-          children: children,
-        ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: children,
       ),
     );
   }

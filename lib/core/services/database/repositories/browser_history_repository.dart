@@ -15,6 +15,30 @@ class BrowserHistoryRepository {
 
   int get pendingHistoryEntriesCount => _pendingHistoryEntries.length;
 
+  static String _escapeLike(String input) {
+    return input
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
+  }
+
+  static bool _isSafeHistoryUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    if (lower == 'about:blank' ||
+        lower.startsWith('about:') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('javascript:') ||
+        lower.startsWith('vbscript:') ||
+        lower.startsWith('blob:') ||
+        lower.startsWith('chrome:') ||
+        lower.startsWith('dmx:')) {
+      return false;
+    }
+    return true;
+  }
+
   Future<List<Map<String, dynamic>>> loadBrowserHistory({
     int? max,
     String? searchQuery,
@@ -27,12 +51,17 @@ class BrowserHistoryRepository {
       effectiveMax = max ?? 500;
     }
     final query = _db.select(_db.browserHistory)
-      ..orderBy([(t) => drift.OrderingTerm.desc(t.visitedAt)])
+      ..orderBy([
+        (t) => drift.OrderingTerm.desc(t.visitedAt),
+        (t) => drift.OrderingTerm.desc(t.id),
+      ])
       ..limit(effectiveMax);
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      final term = searchQuery.trim();
-      query.where((t) => t.url.contains(term) | t.title.contains(term));
+      final term = '%${_escapeLike(searchQuery.trim().toLowerCase())}%';
+      query.where((t) =>
+          t.url.lower().like(term, escapeChar: r'\') |
+          t.title.lower().like(term, escapeChar: r'\'));
     }
 
     final rows = await query.get();
@@ -74,14 +103,18 @@ class BrowserHistoryRepository {
     bool immediate = false,
   }) async {
     if (!SettingsProvider.instance.saveBrowserHistory) return 0;
-    final url = entry['url'] as String? ?? '';
-    if (url.isEmpty || url == 'about:blank') return 0;
+    if (entry['isIncognito'] == true) return 0;
+    final url = (entry['url'] as String? ?? '').trim();
+    if (!_isSafeHistoryUrl(url)) return 0;
+
+    final normalizedEntry =
+        url == entry['url'] ? entry : <String, dynamic>{...entry, 'url': url};
 
     if (immediate) {
-      return _writeBrowserHistoryDirect(entry);
+      return _writeBrowserHistoryDirect(normalizedEntry);
     }
 
-    _pendingHistoryEntries[url] = entry;
+    _pendingHistoryEntries[url] = normalizedEntry;
 
     if (_pendingHistoryEntries.length >= 20) {
       await flushPendingHistory();
@@ -126,8 +159,9 @@ class BrowserHistoryRepository {
   }
 
   Future<int> _writeEntryInTx(Map<String, dynamic> entry) async {
-    final url = entry['url'] as String? ?? '';
-    if (url.isEmpty || url == 'about:blank') return 0;
+    if (entry['isIncognito'] == true) return 0;
+    final url = (entry['url'] as String? ?? '').trim();
+    if (!_isSafeHistoryUrl(url)) return 0;
     final visitedAt = (entry['visitedAt'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
     final title = entry['title'] as String? ?? url;
@@ -187,18 +221,13 @@ class BrowserHistoryRepository {
         maxHistory = 500;
       }
     }
-    final thresholdRow = await _db.customSelect(
-      'SELECT visited_at FROM browser_history ORDER BY visited_at DESC LIMIT 1 OFFSET ?',
-      variables: [drift.Variable.withInt(maxHistory)],
-    ).getSingleOrNull();
+    if (maxHistory <= 0) return;
 
-    if (thresholdRow != null) {
-      final cutoff = thresholdRow.read<int>('visited_at');
-      await _db.customStatement(
-        'DELETE FROM browser_history WHERE visited_at < ?',
-        [cutoff],
-      );
-    }
+    await _db.customStatement(
+      'DELETE FROM browser_history WHERE id NOT IN '
+      '(SELECT id FROM browser_history ORDER BY visited_at DESC, id DESC LIMIT ?)',
+      [maxHistory],
+    );
   }
 
   Future<void> updateBrowserHistoryTitle(int id, String title) async {
@@ -219,6 +248,9 @@ class BrowserHistoryRepository {
   }
 
   Future<void> clearBrowserHistory() {
+    _pendingHistoryEntries.clear();
+    _historyFlushTimer?.cancel();
+    _historyFlushTimer = null;
     return _db.delete(_db.browserHistory).go();
   }
 

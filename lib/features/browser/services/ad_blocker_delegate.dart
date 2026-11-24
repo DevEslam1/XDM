@@ -11,14 +11,13 @@ import 'ad_blocker_service.dart';
 /// Thin delegate around [AdBlockerService] used by the browser screen.
 ///
 /// Owns the block decision and the ad-blocking script/CSS injection so the
-/// screen only wires WebView callbacks to it (REFACTOR B extraction from
-/// `_BrowserScreenState`).
+/// screen only wires WebView callbacks to it.
 ///
 /// Injection order per page load:
 ///   1. `injectAntiDetect` — stealth layer (called first at onPageStarted)
 ///   2. `injectEarly`      — popup/redirect blocker + iframe/script blocker
 ///   3. *page renders*
-///   4. `injectInto`       — CSS hiding + late DOM cleanup + YouTube skipper
+///   4. `injectInto`       — CSS hiding + late DOM cleanup
 class AdBlockerDelegate {
   AdBlockerDelegate({AdBlockerService? service})
       : _adBlocker = service ?? AdBlockerService.instance;
@@ -54,21 +53,22 @@ class AdBlockerDelegate {
 
   Future<void> toggle() => _adBlocker.setEnabled(!_adBlocker.isEnabled);
 
-  /// Whether a navigation/resource request to [url] should be blocked.
-  /// Always false while the blocker is disabled.
-  bool shouldBlock(String url) =>
-      _adBlocker.isEnabled && _adBlocker.shouldBlockUrl(url);
+  /// Whether the user explicitly disabled Site Shield for [domainOrUrl].
+  bool isUserAllowListed(String domainOrUrl) =>
+      _adBlocker.isUserAllowListed(domainOrUrl);
+
+  /// Whether a navigation/resource request to [url] (on optional [pageUrl])
+  /// should be blocked. Always false while disabled or when [pageUrl] has
+  /// Site Shield turned off by the user.
+  bool shouldBlock(String url, {String? pageUrl}) =>
+      _adBlocker.isEnabled && _adBlocker.shouldBlockUrl(url, pageUrl: pageUrl);
 
   /// Records a manually blocked request (e.g. cancelled iframe navigation).
   void recordBlocked(String url) => _adBlocker.recordBlockedRequest(url);
 
-  // ---------------------------------------------------------------------------
-  // Safe JS evaluator — swallows MissingPluginException (disposed WebView),
-  // PlatformException, and any other errors silently.
-  // ---------------------------------------------------------------------------
   Future<void> _eval(
       InAppWebViewController? ctrl, String source, String tag) async {
-    if (ctrl == null) return;
+    if (ctrl == null || source.isEmpty) return;
     try {
       await ctrl.evaluateJavascript(source: source).catchError((_) => null);
     } on MissingPluginException {
@@ -79,18 +79,16 @@ class AdBlockerDelegate {
   }
 
   /// Injects stealth anti-detection JS (fetch/XHR interceptor + anti-adblock
-  /// globals). Called first at onPageStarted — before page scripts run.
+  /// globals). Skipped when disabled or when Site Shield is off for [tab.url].
   void injectAntiDetect(BrowserTab tab) {
-    if (!_adBlocker.isEnabled) return;
+    if (!_adBlocker.isEnabled || isUserAllowListed(tab.url)) return;
     _eval(tab.controller, _adBlocker.antiDetectJs, 'antiDetect');
   }
 
   /// Injects early-phase JS (popup/redirect blocker for ad domains).
-  /// Called second at onPageStarted, immediately after injectAntiDetect.
+  /// Skipped when disabled or when Site Shield is off for [tab.url].
   void injectEarly(BrowserTab tab) {
-    if (!_adBlocker.isEnabled) return;
-    // Provide the dynamic domains list so the window.open interceptor knows
-    // which domains to block at the JS level (complements host-level blocking).
+    if (!_adBlocker.isEnabled || isUserAllowListed(tab.url)) return;
     _eval(
       tab.controller,
       'window.__xdmDynamicAdDomains = ${_adBlocker.dynamicDomainsJson};',
@@ -101,28 +99,40 @@ class AdBlockerDelegate {
 
   String cssRulesForUrl(String url) => _adBlocker.cssRulesForUrl(url);
 
-  /// Late phase JS injection disabled — using host-based blocking.
+  /// Applies cosmetic CSS styling on [tab], or removes `#xdm-adblock-css` if
+  /// ad blocking is disabled or Site Shield is off for [tab.url].
   void injectInto(BrowserTab tab) {
-    if (!_adBlocker.isEnabled) return;
     final ctrl = tab.controller;
     if (ctrl == null) return;
     final url = tab.url;
 
-    // Apply cosmetic CSS styling only
-    final cssJson = jsonEncode(cssRulesForUrl(url));
-    _eval(
+    if (!_adBlocker.isEnabled || isUserAllowListed(url)) {
+      _eval(
         ctrl,
-        '''
+        "(function(){var s=document.getElementById('xdm-adblock-css');if(s)s.remove();})();",
+        'CSS-remove',
+      );
+      return;
+    }
+
+    final css = cssRulesForUrl(url);
+    if (css.isEmpty) return;
+    final cssJson = jsonEncode(css);
+    _eval(
+      ctrl,
+      '''
 (function() {
   var s = document.getElementById('xdm-adblock-css');
   if (!s) {
     s = document.createElement('style');
     s.id = 'xdm-adblock-css';
-    if (document.head) document.head.appendChild(s);
+    var root = document.head || document.documentElement;
+    if (root) root.appendChild(s);
   }
   s.textContent = $cssJson;
 })();
 ''',
-        'CSS');
+      'CSS',
+    );
   }
 }

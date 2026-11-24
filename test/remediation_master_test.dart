@@ -47,7 +47,6 @@ void main() {
         localFilePath: '/tmp/video.mp4',
         tempFilePath: '/tmp/video.mp4.tmp',
         threadCount: 2,
-        chunks: [0.5, 0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         pausedByUser: false,

@@ -50,19 +50,47 @@ class ScriptInjector {
         if (!meta) {
           meta = document.createElement('meta');
           meta.name = 'viewport';
-          document.head.appendChild(meta);
+          var root = document.head || document.documentElement;
+          if (root) root.appendChild(meta);
         }
         meta.content = 'width=1280, initial-scale=0.75, maximum-scale=3.0, user-scalable=yes';
+        if (navigator.userAgent && navigator.userAgent.indexOf('Windows NT') !== -1) {
+          Object.defineProperty(navigator, 'platform', { get: function() { return 'Win32'; }, configurable: true });
+          if ('userAgentData' in navigator) {
+            var brands = [
+              { brand: 'Chromium', version: '134' },
+              { brand: 'Google Chrome', version: '134' },
+              { brand: 'Not:A-Brand', version: '24' }
+            ];
+            Object.defineProperty(navigator, 'userAgentData', {
+              get: function() {
+                return {
+                  brands: brands,
+                  mobile: false,
+                  platform: 'Windows',
+                  toJSON: function() { return { brands: brands, mobile: false, platform: 'Windows' }; },
+                  getHighEntropyValues: function() {
+                    return Promise.resolve({ brands: brands, mobile: false, platform: 'Windows', architecture: 'x86', bitness: '64', model: '' });
+                  }
+                };
+              },
+              configurable: true
+            });
+          }
+        }
       } catch(e) {}
     })();
   ''';
 
   /// Real-time 1DM-style media sniffing script injected at document-start.
-  /// Hooks HTMLMediaElement.play, URL.createObjectURL, window.fetch, and XMLHttpRequest.open.
-  static const String kMediaSnifferEarlyJs = '''
+  static const String kMediaSnifferEarlyJs = r'''
     (function() {
       if (window.__dmxSnifferV2Installed) return;
       window.__dmxSnifferV2Installed = true;
+
+      var STREAM_EXT_RE = /\.(m3u8|mpd)(?:[?#]|$)/i;
+      var TS_SEGMENT_RE = /\/[^/?#]+\.ts(?:[?#]|$)/i;
+      var MP4_EXT_RE = /\.(mp4|m4v|webm|mkv)(?:[?#]|$)/i;
 
       function reportMedia(url, mime, label) {
         if (!url || typeof url !== 'string') return;
@@ -114,16 +142,18 @@ class ScriptInjector {
       // 3. Hook Fetch API for HLS / DASH / Media requests
       try {
         var origFetch = window.fetch;
-        window.fetch = function(input, init) {
-          var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-          if (url) {
-            var uLower = url.toLowerCase();
-            if (uLower.indexOf('.m3u8') !== -1 || uLower.indexOf('.mpd') !== -1 || uLower.indexOf('googlevideo.com') !== -1 || uLower.indexOf('.ts') !== -1) {
-              reportMedia(url, uLower.indexOf('.m3u8') !== -1 ? 'application/x-mpegURL' : (uLower.indexOf('.mpd') !== -1 ? 'application/dash+xml' : 'video/mp4'), 'Adaptive Stream');
+        if (typeof origFetch === 'function') {
+          window.fetch = function(input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            if (url) {
+              var uLower = url.toLowerCase();
+              if (STREAM_EXT_RE.test(uLower) || uLower.indexOf('googlevideo.com') !== -1 || TS_SEGMENT_RE.test(uLower)) {
+                reportMedia(url, uLower.indexOf('.m3u8') !== -1 ? 'application/x-mpegURL' : (uLower.indexOf('.mpd') !== -1 ? 'application/dash+xml' : 'video/mp4'), 'Adaptive Stream');
+              }
             }
-          }
-          return origFetch.apply(this, arguments);
-        };
+            return origFetch.apply(this, arguments);
+          };
+        }
       } catch(e) {}
 
       // 4. Hook XMLHttpRequest for HLS / DASH / Media requests
@@ -132,7 +162,7 @@ class ScriptInjector {
         XMLHttpRequest.prototype.open = function(method, url) {
           if (url && typeof url === 'string') {
             var uLower = url.toLowerCase();
-            if (uLower.indexOf('.m3u8') !== -1 || uLower.indexOf('.mpd') !== -1 || uLower.indexOf('.mp4') !== -1 || uLower.indexOf('.ts') !== -1) {
+            if (STREAM_EXT_RE.test(uLower) || MP4_EXT_RE.test(uLower) || TS_SEGMENT_RE.test(uLower)) {
               reportMedia(url, 'application/octet-stream', 'XHR Stream');
             }
           }
@@ -142,7 +172,7 @@ class ScriptInjector {
     })();
   ''';
 
-  /// Anti-adblock and window.open popup defuser (from 1DM adblocker suite).
+  /// Anti-adblock and window.open popup defuser.
   static const String kWindowOpenDefuserJs = '''
     (function() {
       if (window.__dmxWindowOpenDefuserInstalled) return;
@@ -202,8 +232,8 @@ class ScriptInjector {
     }
   ''';
 
-  /// High-quality, smart Dark Mode script that dynamically detects background luminance
-  /// and only inverts light/white pages while leaving already-dark or non-white pages untouched.
+  /// Smart Dark Mode script that dynamically detects background luminance and
+  /// only inverts light pages while leaving already-dark pages untouched.
   static String buildSmartForceDarkScript() {
     final css = buildForceDarkCss();
     final jsonCss = jsonEncode(css);
@@ -284,7 +314,8 @@ class ScriptInjector {
       style = document.createElement('style');
       style.id = STYLE_ID;
       style.textContent = $jsonCss;
-      (document.head || document.documentElement).appendChild(style);
+      var root = document.head || document.documentElement;
+      if (root) root.appendChild(style);
     }
 
     if (isPageAlreadyDark()) {
@@ -335,8 +366,7 @@ class ScriptInjector {
     img, picture { display: none !important; }
   ''';
 
-  /// Injects saved form data (from SharedPreferences) into inputs that match
-  /// the stored field name or id on page load.
+  /// Injects saved form data into inputs that match stored field name or id.
   static String buildAutofillScript(Map<String, String> fields) {
     if (fields.isEmpty) return '';
     final buf = StringBuffer()
@@ -371,8 +401,8 @@ class ScriptInjector {
     return buf.toString();
   }
 
-  /// Captures submitted form values and posts them to the XDM_Autofill
-  /// handler so the app can persist them for the current host.
+  /// Captures submitted form values (excluding password/card fields at source)
+  /// and posts them to the XDM_Autofill handler.
   static const String kAutofillCaptureScript = '''
     (function() {
       if (window.__xdmAutofillCaptureInjected) return;
@@ -380,8 +410,10 @@ class ScriptInjector {
       document.addEventListener('submit', function(e) {
         try {
           var form = e.target;
+          if (!form || !form.querySelectorAll) return;
           var fields = {};
           Array.prototype.slice.call(form.querySelectorAll('input, textarea, select')).forEach(function(el) {
+            if (el.type === 'password' || el.type === 'hidden' || el.type === 'file') return;
             var name = el.name || el.id;
             if (!name) return;
             var val = '';
@@ -487,9 +519,6 @@ class ScriptInjector {
       }
 
       function endLongPress() {
-        // Android fires touchcancel when the OS begins its own long-press
-        // (text selection / ACTION_MODE). If the press was already long enough,
-        // treat the cancel as a valid long press and fire immediately.
         if (longPressTimer) {
           if (pressStartTime > 0 && nowMs() - pressStartTime >= FIRE_AFTER_CANCEL_MS) {
             postLongPress();
@@ -535,19 +564,23 @@ class ScriptInjector {
     })();
   ''';
 
+  /// Checks whether [url] belongs to a known media/streaming domain using
+  /// strict domain/label boundaries (preventing substring false positives such
+  /// as `book.run` matching `ok.ru`).
   bool isMediaDomain(String url) {
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
-    return kMediaDomains.any((d) => host.contains(d));
+    if (host.isEmpty) return false;
+    final labels = host.split('.');
+    for (final d in kMediaDomains) {
+      if (d.contains('.')) {
+        if (host == d || host.endsWith('.$d')) return true;
+      } else {
+        if (labels.any((l) => l == d || l.startsWith(d))) return true;
+      }
+    }
+    return false;
   }
 
-  /// Phase-0 repair: the original timer-speed injector was lost during the
-  /// part-wiring refactor; the browser screen still calls it on every page
-  /// start (browser_screen_webview.dart `_onPageStart`), right after
-  /// [AdBlockerService.intervalCleanupJs]. Conservative reconstruction:
-  /// accelerates `setTimeout`/`setInterval` countdown gates ("please wait N
-  /// seconds" link-lockers / ad countdowns) on media/file-hosting domains
-  /// only ([kMediaDomains]), so normal browsing is unaffected. Idempotent via
-  /// the `__xdmTimerSpeed` flag.
   static const String kTimerSpeedScript = '''
     (function() {
       if (window.__xdmTimerSpeed) return;
@@ -574,8 +607,6 @@ class ScriptInjector {
     })();
   ''';
 
-  /// Injects the countdown-acceleration script on media/file-hosting pages.
-  /// See [kTimerSpeedScript] for scope and rationale.
   Future<void> injectTimerSpeedScript(BrowserTab tab) async {
     final url = tab.url;
     if (url.isEmpty || !isMediaDomain(url)) return;
@@ -599,7 +630,7 @@ class ScriptInjector {
     try {
       tab.controller
           ?.evaluateJavascript(source: kDesktopModeScript)
-          .catchError((e) {
+          .catchError((Object e) {
         _log.warning('[DMX Browser] Error injecting desktop script: $e');
         return null;
       });
@@ -638,7 +669,8 @@ $customJs
   if (!style) {
     style = document.createElement('style');
     style.id = 'xdm-custom-css';
-    document.head.appendChild(style);
+    var root = document.head || document.documentElement;
+    if (root) root.appendChild(style);
   }
   style.textContent = $jsonCss;
 })();
@@ -664,58 +696,82 @@ $customJs
     if (controller == null) return;
     final scripts = <String>[];
 
-    // Dynamic ad blocker MutationObserver
-    if (adBlocker.isEnabled) {
+    final effectiveAdBlock =
+        adBlocker.isEnabled && !adBlocker.isUserAllowListed(url);
+
+    // Dynamic ad blocker MutationObserver + YouTube early script + CSS + scriptlets
+    if (effectiveAdBlock) {
       scripts.add(AdBlockerService.dynamicAdBlockJs);
+      if (YoutubeService.isYoutubeUrl(url)) {
+        scripts.add(AdBlockerService.youtubeEarlyJs);
+      }
+      final css = adBlocker.cssRulesForUrl(url);
+      if (css.isNotEmpty) {
+        scripts.add('''
+(function() {
+  var s = document.getElementById('xdm-adblock-css');
+  if (!s) {
+    s = document.createElement('style');
+    s.id = 'xdm-adblock-css';
+    var root = document.head || document.documentElement;
+    if (root) root.appendChild(s);
+  }
+  s.textContent = ${jsonEncode(css)};
+})();
+''');
+      }
+      final scriptlets = adBlocker.scriptletJsForUrl(url);
+      if (scriptlets.isNotEmpty) {
+        scripts.add(scriptlets);
+      }
+    } else {
+      scripts.add(
+        "(function(){var s=document.getElementById('xdm-adblock-css');if(s)s.remove();})();",
+      );
     }
 
     // Scroll unblock (all pages)
     scripts.add(AdBlockerService.scrollUnblockJs);
-
-    // YouTube-specific ad skip
-    if (YoutubeService.isYoutubeUrl(url)) {
-      scripts.add(AdBlockerService.youtubeEarlyJs);
-    }
-
-    // Ad blocker CSS injection
-    final css = adBlocker.cssRulesForUrl(url);
-    if (css.isNotEmpty) {
-      scripts.add(
-        'var s=document.createElement("style");'
-        's.textContent=${jsonEncode(css)};'
-        'document.head.appendChild(s);',
-      );
-    }
-
-    if (adBlocker.isEnabled) {
-      scripts.add(adBlocker.scriptletJs);
-    }
 
     // Desktop mode script
     if (settings.desktopMode) {
       scripts.add(kDesktopModeScript);
     }
 
-    // Smart Force-dark. Enabled whenever the dedicated force-dark switch is on.
-    // Dynamically skips non-white / already dark pages to prevent double inversion.
+    // Smart Force-dark
     if (settings.forceDarkMode) {
       scripts.add(buildSmartForceDarkScript());
+    } else {
+      scripts.add(buildRemoveForceDarkScript());
     }
 
-    // Image blocking
+    // Image blocking (idempotent style element)
     if (settings.blockImages) {
       final css = buildBlockImagesCss();
-      scripts.add('(function() {'
-          '  var s = document.createElement("style");'
-          '  s.textContent = ${jsonEncode(css)};'
-          '  document.head.appendChild(s);'
-          '})();');
+      scripts.add('''
+(function() {
+  var s = document.getElementById('xdm-block-images-css');
+  if (!s) {
+    s = document.createElement('style');
+    s.id = 'xdm-block-images-css';
+    var root = document.head || document.documentElement;
+    if (root) root.appendChild(s);
+  }
+  s.textContent = ${jsonEncode(css)};
+})();
+''');
+    } else {
+      scripts.add(
+        "(function(){var s=document.getElementById('xdm-block-images-css');if(s)s.remove();})();",
+      );
     }
 
-    // Form autofill capture (always safe; gated by the app-side handler)
-    scripts.add(kAutofillCaptureScript);
+    // Form autofill capture (skip in incognito tabs/mode)
+    if (!tab.isIncognito && !settings.incognitoEnabled) {
+      scripts.add(kAutofillCaptureScript);
+    }
 
-    // Custom JS/CSS for this site
+    // Custom JS/CSS
     if (customJs.isNotEmpty) {
       scripts.add('''
 if (!window._xdmCustomJsInjected) {
@@ -734,14 +790,15 @@ $customJs
   if (!style) {
     style = document.createElement('style');
     style.id = 'xdm-custom-css';
-    document.head.appendChild(style);
+    var root = document.head || document.documentElement;
+    if (root) root.appendChild(style);
   }
   style.textContent = $jsonCss;
 })();
 ''');
     }
 
-    // Per-site custom JS/CSS (site_settings_store), appended after globals.
+    // Per-site custom JS/CSS
     if (siteCustomJs.isNotEmpty) {
       scripts.add('''
 if (!window._xdmSiteJsInjected) {
@@ -760,7 +817,8 @@ $siteCustomJs
   if (!style) {
     style = document.createElement('style');
     style.id = 'xdm-site-css';
-    document.head.appendChild(style);
+    var root = document.head || document.documentElement;
+    if (root) root.appendChild(style);
   }
   style.textContent = $jsonSiteCss;
 })();
@@ -776,16 +834,11 @@ $siteCustomJs
       scripts.add(FingerprintManager.fingerprintHideJs);
     }
 
-    // Long-press handler (all pages; guarded against double-injection
-    // by the __xdmLongPressInjected flag).
+    // Long-press handler
     scripts.add(kLongPressScript);
 
     if (scripts.isEmpty) return;
 
-    // FIX(P5): Inject scripts in small isolated groups of 3-5 so a single
-    // failing script (or oversized batch) can't kill the whole injection.
-    // Each group is wrapped in its own try/catch; failures are logged and the
-    // next group still runs.
     const groupSize = 4;
     for (var start = 0; start < scripts.length; start += groupSize) {
       final end = (start + groupSize > scripts.length)

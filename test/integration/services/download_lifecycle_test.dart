@@ -23,7 +23,6 @@ DownloadTask _makeTask({
     localFilePath: '/tmp/file_$id.mp4',
     tempFilePath: '/tmp/file_$id.mp4.tmp',
     threadCount: 1,
-    chunks: const [0.0],
     createdAt: DateTime.now(),
     updatedAt: DateTime.now(),
     pausedByUser: pausedByUser,
@@ -201,7 +200,6 @@ void main() {
         localFilePath: '/tmp/test.mp4',
         tempFilePath: '/tmp/test.mp4.tmp',
         threadCount: 1,
-        chunks: const [0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

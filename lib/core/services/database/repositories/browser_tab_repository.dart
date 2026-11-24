@@ -16,10 +16,12 @@ class BrowserTabRepository {
     });
   }
 
-  Future<List<SavedBrowserTab>> loadAndClearOpenTabs() async {
-    final tabs = await loadOpenTabs();
-    await clearOpenTabs();
-    return tabs;
+  Future<List<SavedBrowserTab>> loadAndClearOpenTabs() {
+    return _db.transaction(() async {
+      final tabs = await loadOpenTabs();
+      await clearOpenTabs();
+      return tabs;
+    });
   }
 
   Future<List<SavedBrowserTab>> loadOpenTabs() {

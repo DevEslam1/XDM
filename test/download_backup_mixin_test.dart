@@ -152,7 +152,6 @@ DownloadTask _sampleTask(String id) {
     localFilePath: '/downloads/$id.mp4',
     tempFilePath: '/downloads/$id.mp4.tmp',
     threadCount: 1,
-    chunks: [0.1],
     createdAt: DateTime(2024, 1, 1),
     updatedAt: DateTime(2024, 1, 1),
   );

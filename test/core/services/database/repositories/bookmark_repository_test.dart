@@ -115,5 +115,26 @@ void main() {
       await repository.clearBookmarks();
       expect(await repository.loadBookmarks(), isEmpty);
     });
+
+    test('rejects javascript URLs and escapes SQL LIKE wildcards', () async {
+      await repository.saveBookmark(
+        bookmark('js', title: 'Bad', url: 'javascript:alert(1)'),
+      );
+      await repository.saveBookmark(
+        bookmark('normal', title: '100% Pure', url: 'https://example.com/a'),
+      );
+      await repository.saveBookmark(
+        bookmark('other', title: '1000 Pure', url: 'https://example.com/b'),
+      );
+
+      // javascript: bookmark was ignored
+      final all = await repository.loadBookmarks();
+      expect(all.length, 2);
+
+      // Literal '%' search matches only '100% Pure', not '1000 Pure'
+      final exactPct = await repository.loadBookmarks(searchQuery: '100%');
+      expect(exactPct.length, 1);
+      expect(exactPct.single.id, 'normal');
+    });
   });
 }

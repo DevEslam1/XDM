@@ -89,6 +89,37 @@ void main() {
       expect(out, isNot(contains('<script>')));
       expect(out, contains('aaa'));
     });
+
+    test(
+        'blocks single-quoted, control-char, entity-obfuscated, srcset, math/svg, and adjacent-attribute XSS',
+        () {
+      const payloads = [
+        "<a href='javascript:alert(1)'>x</a>",
+        '<a href="java&#09;script:alert(1)">x</a>',
+        '<a href="&#106avascript:alert(1)">x</a>',
+        '<a href="javascript&colon;alert(1)">x</a>',
+        '<img src="data:text/html,<script>alert(1)</script>">',
+        '<img src="data:image/svg+xml,<svg onload=alert(1)>">',
+        '<img srcset="javascript:alert(1) 1x">',
+        '<img alt="pic"onclick="alert(1)" src="https://a.com/p.png">',
+        '<math><mtext><script>alert(1)</script></mtext></math>',
+        '<scr<scr<script>ipt>ipt>alert(1)</scr</script>ipt>',
+      ];
+      for (final p in payloads) {
+        final clean = HtmlSanitizer.sanitize(p);
+        expect(clean.toLowerCase(), isNot(contains('javascript:')));
+        expect(clean.toLowerCase(), isNot(contains('onclick')));
+        expect(clean.toLowerCase(), isNot(contains('<script')));
+        expect(clean.toLowerCase(), isNot(contains('<math')));
+        expect(clean.toLowerCase(), isNot(contains('data:text/html')));
+        expect(clean.toLowerCase(), isNot(contains('data:image/svg')));
+      }
+      // Verify adjacent attribute closing quote is preserved
+      final adj = HtmlSanitizer.sanitize(
+          '<img alt="pic"onclick="alert(1)" src="https://a.com/p.png">');
+      expect(adj, contains('alt="pic"'));
+      expect(adj, contains('src="https://a.com/p.png"'));
+    });
   });
 
   group('ReaderHtmlBuilder Tests', () {
@@ -229,6 +260,38 @@ void main() {
       expect(copy2.content, 'B2');
       expect(copy2.wordCount, 7);
       expect(copy2.readingTime, 0);
+    });
+
+    test('unwraps double-encoded JSON strings from Android WebView and renders RTL + CSP',
+        () async {
+      final innerJson = jsonEncode({
+        'title': 'مقال عربي',
+        'content': '<p>محتوى المقال باللغة العربية</p>',
+        'url': 'https://example.com/ar',
+        'domain': 'example.com',
+        'author': 'الكاتب',
+        'publishedDate': '2026-11-24',
+        'textDirection': 'rtl',
+        'wordCount': 150,
+        'readingTime': 1,
+      });
+      final controller = _FakeReaderController()
+        ..jsResult = jsonEncode(innerJson);
+      final article = await ReaderExtractor.extract(controller);
+      expect(article, isNotNull);
+      expect(article!.textDirection, 'rtl');
+
+      final html = ReaderHtmlBuilder.build(
+        article: article,
+        fontSize: 18,
+        theme: 'dark',
+        fontFamily: 'sans',
+      );
+      expect(html, contains('dir="rtl"'));
+      expect(html, contains('Content-Security-Policy'));
+      expect(html, contains("default-src 'none'"));
+      expect(html, contains('الكاتب'));
+      expect(html, contains('2026-11-24'));
     });
   });
 }

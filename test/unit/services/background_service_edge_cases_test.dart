@@ -50,7 +50,6 @@ void main() {
           localFilePath: '${tempDir.path}/video.mp4',
           tempFilePath: '${tempDir.path}/video.mp4.tmp',
           threadCount: 1,
-          chunks: [],
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         );
@@ -68,7 +67,6 @@ void main() {
           localFilePath: '${tempDir.path}/audio.mp3',
           tempFilePath: '${tempDir.path}/audio.mp3.tmp',
           threadCount: 1,
-          chunks: [],
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         );
@@ -86,7 +84,6 @@ void main() {
           localFilePath: '${tempDir.path}/document.pdf',
           tempFilePath: '${tempDir.path}/document.pdf.tmp',
           threadCount: 1,
-          chunks: [],
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         );

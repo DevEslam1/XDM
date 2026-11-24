@@ -176,7 +176,6 @@ void main() {
         localFilePath: 'build/stale.zip',
         tempFilePath: 'build/stale.zip.dmxpart',
         threadCount: 2,
-        chunks: const [0.1, 0.1],
         createdAt: now,
         updatedAt: now,
       ),
@@ -302,14 +301,14 @@ void main() {
 
       final taskId = provider.tasks.first.id;
       expect(provider.tasks.first.threadCount, 2);
-      expect(provider.tasks.first.chunks.length, 2);
+      expect(provider.tasks.first.sanitizedChunks.length, 2);
 
       await provider.pauseTask(taskId);
       await Future.delayed(const Duration(milliseconds: 50));
 
       await provider.updateTaskThreadCount(taskId, 5);
       expect(provider.tasks.first.threadCount, 5);
-      expect(provider.tasks.first.chunks.length, 5);
+      expect(provider.tasks.first.sanitizedChunks.length, 5);
       expect(provider.tasks.first.downloadedBytes, 0);
     },
   );
@@ -331,7 +330,6 @@ void main() {
         localFilePath: 'build/active.zip',
         tempFilePath: 'build/active.zip.dmxpart',
         threadCount: 2,
-        chunks: const [0.5, 0.5],
         createdAt: now,
         updatedAt: now,
       );
@@ -350,7 +348,7 @@ void main() {
 
       await provider.updateTaskThreadCount('active_task', 4);
       expect(provider.tasks.first.threadCount, 4);
-      expect(provider.tasks.first.chunks.length, 4);
+      expect(provider.tasks.first.sanitizedChunks.length, 4);
       expect(provider.tasks.first.downloadedBytes, 0);
       expect(provider.tasks.first.status, DownloadStatus.paused);
     },
@@ -374,7 +372,6 @@ void main() {
           localFilePath: 'build/active.zip',
           tempFilePath: 'build/active.zip.dmxpart',
           threadCount: 2,
-          chunks: const [0.1, 0.1],
           createdAt: now,
           updatedAt: now,
         ),
@@ -442,7 +439,6 @@ void main() {
       localFilePath: 'build/resume.zip',
       tempFilePath: 'build/resume.zip.dmxpart',
       threadCount: 2,
-      chunks: const [0.4, 0.4],
       createdAt: now,
       updatedAt: now,
     );
@@ -483,7 +479,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
       ),
@@ -499,7 +494,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
       ),
@@ -515,7 +509,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [1.0],
         createdAt: now,
         updatedAt: now,
       ),
@@ -562,7 +555,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
         torrentFiles: const [
@@ -658,7 +650,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: [0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         errorMessage:
@@ -676,7 +667,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: [0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         pausedByUser: true,
@@ -693,7 +683,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: [0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         errorMessage: 'Waiting for WiFi connection',
@@ -751,7 +740,6 @@ void main() {
       localFilePath: 'build/run.zip',
       tempFilePath: 'build/run.zip.dmxpart',
       threadCount: 1,
-      chunks: const [0.1],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
@@ -768,7 +756,6 @@ void main() {
       localFilePath: 'build/queued.zip',
       tempFilePath: 'build/queued.zip.dmxpart',
       threadCount: 1,
-      chunks: const [0.0],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
@@ -812,7 +799,6 @@ void main() {
       localFilePath: 'build/p1.zip',
       tempFilePath: 'build/p1.zip.dmxpart',
       threadCount: 1,
-      chunks: const [0.1],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       pausedByUser: true,
@@ -868,7 +854,6 @@ void main() {
       localFilePath: 'build/test.mp4',
       tempFilePath: 'build/test_retry_prealloc.dmxpart',
       threadCount: 2,
-      chunks: const [0.0, 0.0],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
@@ -904,7 +889,6 @@ void main() {
       fileSize: 1000,
       downloadedBytes: 0,
       threadCount: 1,
-      chunks: const [0.0],
       category: 'Archive',
       status: DownloadStatus.paused,
       savePath: 'build',
@@ -937,7 +921,6 @@ void main() {
         fileSize: 1000,
         downloadedBytes: 200,
         threadCount: 1,
-        chunks: const [0.2],
         category: 'Archive',
         status: DownloadStatus.downloading,
         savePath: 'build',
@@ -975,7 +958,6 @@ void main() {
         fileSize: 1000,
         downloadedBytes: 1000,
         threadCount: 1,
-        chunks: const [1.0],
         category: 'Archive',
         status: DownloadStatus.completed,
         savePath: 'build',
@@ -1067,7 +1049,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
         pausedByUser: true,
@@ -1085,7 +1066,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
         pausedByUser: false,
@@ -1104,7 +1084,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
         pausedByUser: false,
@@ -1123,7 +1102,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.1],
         createdAt: now,
         updatedAt: now,
         pausedByUser: false,
@@ -1174,7 +1152,6 @@ void main() {
         localFilePath: 'build/file.zip',
         tempFilePath: 'build/file.zip.dmxpart',
         threadCount: 2,
-        chunks: const [0.5, 0.5],
         createdAt: now,
         updatedAt: now,
       );
@@ -1253,7 +1230,6 @@ void main() {
         localFilePath: 'build/yt_same.mp4',
         tempFilePath: 'build/yt_same.mp4.dmxpart',
         threadCount: 1,
-        chunks: const [0.5],
         createdAt: now,
         updatedAt: now,
         youtubeQualityPreset: '720p',
@@ -1286,7 +1262,6 @@ void main() {
         localFilePath: 'build/yt_diff.mp4',
         tempFilePath: 'build/yt_diff.mp4.dmxpart',
         threadCount: 1,
-        chunks: const [0.5],
         createdAt: now,
         updatedAt: now,
         youtubeQualityPreset: '720p',

@@ -31,7 +31,10 @@ import 'engine_utils.dart';
 import 'server_identity_cache.dart';
 
 export 'engine_exceptions.dart'
-    show FileChangedOnServerException, RangeUnsupportedException;
+    show
+        FileChangedOnServerException,
+        HtmlInsteadOfMediaException,
+        RangeUnsupportedException;
 export 'engine_models.dart' show SpeedSample;
 
 const Duration defaultTaskHardTimeout = kTaskHardTimeout;
@@ -1015,6 +1018,10 @@ class HttpTransferJob {
 
   /// Verifies server identity (etag/last-modified) to detect file changes
   /// and enriches knowledge with Range support, TTFB, and initial goodput estimate.
+  @visibleForTesting
+  Future<void> verifyServerIdentityForTesting(Dio dio) =>
+      _verifyServerIdentity(dio);
+
   Future<void> _verifyServerIdentity(Dio dio) async {
     final savedUrl = _state!.url;
     final urlChanged = savedUrl != null &&
@@ -1089,12 +1096,7 @@ class HttpTransferJob {
         if (_htmlContentTypeRegex.hasMatch(contentType) &&
             !_isExplicitHtmlPath(cmd.punyUrl)) {
           await response.data?.stream.listen((_) {}).cancel();
-          throw DioException(
-            requestOptions: response.requestOptions,
-            type: DioExceptionType.badResponse,
-            response: response,
-            message: 'HTML_INSTEAD_OF_MEDIA',
-          );
+          throw const HtmlInsteadOfMediaException();
         }
 
         final contentRange = response.headers.value('content-range');
@@ -1264,9 +1266,11 @@ class HttpTransferJob {
     } on FileChangedOnServerException {
       identityCache.remove(cacheKey);
       rethrow;
+    } on HtmlInsteadOfMediaException {
+      identityCache.remove(cacheKey);
+      rethrow;
     } on DioException catch (e) {
       if (_isAntiBotChallenge(e.response) ||
-          e.message == 'HTML_INSTEAD_OF_MEDIA' ||
           e.type == DioExceptionType.badResponse) {
         identityCache.remove(cacheKey);
         rethrow;
@@ -1715,7 +1719,8 @@ class HttpTransferJob {
                 rethrow;
               }
               if (e is UrlExpiredException ||
-                  e is PositionalFileWriterException) {
+                  e is PositionalFileWriterException ||
+                  e is HtmlInsteadOfMediaException) {
                 rethrow;
               }
 
@@ -2382,6 +2387,8 @@ class HttpTransferJob {
         rethrow;
       } on StatePersistenceException {
         rethrow;
+      } on HtmlInsteadOfMediaException {
+        rethrow;
       } catch (e) {
         if (attempts >= maxAttempts) {
           final next = await _advanceChunkMirror(
@@ -2986,6 +2993,10 @@ class HttpTransferJob {
                 durable: true, taskId: cmd.taskId); // FIX-P0-1
           } // FIX-P0-1
           break;
+        } on HtmlInsteadOfMediaException catch (e) {
+          _state!.status = DmxStateStatus.failed;
+          _emitProgress(0, statusMessage: _formatFailedMessage(e));
+          rethrow;
         } on DioException catch (e) {
           if (e.type == DioExceptionType.cancel) {
             // FIX 1: Pause - save state synchronously

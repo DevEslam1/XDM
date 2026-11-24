@@ -405,7 +405,7 @@ class _AmbientBlobPainter extends CustomPainter {
         colors: [
           Colors.transparent,
           Colors.transparent,
-          Colors.black.withValues(alpha: 0.5),
+          AppTheme.amoledBackground.withValues(alpha: 0.5),
         ],
         stops: const [0.0, 0.5, 1.0],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));

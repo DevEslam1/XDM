@@ -12,12 +12,178 @@ import '../../../features/browser/services/ad_blocker_service.dart';
 import '../../../features/browser/services/adblock_filter_updater.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
+import '../models/settings_search_entry.dart';
 import '../provider/settings_provider.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
 
 class NetworkSettingsPage extends StatefulWidget {
   const NetworkSettingsPage({super.key});
+
+  /// Mirrors the persisted httpsOnly + proxy settings into [DioNetworkPolicy].
+  static void syncPolicyFromSettings(SettingsProvider settings) {
+    DioNetworkPolicy.instance.update(
+      httpsOnly: settings.httpsOnly,
+      enableProxy: settings.enableProxy,
+      proxyType: ProxyType.fromString(settings.proxyType),
+      proxyHost: settings.proxyHost,
+      proxyPort: settings.proxyPort,
+      proxyUsername: settings.proxyUsername ?? '',
+      proxyPassword: settings.proxyPassword ?? '',
+    );
+  }
+
+  static List<SettingSearchEntry> searchEntries(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isRtl = L10n.isRtl(context);
+    final accent = isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
+    final catTitle = isRtl ? 'الشبكة والأمان' : 'Network & Security';
+
+    return [
+      SettingSearchEntry(
+        id: 'network.wifi_only',
+        categoryTitle: catTitle,
+        categoryIndex: 2,
+        title: L10n.of(context, 'settings_wifi_only'),
+        subtitle: L10n.of(context, 'settings_wifi_only_sub'),
+        keywords: const ['wifi', 'wi-fi', 'cellular', 'mobile', 'data', 'network'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: L10n.of(ctx, 'settings_wifi_only'),
+            subtitle: L10n.of(ctx, 'settings_wifi_only_sub'),
+            value: s.wifiOnly,
+            onChanged: (val) => s.setWifiOnly(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'network.https_only',
+        categoryTitle: catTitle,
+        categoryIndex: 2,
+        title: L10n.of(context, 'settings_https_only'),
+        subtitle: L10n.of(context, 'settings_https_only_sub'),
+        keywords: const ['https', 'ssl', 'tls', 'security', 'encrypt', 'http'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: L10n.of(ctx, 'settings_https_only'),
+            subtitle: L10n.of(ctx, 'settings_https_only_sub'),
+            value: s.httpsOnly,
+            onChanged: (val) {
+              s.setHttpsOnly(val);
+              syncPolicyFromSettings(s);
+            },
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'network.anti_fingerprinting',
+        categoryTitle: catTitle,
+        categoryIndex: 2,
+        title: isRtl
+            ? 'حماية ضد تتبع البصمة الرقمية'
+            : 'Anti-Fingerprinting Protection',
+        subtitle: isRtl
+            ? 'إخفاء بصمات الأتمتة navigator.webdriver في المتصفح'
+            : 'Obscure navigator.webdriver & WebView signatures to prevent bot detection',
+        keywords: const ['fingerprint', 'privacy', 'webdriver', 'bot', 'tracking'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl
+                ? 'حماية ضد تتبع البصمة الرقمية'
+                : 'Anti-Fingerprinting Protection',
+            subtitle: isRtl
+                ? 'إخفاء بصمات الأتمتة navigator.webdriver في المتصفح'
+                : 'Obscure navigator.webdriver & WebView signatures to prevent bot detection',
+            value: s.antiFingerprinting,
+            onChanged: (val) => s.setAntiFingerprinting(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'network.proxy_type',
+        categoryTitle: catTitle,
+        categoryIndex: 2,
+        title: isRtl ? 'نوع الوكيل' : 'Proxy Type',
+        subtitle: isRtl
+            ? 'HTTP يُطبّق على التنزيلات؛ SOCKS5 للتورنت'
+            : 'HTTP applies to downloads; SOCKS5 is torrent-only',
+        keywords: const [
+          'proxy',
+          'socks',
+          'socks5',
+          'http',
+          'host',
+          'port',
+          'tunnel',
+          'vpn',
+          'network',
+        ],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => DropdownTile<ProxyType>(
+            accentColor: accent,
+            title: isRtl ? 'نوع الوكيل' : 'Proxy Type',
+            subtitle: isRtl
+                ? 'HTTP يُطبّق على التنزيلات؛ SOCKS5 للتورنت'
+                : 'HTTP applies to downloads; SOCKS5 is torrent-only',
+            value: ProxyType.fromString(s.proxyType),
+            items: ProxyType.values,
+            itemLabels: {
+              for (final t in ProxyType.values) t: t.displayName,
+            },
+            onChanged: (val) {
+              if (val != null) {
+                s.setProxySettings(
+                  host: s.proxyHost,
+                  port: s.proxyPort,
+                  type: val,
+                  username: s.proxyUsername,
+                  password: s.proxyPassword,
+                );
+                syncPolicyFromSettings(s);
+              }
+            },
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'network.adblock',
+        categoryTitle: catTitle,
+        categoryIndex: 2,
+        title: L10n.of(context, 'settings_enable_adblock'),
+        subtitle: L10n.of(context, 'settings_enable_adblock_sub'),
+        keywords: const [
+          'adblock',
+          'ad',
+          'block',
+          'hosts',
+          'filter',
+          'easylist',
+          'tracking',
+          'update',
+        ],
+        accentColor: accent,
+        builder: (ctx) => StatefulBuilder(
+          builder: (context, setState) => SwitchTile(
+            accentColor: accent,
+            title: L10n.of(context, 'settings_enable_adblock'),
+            subtitle: L10n.of(context, 'settings_enable_adblock_sub'),
+            value: AdBlockerService.instance.isEnabled,
+            onChanged: (val) async {
+              await AdBlockerService.instance.setEnabled(val);
+              setState(() {});
+            },
+          ),
+        ),
+      ),
+    ];
+  }
 
   @override
   State<NetworkSettingsPage> createState() => _NetworkSettingsPageState();

@@ -12,6 +12,7 @@ import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../downloads/widgets/download_card.dart';
 import '../../downloads/widgets/filter_chips_bar.dart';
+import '../../home/widgets/home_section_header.dart';
 import '../../settings/provider/settings_provider.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -64,14 +65,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         );
 
         return Selector<DownloadProvider, List<DownloadTask>>(
-          selector: (_, provider) => provider.tasks.where((task) {
-            final isSeeding = task.status == DownloadStatus.completed &&
-                task.isTorrent &&
-                task.seedingEnabled;
-            return (task.status == DownloadStatus.completed ||
-                    task.status == DownloadStatus.failed) &&
-                !isSeeding;
-          }).toList(),
+          selector: (_, provider) => getClearableHistoryTasks(provider),
           shouldRebuild: (prev, next) {
             if (prev.length != next.length) return true;
             for (int i = 0; i < prev.length; i++) {
@@ -128,20 +122,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     ),
                     automaticallyImplyLeading: false,
                     actions: [
-                      if (historyTasks.isNotEmpty)
+                      if (historyTasksFromProvider.isNotEmpty)
                         IconButton(
                           icon: Icon(
                             Icons.delete_sweep_outlined,
                             color: redClr,
                           ),
                           tooltip: L10n.of(context, 'clear_history_logs'),
-                          onPressed: () => _showClearHistoryConfirmation(
-                            context,
-                            context.read<DownloadProvider>(),
-                            // Always pass the full (unfiltered) history list so
-                            // "Clear All" clears everything regardless of search.
-                            historyTasksFromProvider,
-                            context.read<SettingsProvider>(),
+                          onPressed: () => showClearHistoryConfirmSheet(
+                            context: context,
+                            provider: context.read<DownloadProvider>(),
+                            isDark: isDark,
+                            isAmoled: isAmoled,
+                            isRtl: isRtl,
                           ),
                         ),
                       const SizedBox(width: 8),
@@ -442,91 +435,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ],
         ],
       ),
-    );
-  }
-
-  void _showClearHistoryConfirmation(
-    BuildContext context,
-    DownloadProvider provider,
-    List<DownloadTask> tasksToClear,
-    SettingsProvider settings,
-  ) {
-    final isDark = settings.isDarkMode;
-    final isRtl = L10n.isRtl(context);
-    final surfaceClr = isDark ? AppTheme.surface : AppTheme.lightSurface;
-    final glassBorder =
-        isDark ? AppTheme.glassBorder : AppTheme.lightGlassBorder;
-    final redClr = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
-    final secClr =
-        isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary;
-
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return Directionality(
-          textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
-          child: AlertDialog(
-            backgroundColor: surfaceClr.withValues(alpha: 0.92),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: BorderSide(color: glassBorder, width: 0.8),
-            ),
-            // FIX-P1-06: Show count in confirmation title
-            title: Text(
-              L10n.isRtl(context)
-                  ? 'مسح سجل التنزيلات (${tasksToClear.length})'
-                  : 'Clear Download History (${tasksToClear.length} items)',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: redClr,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.0,
-                  ),
-            ),
-            content: Text(
-              '${L10n.of(context, 'clear_history_logs')} (${tasksToClear.length})',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: secClr),
-            ),
-            actions: [
-              TextButton(
-                style: TextButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(
-                  L10n.of(context, 'cancel_btn'),
-                  style: TextStyle(color: secClr),
-                ),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(
-                  L10n.of(context, 'clear_all'),
-                  style: TextStyle(
-                    color: redClr,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                onPressed: () async {
-                  await provider.clearHistoryTasks(
-                      tasksToClear.map((t) => t.id).toList());
-                  if (context.mounted) {
-                    Navigator.of(context).pop();
-                  }
-                },
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

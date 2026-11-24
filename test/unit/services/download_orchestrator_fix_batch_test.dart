@@ -53,7 +53,6 @@ void main() {
         localFilePath: '/downloads/$id.zip',
         tempFilePath: '/downloads/$id.zip.dmxpart',
         threadCount: 1,
-        chunks: const [],
         createdAt: now,
         updatedAt: now,
         mirrorUrls: mirrorUrls,
@@ -657,9 +656,6 @@ class _RecordingHost implements DownloadOrchestratorHost {
 
   @override
   int effectiveSpeedLimit() => 0;
-  @override
-  List<double> buildChunks(int threadCount, int fileSize, int downloadedBytes) =>
-      List<double>.filled(threadCount > 0 ? threadCount : 1, 0.0);
   @override
   ({int total, List<Map<String, dynamic>>? files}) scanExistingTorrentData(
           String rootPath, List<Map<String, dynamic>>? fileList) =>

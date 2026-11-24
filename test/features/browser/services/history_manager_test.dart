@@ -77,6 +77,9 @@ void main() {
       final manager = buildManager();
       manager.recordHistory('');
       manager.recordHistory('about:blank');
+      manager.recordHistory('data:text/html;charset=utf-8,<h1>Reader</h1>');
+      manager.recordHistory('javascript:void(0)');
+      manager.recordHistory('blob:https://example.com/123');
       await _flush();
       expect(db.added, isEmpty);
     });

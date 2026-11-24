@@ -322,7 +322,6 @@ void main() {
         localFilePath: '/downloads/test.zip',
         tempFilePath: '/downloads/test.zip.dmxpart',
         threadCount: 2,
-        chunks: const [],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -538,7 +537,6 @@ void _registerImmediatePauseRaceTest() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

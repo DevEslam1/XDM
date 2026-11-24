@@ -60,6 +60,7 @@ import '../services/long_press_parser.dart';
 import '../services/media_sniffer.dart';
 import '../services/page_intent_classifier.dart';
 import '../services/reader_mode_service.dart';
+import '../services/screenshot_service.dart';
 import '../services/script_injector.dart';
 import '../services/search_engine_config.dart';
 import '../services/site_settings_store.dart';

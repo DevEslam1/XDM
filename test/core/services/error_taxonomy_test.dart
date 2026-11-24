@@ -159,6 +159,24 @@ void main() {
       expect(result.recoveryAction, RecoveryAction.refreshUrl);
     });
 
+    test('classifies HtmlInsteadOfMediaException as parse error', () {
+      final result =
+          ErrorTaxonomy.classify(const HtmlInsteadOfMediaException());
+      expect(result.family, ErrorFamily.parse);
+      expect(result.retryable, isFalse);
+      expect(result.recoveryAction, RecoveryAction.restartDownload);
+      expect(result.message, contains('HTML_INSTEAD_OF_MEDIA'));
+      expect(result.message, contains('HTML instead of media'));
+
+      final custom = ErrorTaxonomy.classify(
+        const HtmlInsteadOfMediaException('unexpected login page'),
+      );
+      expect(custom.family, ErrorFamily.parse);
+      expect(custom.recoveryAction, RecoveryAction.restartDownload);
+      expect(custom.message, contains('unexpected login page'));
+      expect(custom.message, contains('HTML_INSTEAD_OF_MEDIA'));
+    });
+
     test('classifies torrent engine pause as network', () {
       final result = ErrorTaxonomy.classify(
         const TorrentEnginePauseException('paused', url: 'magnet:?x'),

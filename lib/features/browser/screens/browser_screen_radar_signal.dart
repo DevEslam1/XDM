@@ -150,86 +150,122 @@ class _SnifferRadarCard extends StatelessWidget {
         ? green
         : (isDark ? AppTheme.textMuted : AppTheme.lightTextMuted);
 
-    return GlassCard(
-      borderRadius: 20,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      isDarkMode: isDark,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          _RadarSweep(color: isEnabled ? green : accent, active: isEnabled),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  isRtl ? 'كاشف الملفات (Sniffer)' : 'Stream sniffer',
-                  style: TextStyle(
-                      fontFamily: 'Space Grotesk',
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                      letterSpacing: 0.3,
-                      color: accent),
-                ),
-                const SizedBox(height: 5),
-                Row(
-                  children: [
-                    _LiveDot(color: statusClr),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        isEnabled
-                            ? (isRtl
-                                ? 'الاعتراض التلقائي نشط'
-                                : 'AUTO-INTERCEPT ACTIVE')
-                            : (isRtl
-                                ? 'الاعتراض التلقائي متوقف'
-                                : 'AUTO-INTERCEPT DEACTIVATED'),
-                        style: TextStyle(
-                            fontFamily: 'Space Grotesk',
-                            fontWeight: FontWeight.w800,
-                            color: isDark
-                                ? AppTheme.textPrimary
-                                : AppTheme.lightTextPrimary,
-                            fontSize: 12.5,
-                            letterSpacing: 0.5),
+    return Semantics(
+      toggled: isEnabled,
+      label: isRtl ? 'كاشف الملفات (Sniffer)' : 'Stream sniffer',
+      child: GlassCard(
+        borderRadius: 20,
+        padding: EdgeInsets.zero,
+        isDarkMode: isDark,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => onToggle(!isEnabled),
+            child: LayoutBuilder(
+              builder: (context, cardConstraints) {
+                final showRadar = cardConstraints.maxWidth >= 320;
+                return Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (showRadar) ...[
+                        _RadarSweep(
+                          color: isEnabled ? green : accent,
+                          active: isEnabled,
+                        ),
+                        const SizedBox(width: 16),
+                      ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              isRtl
+                                  ? 'كاشف الملفات (Sniffer)'
+                                  : 'Stream sniffer',
+                              style: TextStyle(
+                                fontFamily: 'Space Grotesk',
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                                letterSpacing: 0.3,
+                                color: accent,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Row(
+                              children: [
+                                _LiveDot(color: statusClr),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    isEnabled
+                                        ? (isRtl
+                                            ? 'الاعتراض التلقائي نشط'
+                                            : 'AUTO-INTERCEPT ACTIVE')
+                                        : (isRtl
+                                            ? 'الاعتراض التلقائي متوقف'
+                                            : 'AUTO-INTERCEPT DEACTIVATED'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: 'Space Grotesk',
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? AppTheme.textPrimary
+                                          : AppTheme.lightTextPrimary,
+                                      fontSize: 12.5,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isRtl
+                                  ? 'يكتشف روابط التحميل المباشرة والوسائط تلقائياً'
+                                  : 'Sniffs media files and documents dynamically',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                color: isDark
+                                    ? AppTheme.textMuted
+                                    : AppTheme.lightTextMuted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  isRtl
-                      ? 'يكتشف روابط التحميل المباشرة والوسائط تلقائياً'
-                      : 'Sniffs media files and documents dynamically',
-                  style: TextStyle(
-                      fontFamily: 'Inter',
-                      color:
-                          isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-                      fontSize: 10.5),
-                ),
-              ],
+                      const SizedBox(width: 8),
+                      Transform.scale(
+                        scale: 0.86,
+                        child: Switch(
+                          value: isEnabled,
+                          activeThumbColor: AppTheme.lightSurface,
+                          activeTrackColor: green,
+                          inactiveThumbColor: isDark
+                              ? AppTheme.textMuted
+                              : AppTheme.lightTextMuted,
+                          inactiveTrackColor: isDark
+                              ? AppTheme.glassBorder
+                              : AppTheme.lightGlassBg,
+                          trackOutlineColor: WidgetStateProperty.resolveWith(
+                              (states) => Colors.transparent),
+                          onChanged: onToggle,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
-          const SizedBox(width: 12),
-          Transform.scale(
-            scale: 0.82,
-            child: Switch(
-              value: isEnabled,
-              activeThumbColor: Colors.white,
-              activeTrackColor: green,
-              inactiveThumbColor:
-                  isDark ? const Color(0xFF7F7F90) : const Color(0xFF94A3B8),
-              inactiveTrackColor:
-                  isDark ? const Color(0x1AFFFFFF) : const Color(0x0D000000),
-              trackOutlineColor: WidgetStateProperty.resolveWith(
-                  (states) => Colors.transparent),
-              onChanged: onToggle,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -320,7 +356,7 @@ class _SignalFabState extends State<_SignalFab>
         FloatingActionButton.extended(
           heroTag: widget.heroTag,
           backgroundColor: widget.color,
-          foregroundColor: Colors.white,
+          foregroundColor: AppTheme.inkOn(widget.color),
           elevation: 4,
           onPressed: widget.onPressed,
           icon: Icon(widget.icon),

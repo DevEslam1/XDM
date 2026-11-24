@@ -7,6 +7,8 @@ import '../../../core/domain/subscription/subscription_plan.dart';
 import '../../../core/services/subscription/purchase_service.dart';
 import '../../../core/services/subscription/subscription_service.dart';
 import '../../../core/utils/localization.dart';
+import '../../../shared/design/dmx_tokens.dart';
+import '../../../shared/widgets/dmx_bottom_sheet.dart';
 import '../provider/subscription_provider.dart';
 import '../widgets/feature_comparison_table.dart';
 import '../widgets/plan_card.dart';
@@ -16,13 +18,38 @@ import '../widgets/subscription_status_banner.dart';
 class SubscriptionScreen extends StatelessWidget {
   const SubscriptionScreen({super.key});
 
+  T? _maybeRead<T>(BuildContext context) {
+    try {
+      return context.read<T>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final existingProvider = _maybeRead<SubscriptionProvider>(context);
+    if (existingProvider != null) {
+      return ChangeNotifierProvider<SubscriptionProvider>.value(
+        value: existingProvider,
+        child: const _SubscriptionView(),
+      );
+    }
+
     return ChangeNotifierProvider(
-      create: (_) => SubscriptionProvider(
-        subscriptionService: inject<SubscriptionService>(),
-        purchaseService: inject<PurchaseService>(),
-      ),
+      create: (ctx) {
+        final subService = getIt.isRegistered<SubscriptionService>()
+            ? inject<SubscriptionService>()
+            : (_maybeRead<SubscriptionService>(ctx) ?? SubscriptionService());
+        final purchaseService = getIt.isRegistered<PurchaseService>()
+            ? inject<PurchaseService>()
+            : (_maybeRead<PurchaseService>(ctx) ??
+                PurchaseService(subscriptionService: subService));
+        return SubscriptionProvider(
+          subscriptionService: subService,
+          purchaseService: purchaseService,
+        );
+      },
       child: const _SubscriptionView(),
     );
   }
@@ -35,11 +62,22 @@ class _SubscriptionView extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<SubscriptionProvider>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
+    final red = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
+    final textPrimary = AppTheme.textPrimaryOf(isDark);
+    final textSecondary = AppTheme.textSecondaryOf(isDark);
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.background : AppTheme.lightBackground,
       appBar: AppBar(
-        title: Text(L10n.of(context, 'subscription_title')),
+        title: Text(
+          L10n.of(context, 'subscription_title'),
+          style: TextStyle(
+            fontFamily: AppTheme.fontDisplay,
+            fontWeight: FontWeight.w700,
+            color: textPrimary,
+          ),
+        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
@@ -48,38 +86,44 @@ class _SubscriptionView extends StatelessWidget {
               onPressed: () => _showManageSubscription(context),
               child: Text(
                 L10n.of(context, 'subscription_manage'),
-                style: const TextStyle(color: AppTheme.neonCyan),
+                style: TextStyle(
+                  fontFamily: AppTheme.fontDisplay,
+                  fontWeight: FontWeight.w600,
+                  color: accent,
+                ),
               ),
             ),
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(DmxTokens.spaceXl),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Status banner
             SubscriptionStatusBanner(provider: provider),
-            const SizedBox(height: 24),
+            const SizedBox(height: DmxTokens.space2xl),
 
             // Plan cards
             if (provider.isFree) ...[
               Text(
                 L10n.of(context, 'subscription_choose_plan'),
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
+                      fontFamily: AppTheme.fontDisplay,
+                      fontWeight: FontWeight.w700,
+                      color: textPrimary,
                     ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: DmxTokens.spaceLg),
               ...SubscriptionPlan.all.map((plan) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.only(bottom: DmxTokens.spaceMd),
                     child: PlanCard(
                       plan: plan,
                       isSelected: provider.selectedPlan?.id == plan.id,
                       onSelect: () => provider.selectPlan(plan),
                     ),
                   )),
-              const SizedBox(height: 16),
+              const SizedBox(height: DmxTokens.spaceLg),
 
               // Purchase button
               if (provider.selectedPlan != null)
@@ -90,26 +134,27 @@ class _SubscriptionView extends StatelessWidget {
                         ? null
                         : () => _purchase(context, provider),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.neonCyan,
-                      foregroundColor: Colors.black,
+                      backgroundColor: accent,
+                      foregroundColor: AppTheme.inkOn(accent),
                       padding: const EdgeInsets.symmetric(vertical: 18),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
                       ),
                     ),
                     child: provider.isPurchasing
-                        ? const SizedBox(
+                        ? SizedBox(
                             height: 20,
                             width: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.black,
+                              color: AppTheme.inkOn(accent),
                             ),
                           )
                         : Text(
                             L10n.of(context, 'subscription_subscribe'),
                             style: const TextStyle(
-                              fontWeight: FontWeight.bold,
+                              fontFamily: AppTheme.fontDisplay,
+                              fontWeight: FontWeight.w700,
                               fontSize: 16,
                             ),
                           ),
@@ -119,26 +164,28 @@ class _SubscriptionView extends StatelessWidget {
               // Error display
               if (provider.error != null)
                 Padding(
-                  padding: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(top: DmxTokens.spaceMd),
                   child: Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(DmxTokens.spaceMd),
                     decoration: BoxDecoration(
-                      color: AppTheme.neonRed.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
+                      color: red.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
                       border: Border.all(
-                        color: AppTheme.neonRed.withValues(alpha: 0.3),
+                        color: red.withValues(alpha: 0.35),
                       ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.error_outline,
-                            color: AppTheme.neonRed, size: 20),
+                        Icon(Icons.error_outline, color: red, size: 20),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             provider.error!,
-                            style: const TextStyle(
-                                color: AppTheme.neonRed, fontSize: 13),
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontBody,
+                              color: red,
+                              fontSize: DmxTokens.textMd,
+                            ),
                           ),
                         ),
                       ],
@@ -146,7 +193,7 @@ class _SubscriptionView extends StatelessWidget {
                   ),
                 ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: DmxTokens.spaceXl),
 
               // Restore purchases
               Center(
@@ -154,14 +201,17 @@ class _SubscriptionView extends StatelessWidget {
                   onPressed: () => _restore(context, provider),
                   child: Text(
                     L10n.of(context, 'subscription_restore'),
-                    style: TextStyle(color: Colors.grey[400]),
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontBody,
+                      color: textSecondary,
+                    ),
                   ),
                 ),
               ),
             ],
 
             // Feature comparison
-            const SizedBox(height: 24),
+            const SizedBox(height: DmxTokens.space2xl),
             const FeatureComparisonTable(),
             const SizedBox(height: 40),
           ],
@@ -205,21 +255,44 @@ class _SubscriptionView extends StatelessWidget {
   }
 
   void _showManageSubscription(BuildContext context) {
-    showModalBottomSheet(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
+    final textPrimary = AppTheme.textPrimaryOf(isDark);
+    final textSecondary = AppTheme.textSecondaryOf(isDark);
+
+    showDmxModalBottomSheet<void>(
       context: context,
-      builder: (_) => Container(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              L10n.of(context, 'subscription_manage'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 16),
-            Text(L10n.of(context, 'subscription_manage_description')),
-            const SizedBox(height: 24),
-          ],
+      builder: (_) => DmxSheetContainer(
+        isDark: isDark,
+        accentColor: accent,
+        title: L10n.of(context, 'subscription_manage'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: DmxTokens.spaceMd),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                L10n.of(context, 'subscription_manage'),
+                style: TextStyle(
+                  fontFamily: AppTheme.fontDisplay,
+                  fontSize: DmxTokens.textXl,
+                  fontWeight: FontWeight.w700,
+                  color: textPrimary,
+                ),
+              ),
+              const SizedBox(height: DmxTokens.spaceMd),
+              Text(
+                L10n.of(context, 'subscription_manage_description'),
+                style: TextStyle(
+                  fontFamily: AppTheme.fontBody,
+                  fontSize: DmxTokens.textMd,
+                  color: textSecondary,
+                ),
+              ),
+              const SizedBox(height: DmxTokens.spaceXl),
+            ],
+          ),
         ),
       ),
     );

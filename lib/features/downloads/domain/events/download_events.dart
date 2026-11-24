@@ -41,7 +41,6 @@ final class TaskProgressed extends DownloadEvent {
   final int totalBytes;
   final double speed;
   final int? eta;
-  final List<double>? chunks;
   final String? statusMessage;
   final DateTime timestamp;
 
@@ -51,7 +50,6 @@ final class TaskProgressed extends DownloadEvent {
     required this.totalBytes,
     this.speed = 0.0,
     this.eta,
-    this.chunks,
     this.statusMessage,
     DateTime? timestamp,
   }) : timestamp = timestamp ?? DateTime.now();

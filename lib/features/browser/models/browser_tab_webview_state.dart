@@ -65,6 +65,7 @@ class BrowserTabWebViewState {
         _findInteractionController = FindInteractionController(
           onFindResultReceived: (controller, activeMatchOrdinal,
               numberOfMatches, isDoneCounting) {
+            if (_isDisposed) return;
             onFindResultReceived?.call(
               activeMatchOrdinal,
               numberOfMatches,
@@ -83,6 +84,9 @@ class BrowserTabWebViewState {
 
   void resetFindController() {
     _findControllerInitFailed = false;
+    try {
+      _findInteractionController?.dispose();
+    } catch (_) {}
     _findInteractionController = null;
   }
 
@@ -115,14 +119,16 @@ class BrowserTabWebViewState {
   void dispose() {
     if (_isDisposed) return;
     _isDisposed = true;
+    onFindResultReceived = null;
     try {
       controller?.dispose();
     } catch (_) {}
     controller = null;
-    try {
-      pullToRefreshController?.dispose();
-    } catch (_) {}
+    final ptr = pullToRefreshController;
     pullToRefreshController = null;
+    if (ptr != null) {
+      _disposePullToRefreshPostFrame(ptr);
+    }
     try {
       _findInteractionController?.dispose();
     } catch (_) {}
@@ -130,5 +136,24 @@ class BrowserTabWebViewState {
     progressNotifier.dispose();
     loadingNotifier.dispose();
     urlNotifier.dispose();
+  }
+
+  /// Defers [PullToRefreshController.dispose] until after the current frame
+  /// so any mounted `InAppWebView` can unmount and dispose its own controller
+  /// first without throwing "AndroidPullToRefreshController was used after being disposed".
+  static void _disposePullToRefreshPostFrame(PullToRefreshController ptr) {
+    void disposeSafely() {
+      try {
+        ptr.dispose();
+      } catch (_) {}
+    }
+
+    try {
+      final binding = WidgetsBinding.instance;
+      binding.addPostFrameCallback((_) => disposeSafely());
+      binding.ensureVisualUpdate();
+    } catch (_) {
+      disposeSafely();
+    }
   }
 }

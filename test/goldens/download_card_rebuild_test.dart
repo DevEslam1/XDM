@@ -65,7 +65,6 @@ void main() {
           localFilePath: '${tempDir.path}/large_archive.zip',
           tempFilePath: '${tempDir.path}/large_archive.zip.tmp',
           threadCount: 4,
-          chunks: const [],
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         ),
@@ -119,7 +118,6 @@ void main() {
           localFilePath: '${tempDir.path}/large_archive.zip',
           tempFilePath: '${tempDir.path}/large_archive.zip.tmp',
           threadCount: 4,
-          chunks: const [],
           createdAt: now,
           updatedAt: now,
         );

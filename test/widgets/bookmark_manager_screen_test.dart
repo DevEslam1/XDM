@@ -104,7 +104,7 @@ void main() {
     expect(find.text('Example'), findsNothing);
   });
 
-  testWidgets('search filters bookmarks and can be cleared', (tester) async {
+  testWidgets('search filters bookmarks and clears immediately', (tester) async {
     final db = _SearchableBookmarkDb();
     await db.saveBookmark(
       _bm(id: '1', title: 'Example', url: 'https://example.com'),
@@ -128,11 +128,19 @@ void main() {
 
     expect(find.text('No bookmarks match your search'), findsOneWidget);
 
+    // Clear button resets search immediately without waiting 300ms debounce
+    await tester.tap(find.byIcon(Icons.clear).first);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Flutter'), findsOneWidget);
+    expect(find.text('Example'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('adds a bookmark via the dialog', (tester) async {
-    await pumpScreen(tester);
+  testWidgets('adds a bookmark via the dialog and normalizes schemeless URL',
+      (tester) async {
+    final db = _SearchableBookmarkDb();
+    await pumpScreen(tester, database: db);
 
     await tester.tap(find.text('Add Bookmark'));
     await tester.pump();
@@ -140,9 +148,12 @@ void main() {
 
     expect(find.text('Add bookmark'), findsOneWidget);
 
-    final fields = find.byType(TextField);
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
     await tester.enterText(fields.at(0), 'New Site');
-    await tester.enterText(fields.at(1), 'https://new.example.com');
+    await tester.enterText(fields.at(1), 'new.example.com');
     await tester.pump(const Duration(milliseconds: 50));
 
     await tester.tap(find.text('SAVE'));
@@ -150,6 +161,59 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('New Site'), findsOneWidget);
+    expect(find.text('https://new.example.com'), findsOneWidget);
+  });
+
+  testWidgets('validates empty and invalid URLs in bookmark dialog',
+      (tester) async {
+    await pumpScreen(tester);
+
+    await tester.tap(find.text('Add Bookmark'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Empty URL shows inline error
+    await tester.tap(find.text('SAVE'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Please enter a URL'), findsOneWidget);
+
+    // Invalid / XSS URL shows inline error without closing dialog
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.at(1), 'javascript:alert(1)');
+    await tester.tap(find.text('SAVE'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('Please enter a valid URL'), findsOneWidget);
+    expect(find.text('Add bookmark'), findsOneWidget);
+  });
+
+  testWidgets('prompts confirmation when adding a duplicate bookmark URL',
+      (tester) async {
+    final db = _SearchableBookmarkDb();
+    await db.saveBookmark(
+      _bm(id: '1', title: 'Existing', url: 'https://example.com'),
+    );
+    await pumpScreen(tester, database: db);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final fields = find.byType(TextField);
+    // at(0) is search bar, at(1) is title, at(2) is url
+    await tester.enterText(fields.at(1), 'Updated Name');
+    await tester.enterText(fields.at(2), 'example.com');
+    await tester.tap(find.text('SAVE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Duplicate bookmark'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Existing'), findsOneWidget);
   });
 
   testWidgets('deleting a bookmark shows undo snackbar', (tester) async {
@@ -189,7 +253,8 @@ void main() {
 
     expect(find.text('Edit bookmark'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).at(0), 'New Title');
+    // Search field is at(0), dialog title field is at(1)
+    await tester.enterText(find.byType(TextField).at(1), 'New Title');
     await tester.pump(const Duration(milliseconds: 50));
 
     await tester.tap(find.text('SAVE'));
@@ -199,7 +264,7 @@ void main() {
     expect(find.text('New Title'), findsOneWidget);
   });
 
-  testWidgets('copy url action is tappable', (tester) async {
+  testWidgets('copy url action shows snackbar feedback', (tester) async {
     final db = _SearchableBookmarkDb();
     await db.saveBookmark(
       _bm(id: '1', title: 'Copy Me', url: 'https://copy.example.com'),
@@ -211,5 +276,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Copy Me'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

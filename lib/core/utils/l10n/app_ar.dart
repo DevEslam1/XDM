@@ -133,7 +133,7 @@ const Map<String, String> arTranslations = {
   'browser_js_css_warning':
       'تنبيه: هذا الكود يُنفذ على صفحات الويب. لا تُدخل بيانات حساسة.',
   'browser_lazy_video': 'فيديو محمل ببطء',
-  'browser_max_tabs': 'تم الوصول إلى الحد الأقصى للمبوبات (10 مبوبات).',
+  'browser_max_tabs': 'تم الوصول إلى الحد الأقصى للمبوبات ({max} مبوبة).',
   'browser_media_detector_off': 'تم تعطيل كاشف الوسائط',
   'browser_media_detector_on': 'تم تفعيل كاشف الوسائط',
   'browser_media_stream': 'تدفق الوسائط',
@@ -547,7 +547,7 @@ const Map<String, String> arTranslations = {
   'stop_loading': 'إيقاف',
   'storage_analytics': 'تحليل التخزين',
   'storage_label': 'التخزين: ',
-  'tab_limit_reached': 'تم الوصول إلى الحد الأقصى للمبوبات (10 كحد أقصى)',
+  'tab_limit_reached': 'تم الوصول إلى الحد الأقصى للمبوبات ({max} كحد أقصى)',
   'tap_element_block': 'انقر على عنصر في الصفحة لحظره',
   'tap_to_copy': 'اضغط للنسخ',
   'tap_to_open': 'اضغط للفتح',

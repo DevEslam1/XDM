@@ -61,17 +61,37 @@ class LinkOptionsSheet extends StatelessWidget with HapticHelper {
     );
   }
 
+  void _safePop(BuildContext context) {
+    if (!context.mounted) return;
+    final nav = Navigator.maybeOf(context);
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+    }
+  }
+
   bool get _isDetectedFile => BrowserDetector.detect(url) != null;
 
-  String get _displayHost {
+  String _displayHost(bool isRtl) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return isRtl ? 'رابط فارغ' : 'Empty Link';
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('mailto:')) {
+      return isRtl ? 'رابط بريد إلكتروني' : 'Email Link';
+    }
+    if (lower.startsWith('tel:')) {
+      return isRtl ? 'رقم هاتف' : 'Phone Number';
+    }
+    if (lower.startsWith('magnet:')) {
+      return 'Magnet URI';
+    }
     try {
-      var host = Uri.parse(url).host;
+      var host = Uri.parse(trimmed).host;
       if (host.startsWith('www.')) host = host.substring(4);
-      return host.isNotEmpty ? host : url;
+      return host.isNotEmpty ? host : trimmed;
     } catch (e, st) {
       LoggingService.logger('LinkOptionsSheet')
           .warning('Operation failed with fallback', e, st);
-      return url;
+      return trimmed;
     }
   }
 
@@ -84,6 +104,61 @@ class LinkOptionsSheet extends StatelessWidget with HapticHelper {
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
     final green = isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
     final dividerColor = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
+
+    final navTiles = <Widget>[
+      if (onOpen != null)
+        _OptionTile(
+          icon: Icons.open_in_browser_rounded,
+          label: isRtl ? 'فتح' : 'Open',
+          accent: accent,
+          isDark: isDark,
+          isRtl: isRtl,
+          onTap: () {
+            HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+            onOpen?.call();
+          },
+        ),
+      if (onOpenInNewTab != null)
+        _OptionTile(
+          icon: Icons.tab_rounded,
+          label: isRtl ? 'فتح في علامة تبويب جديدة' : 'Open in new tab',
+          accent: accent,
+          isDark: isDark,
+          isRtl: isRtl,
+          onTap: () {
+            HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+            onOpenInNewTab?.call();
+          },
+        ),
+      if (onOpenInBackground != null)
+        _OptionTile(
+          icon: Icons.tab_unselected_rounded,
+          label: isRtl ? 'فتح في الخلفية' : 'Open in background',
+          accent: accent,
+          isDark: isDark,
+          isRtl: isRtl,
+          onTap: () {
+            HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+            onOpenInBackground?.call();
+          },
+        ),
+      if (onOpenInIncognito != null)
+        _OptionTile(
+          icon: Icons.visibility_off_rounded,
+          label: isRtl ? 'فتح في التصفح الخفي' : 'Open in incognito',
+          accent: accent,
+          isDark: isDark,
+          isRtl: isRtl,
+          onTap: () {
+            HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+            onOpenInIncognito?.call();
+          },
+        ),
+    ];
 
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
@@ -98,8 +173,12 @@ class LinkOptionsSheet extends StatelessWidget with HapticHelper {
               ? Icons.download_for_offline_rounded
               : Icons.link_rounded,
           accentColor: _isDetectedFile ? green : accent,
-          title: _displayHost,
+          title: _displayHost(isRtl),
           subtitle: url,
+          onClose: () {
+            HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+          },
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -114,13 +193,14 @@ class LinkOptionsSheet extends StatelessWidget with HapticHelper {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: _OptionTile(
                   icon: Icons.download_rounded,
-                  label: isRtl ? '\u062a\u062d\u0645\u064a\u0644' : 'Download',
+                  label: isRtl ? 'تحميل' : 'Download',
                   accent: green,
                   isDark: isDark,
                   isRtl: isRtl,
                   filled: true,
                   onTap: () {
-                    Navigator.pop(context);
+                    HapticHelper.triggerHaptic(settings);
+                    _safePop(context);
                     onDownload?.call();
                   },
                 ),
@@ -129,137 +209,91 @@ class LinkOptionsSheet extends StatelessWidget with HapticHelper {
             ],
 
             // Navigation actions group
-            DmxSheetSection(
-              isDark: isDark,
-              isAmoled: isAmoled,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _OptionTile(
-                    icon: Icons.open_in_browser_rounded,
-                    label: isRtl ? '\u0641\u062a\u062d' : 'Open',
-                    accent: accent,
-                    isDark: isDark,
-                    isRtl: isRtl,
-                    onTap: () {
-                      Navigator.pop(context);
-                      onOpen?.call();
-                    },
-                  ),
-                  Divider(
-                    height: 1,
-                    thickness: DmxTokens.borderThin,
-                    color: dividerColor,
-                  ),
-                  _OptionTile(
-                    icon: Icons.tab_rounded,
-                    label: isRtl
-                        ? '\u0641\u062a\u062d \u0641\u064a \u0639\u0644\u0627\u0645\u0629 \u062a\u0628\u0648\u064a\u0628 \u062c\u062f\u064a\u062f\u0629'
-                        : 'Open in new tab',
-                    accent: accent,
-                    isDark: isDark,
-                    isRtl: isRtl,
-                    onTap: () {
-                      Navigator.pop(context);
-                      onOpenInNewTab?.call();
-                    },
-                  ),
-                  Divider(
-                    height: 1,
-                    thickness: DmxTokens.borderThin,
-                    color: dividerColor,
-                  ),
-                  _OptionTile(
-                    icon: Icons.tab_unselected_rounded,
-                    label: isRtl
-                        ? '\u0641\u062a\u062d \u0641\u064a \u0627\u0644\u062e\u0644\u0641\u064a\u0629'
-                        : 'Open in background',
-                    accent: accent,
-                    isDark: isDark,
-                    isRtl: isRtl,
-                    onTap: () {
-                      Navigator.pop(context);
-                      onOpenInBackground?.call();
-                    },
-                  ),
-                  Divider(
-                    height: 1,
-                    thickness: DmxTokens.borderThin,
-                    color: dividerColor,
-                  ),
-                  _OptionTile(
-                    icon: Icons.visibility_off_rounded,
-                    label: isRtl
-                        ? '\u0641\u062a\u062d \u0641\u064a \u0627\u0644\u062a\u0635\u0641\u062d \u0627\u0644\u062e\u0641\u064a'
-                        : 'Open in incognito',
-                    accent: accent,
-                    isDark: isDark,
-                    isRtl: isRtl,
-                    onTap: () {
-                      Navigator.pop(context);
-                      onOpenInIncognito?.call();
-                    },
-                  ),
-                ],
+            if (navTiles.isNotEmpty) ...[
+              DmxSheetSection(
+                isDark: isDark,
+                isAmoled: isAmoled,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < navTiles.length; i++) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          thickness: DmxTokens.borderThin,
+                          color: dividerColor,
+                        ),
+                      navTiles[i],
+                    ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: DmxTokens.cardGap),
+              const SizedBox(height: DmxTokens.cardGap),
+            ],
 
             // Copy & Share group
-            DmxSheetSection(
-              isDark: isDark,
-              isAmoled: isAmoled,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _OptionTile(
-                    icon: Icons.copy_rounded,
-                    label: isRtl
-                        ? '\u0646\u0633\u062e \u0627\u0644\u0631\u0627\u0628\u0637'
-                        : 'Copy link',
-                    accent: accent,
-                    isDark: isDark,
-                    isRtl: isRtl,
-                    onTap: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      final navigator = Navigator.of(context);
-                      final rootCtx = navigator.context;
-                      Navigator.pop(context);
-                      await Clipboard.setData(ClipboardData(text: url));
-                      if (messenger.mounted && rootCtx.mounted) {
-                        ThemedSnackbar.show(
-                          rootCtx,
-                          message: isRtl ? 'تم نسخ الرابط' : 'Link copied',
-                          color: accent,
-                          icon: Icons.copy_rounded,
-                          isDarkMode: isDark,
-                        );
-                      }
-                    },
-                  ),
-                  Divider(
-                    height: 1,
-                    thickness: DmxTokens.borderThin,
-                    color: dividerColor,
-                  ),
-                  _OptionTile(
-                    icon: Icons.share_rounded,
-                    label: isRtl
-                        ? '\u0645\u0634\u0627\u0631\u0643\u0629 \u0627\u0644\u0631\u0627\u0628\u0637'
-                        : 'Share link',
-                    accent: accent,
-                    isDark: isDark,
-                    isRtl: isRtl,
-                    onTap: () async {
-                      Navigator.pop(context);
-                      await SharePlus.instance.share(ShareParams(text: url));
-                    },
-                  ),
-                ],
+            if (url.trim().isNotEmpty)
+              DmxSheetSection(
+                isDark: isDark,
+                isAmoled: isAmoled,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _OptionTile(
+                      icon: Icons.copy_rounded,
+                      label: isRtl ? 'نسخ الرابط' : 'Copy link',
+                      accent: accent,
+                      isDark: isDark,
+                      isRtl: isRtl,
+                      onTap: () async {
+                        HapticHelper.triggerHaptic(settings);
+                        final messenger = ScaffoldMessenger.maybeOf(context);
+                        final navigator = Navigator.maybeOf(context);
+                        final rootCtx = navigator?.context;
+                        _safePop(context);
+                        await Clipboard.setData(ClipboardData(text: url));
+                        if (messenger != null &&
+                            messenger.mounted &&
+                            rootCtx != null &&
+                            rootCtx.mounted) {
+                          ThemedSnackbar.show(
+                            rootCtx,
+                            message: isRtl ? 'تم نسخ الرابط' : 'Link copied',
+                            color: accent,
+                            icon: Icons.copy_rounded,
+                            isDarkMode: isDark,
+                          );
+                        }
+                      },
+                    ),
+                    Divider(
+                      height: 1,
+                      thickness: DmxTokens.borderThin,
+                      color: dividerColor,
+                    ),
+                    _OptionTile(
+                      icon: Icons.share_rounded,
+                      label: isRtl ? 'مشاركة الرابط' : 'Share link',
+                      accent: accent,
+                      isDark: isDark,
+                      isRtl: isRtl,
+                      onTap: () async {
+                        HapticHelper.triggerHaptic(settings);
+                        _safePop(context);
+                        try {
+                          await SharePlus.instance
+                              .share(ShareParams(text: url));
+                        } catch (e, st) {
+                          LoggingService.logger('LinkOptionsSheet')
+                              .warning('Share failed', e, st);
+                        }
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -290,54 +324,60 @@ class _OptionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final textPrimary = AppTheme.textPrimaryOf(isDark);
     final textMuted = AppTheme.textMutedOf(isDark);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-        child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(minHeight: DmxTokens.touchTargetMin),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: accent.withValues(
-                      alpha: filled
-                          ? (isDark ? 0.18 : 0.14)
-                          : (isDark ? 0.12 : 0.08),
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+          child: ConstrainedBox(
+            constraints:
+                const BoxConstraints(minHeight: DmxTokens.touchTargetMin),
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(
+                        alpha: filled
+                            ? (isDark ? 0.18 : 0.14)
+                            : (isDark ? 0.12 : 0.08),
+                      ),
+                      borderRadius:
+                          BorderRadius.circular(DmxTokens.badgeRadius),
                     ),
-                    borderRadius: BorderRadius.circular(DmxTokens.badgeRadius),
+                    child: Icon(icon, color: accent, size: 18),
                   ),
-                  child: Icon(icon, color: accent, size: 18),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily:
-                          filled ? AppTheme.fontDisplay : AppTheme.fontBody,
-                      color: filled ? accent : textPrimary,
-                      fontSize: 14,
-                      fontWeight: filled ? FontWeight.w700 : FontWeight.w500,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily:
+                            filled ? AppTheme.fontDisplay : AppTheme.fontBody,
+                        color: filled ? accent : textPrimary,
+                        fontSize: 14,
+                        fontWeight: filled ? FontWeight.w700 : FontWeight.w500,
+                      ),
                     ),
                   ),
-                ),
-                Icon(
-                  isRtl
-                      ? Icons.chevron_left_rounded
-                      : Icons.chevron_right_rounded,
-                  color: filled ? accent.withValues(alpha: 0.7) : textMuted,
-                  size: 18,
-                ),
-              ],
+                  Icon(
+                    isRtl
+                        ? Icons.chevron_left_rounded
+                        : Icons.chevron_right_rounded,
+                    color: filled ? accent.withValues(alpha: 0.7) : textMuted,
+                    size: 18,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

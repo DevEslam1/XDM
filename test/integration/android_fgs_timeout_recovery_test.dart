@@ -44,7 +44,6 @@ void main() {
         tempFilePath: tempPartPath,
         category: 'video',
         threadCount: 2,
-        chunks: const [0.5, 0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         status: DownloadStatus.downloading,

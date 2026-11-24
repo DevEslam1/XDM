@@ -20,6 +20,21 @@ final _log = LoggingService.logger('ShareUrlHandler');
 class ShareUrlHandler {
   static final Map<String, DateTime> _recentlyHandledUrls = {};
 
+  static String? _normalizePrefilledName(String? raw) {
+    if (raw == null) return null;
+    var cleaned = raw.replaceAll('\x00', '').trim();
+    if (cleaned.isEmpty) return null;
+    final lastSlash = cleaned.lastIndexOf('/');
+    final lastBackslash = cleaned.lastIndexOf('\\');
+    final sep = lastSlash > lastBackslash ? lastSlash : lastBackslash;
+    if (sep >= 0 && sep + 1 < cleaned.length) {
+      cleaned = cleaned.substring(sep + 1).trim();
+    } else if (sep >= 0 && sep + 1 >= cleaned.length) {
+      return null;
+    }
+    return cleaned.isEmpty ? null : cleaned;
+  }
+
   static Future<void> handle(
     BuildContext context,
     String url, {
@@ -27,7 +42,8 @@ class ShareUrlHandler {
     String? prefilledName,
   }) async {
     // Validate URL scheme to reject malicious URLs (e.g., unauthorized file://)
-    final trimmedUrl = url.trim();
+    final trimmedUrl = url.replaceAll('\x00', '').trim();
+    final cleanPrefilledName = _normalizePrefilledName(prefilledName);
     final now = DateTime.now();
     _recentlyHandledUrls
         .removeWhere((_, time) => now.difference(time).inSeconds > 5);
@@ -42,8 +58,10 @@ class ShareUrlHandler {
 
     final uri = Uri.tryParse(trimmedUrl);
     final scheme = uri?.scheme.toLowerCase() ?? '';
-    final allowedSchemes = {'http', 'https', 'magnet', 'file'};
-    if (uri == null || !allowedSchemes.contains(scheme)) {
+    const allowedSchemes = {'http', 'https', 'magnet', 'file', 'content'};
+    final missingHttpHost =
+        (scheme == 'http' || scheme == 'https') && (uri?.host.isEmpty ?? true);
+    if (uri == null || !allowedSchemes.contains(scheme) || missingHttpHost) {
       _log.warning(
           '[ShareUrlHandler] Rejected URL with unsupported scheme "$scheme": ${LoggingService.redactUrl(trimmedUrl)}');
       debugPrint('[ShareUrlHandler] Rejected URL with scheme: ${uri?.scheme}');
@@ -52,7 +70,7 @@ class ShareUrlHandler {
         ThemedSnackbar.show(
           context,
           message:
-              'Unsupported link: ${scheme.isEmpty ? "invalid URL" : scheme}',
+              'Unsupported link: ${(scheme.isEmpty || missingHttpHost) ? "invalid URL" : scheme}',
           color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
           icon: Icons.error_outline,
           isDarkMode: isDark,
@@ -60,13 +78,13 @@ class ShareUrlHandler {
       }
       return;
     }
-    // Reject file:// URLs unless they point to a valid .torrent file
-    if (uri.isScheme('file')) {
+    // Reject file:// and content:// URLs unless they point to a valid .torrent file
+    if (uri.isScheme('file') || uri.isScheme('content')) {
       final isTorrent = UrlSpecifications.isTorrentFileUrl(trimmedUrl);
       if (!isTorrent) {
         _log.warning(
-            '[ShareUrlHandler] Rejected non-torrent file:// URL: ${LoggingService.redactUrl(trimmedUrl)}');
-        debugPrint('[ShareUrlHandler] Rejected non-torrent file:// URL');
+            '[ShareUrlHandler] Rejected non-torrent local URL: ${LoggingService.redactUrl(trimmedUrl)}');
+        debugPrint('[ShareUrlHandler] Rejected non-torrent local URL');
         if (context.mounted) {
           final isDark = Theme.of(context).brightness == Brightness.dark;
           ThemedSnackbar.show(
@@ -82,18 +100,32 @@ class ShareUrlHandler {
     }
 
     if (YoutubeService.isPlaylistUrl(trimmedUrl)) {
-      await YoutubePlaylistSheet.show(context, url);
-    } else if (YoutubeService.isExtractableMediaUrl(url) &&
+      await YoutubePlaylistSheet.show(context, trimmedUrl);
+    } else if (YoutubeService.isExtractableMediaUrl(trimmedUrl) &&
         // FIX(20): only route to the extractor backend when the host is
         // actually supported; otherwise unrelated/typo-squatted URLs would be
         // handed to MediaQualitySheet and fail inside the backend.
-        YoutubeService.isSupportedMediaHost(url)) {
-      final selected = await MediaQualitySheet.show(context, url);
+        YoutubeService.isSupportedMediaHost(trimmedUrl)) {
+      final selected = await MediaQualitySheet.show(context, trimmedUrl);
       if (selected == null || !context.mounted) return;
 
       final title = selected['title'] as String? ?? 'Media Download';
       final ext = selected['ext'] as String? ?? 'mp4';
-      final streamUrl = (selected['src'] ?? selected['url'] ?? '') as String;
+      final streamUrl =
+          (selected['src'] ?? selected['url'])?.toString().trim() ?? '';
+      if (streamUrl.isEmpty) {
+        if (context.mounted) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          ThemedSnackbar.show(
+            context,
+            message: 'Selected media stream URL is empty',
+            color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
+            icon: Icons.error_outline,
+            isDarkMode: isDark,
+          );
+        }
+        return;
+      }
       final streamSize = (selected['size'] as num?)?.toInt() ?? 0;
       final audioUrl = selected['audioSrc'] as String?;
       final audioSize = (selected['audioSize'] as num?)?.toInt();
@@ -102,7 +134,7 @@ class ShareUrlHandler {
       final qualityPreset =
           streamType == 'audio' ? 'audio_only' : selected['quality'] as String?;
       final category = streamType == 'audio' ? 'Audio' : 'Video';
-      final fileName = prefilledName ?? '$title.$ext';
+      final fileName = cleanPrefilledName ?? '$title.$ext';
 
       final provider = context.read<DownloadProvider>();
       final settings = context.read<SettingsProvider>();
@@ -117,7 +149,7 @@ class ShareUrlHandler {
           category: category,
           savePath: savePath,
           threadCount: threadCount,
-          downloadPageUrl: url,
+          downloadPageUrl: trimmedUrl,
           youtubeQualityPreset: qualityPreset,
           mergedAudioUrl: audioUrl,
           audioSize: audioSize ?? 0,
@@ -160,21 +192,19 @@ class ShareUrlHandler {
         }
       }
     } else {
-      String? requestedFileName = prefilledName;
+      String? requestedFileName = cleanPrefilledName;
       if (requestedFileName == null && isMagnetUrl(trimmedUrl)) {
         final parsed = parseMagnetUrl(trimmedUrl);
         final dn = parsed['name'];
-        if (dn != null && dn.isNotEmpty) {
-          requestedFileName = dn;
+        if (dn != null && dn.trim().isNotEmpty) {
+          requestedFileName = _normalizePrefilledName(dn);
         }
       }
-      await showDialog(
-        context: context,
-        builder: (_) => AddDownloadDialog(
-          prefilledUrl: url,
-          prefilledName: requestedFileName,
-          isShareLaunch: isShareLaunch,
-        ),
+      await AddDownloadDialog.show(
+        context,
+        prefilledUrl: trimmedUrl,
+        prefilledName: requestedFileName,
+        isShareLaunch: isShareLaunch,
       );
     }
   }
@@ -231,22 +261,40 @@ class ShareUrlHandler {
     Uri uri, {
     required void Function(String url) onUrl,
   }) async {
-    if (uri.scheme != 'dmx') return;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'dmx' && scheme != 'xdm') return;
 
-    switch (uri.host) {
+    switch (uri.host.toLowerCase()) {
       case 'add':
       case 'share':
-        final url = uri.queryParameters['url'];
+        final url = uri.queryParameters['url']?.replaceAll('\x00', '').trim();
         if (url != null && url.isNotEmpty) {
-          onUrl(url);
+          final targetUri = Uri.tryParse(url);
+          final targetScheme = targetUri?.scheme.toLowerCase() ?? '';
+          final validHttp =
+              (targetScheme == 'http' || targetScheme == 'https') &&
+                  (targetUri?.host.isNotEmpty ?? false);
+          final validMagnet = targetScheme == 'magnet';
+          final validTorrentFile =
+              (targetScheme == 'file' || targetScheme == 'content') &&
+                  UrlSpecifications.isTorrentFileUrl(url);
+          if (targetUri != null &&
+              (validHttp || validMagnet || validTorrentFile)) {
+            onUrl(url);
+          } else {
+            _log.warning(
+                '[ShareUrlHandler] Rejected deep link target URL with scheme "$targetScheme"');
+          }
         }
         break;
 
       case 'pause-all':
+      case 'pause_all':
         await _pauseAll();
         break;
 
       case 'resume-all':
+      case 'resume_all':
         await _resumeAll();
         break;
 

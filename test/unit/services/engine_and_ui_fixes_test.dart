@@ -376,7 +376,6 @@ void main() {
         localFilePath: '/downloads/yt_paired.mp4',
         tempFilePath: '/downloads/yt_paired.mp4.dmx',
         threadCount: 1,
-        chunks: const [],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         mergedAudioUrl: 'https://youtube.com/audio_stream',
@@ -402,7 +401,6 @@ void main() {
         localFilePath: '/downloads/file.bin',
         tempFilePath: '/downloads/file.bin.dmx',
         threadCount: 1,
-        chunks: const [],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

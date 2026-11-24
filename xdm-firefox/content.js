@@ -1,22 +1,66 @@
-// Sends page context (referrer, title) so XDM can set proper headers if needed
-browser.runtime.onMessage.addListener((msg) => {
-  if (msg.type === "getPageContext") {
+"use strict";
+
+const ext = typeof browser !== "undefined" ? browser : chrome;
+let xdmEnabled = true;
+const isIncognitoContext = Boolean(ext.extension && ext.extension.inIncognitoContext);
+
+// Cache xdmEnabled locally so click capture can call e.preventDefault() synchronously.
+if (ext.storage && ext.storage.local) {
+  ext.storage.local
+    .get(["xdmEnabled"])
+    .then((r) => {
+      xdmEnabled = r.xdmEnabled ?? true;
+    })
+    .catch(() => {});
+}
+
+if (ext.storage && ext.storage.onChanged) {
+  ext.storage.onChanged.addListener((changes) => {
+    if (changes.xdmEnabled) {
+      xdmEnabled = Boolean(changes.xdmEnabled.newValue);
+    }
+  });
+}
+
+// Provides sanitized page context (URL, title, referrer) on request from DMX popup/background.
+ext.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "getPageContext") {
     return Promise.resolve({
-      pageUrl:   window.location.href,
-      pageTitle: document.title,
-      referrer:  document.referrer,
+      pageUrl: String(window.location.href || ""),
+      pageTitle: String(document.title || ""),
+      referrer: String(document.referrer || "")
     });
   }
+  return undefined;
 });
 
-// Detect blob download triggers (JS-created downloads)
-document.addEventListener("click", (e) => {
-  const a = e.target.closest ? e.target.closest("a[download]") : null;
-  if (a && a.href && a.href.startsWith("blob:")) {
-    browser.runtime.sendMessage({
-      type: "blobDownload",
-      url: a.href,
-      filename: a.getAttribute("download") || "download",
-    });
-  }
-}, true);
+// Intercept direct magnet: anchor clicks synchronously so Firefox never navigates to
+// an unhandled-protocol error page when DMX interception is enabled.
+// (Note: blob: and data: links are intentionally left to Firefox so in-memory JS exports work.)
+document.addEventListener(
+  "click",
+  (e) => {
+    if (!xdmEnabled || isIncognitoContext) return;
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      return;
+    }
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const anchor = target.closest('a[href^="magnet:"], a[href^="MAGNET:"]');
+    if (!anchor) return;
+    const href = anchor.getAttribute("href") || "";
+    if (!href.toLowerCase().startsWith("magnet:")) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    ext.runtime
+      .sendMessage({
+        type: "magnetClick",
+        url: href,
+        referrer: String(window.location.href || "")
+      })
+      .catch(() => {});
+  },
+  true
+);

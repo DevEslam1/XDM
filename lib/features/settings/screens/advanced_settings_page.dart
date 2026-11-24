@@ -17,6 +17,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../shared/design/dmx_design.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
+import '../models/settings_search_entry.dart';
 import '../provider/settings_provider.dart';
 import '../utils/backup_helper.dart';
 import '../widgets/app_lock_screen.dart';
@@ -26,6 +27,324 @@ import '../widgets/system_monitors_card.dart';
 
 class AdvancedSettingsPage extends StatefulWidget {
   const AdvancedSettingsPage({super.key});
+
+  static Future<void> _pickTimeStatic(
+    BuildContext context,
+    String currentTime,
+    ValueChanged<String> onSelect,
+  ) async {
+    final parts = currentTime.split(':');
+    final initialHour = parts.length == 2 ? (int.tryParse(parts[0]) ?? 23) : 23;
+    final initialMinute = parts.length == 2 ? (int.tryParse(parts[1]) ?? 0) : 0;
+
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: initialHour, minute: initialMinute),
+    );
+
+    if (picked != null) {
+      final h = picked.hour.toString().padLeft(2, '0');
+      final m = picked.minute.toString().padLeft(2, '0');
+      onSelect('$h:$m');
+    }
+  }
+
+  static List<SettingSearchEntry> searchEntries(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isRtl = L10n.isRtl(context);
+    final accent = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
+    final blue = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
+    final catTitle = isRtl ? 'متقدم والنظام' : 'Advanced';
+
+    return [
+      SettingSearchEntry(
+        id: 'advanced.developer_mode',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: 'Enable Developer Mode',
+        subtitle:
+            'Unlocks advanced debugging, SSL configuration, and internal logs',
+        keywords: const ['developer', 'dev', 'debug', 'ssl', 'logs'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: 'Enable Developer Mode',
+            subtitle:
+                'Unlocks advanced debugging, SSL configuration, and internal logs',
+            value: s.developerMode,
+            onChanged: (_) => s.toggleDeveloperMode(),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.export_diagnostics',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl ? 'تصدير بيانات التشخيص' : 'Export Diagnostics',
+        subtitle: isRtl
+            ? 'نسخ تقرير تشخيص النظام وسجلات الأداء'
+            : 'Copy system diagnostics, memory, and engine telemetry snapshot',
+        keywords: const ['diagnostics', 'logs', 'telemetry', 'export', 'debug'],
+        accentColor: accent,
+        builder: (ctx) => ActionSettingTile(
+          accentColor: accent,
+          title: isRtl ? 'تصدير بيانات التشخيص' : 'Export Diagnostics',
+          subtitle: isRtl
+              ? 'نسخ تقرير تشخيص النظام وسجلات الأداء'
+              : 'Copy system diagnostics, memory, and engine telemetry snapshot',
+          buttonText: isRtl ? 'تصدير' : 'Export',
+          onTap: () async {
+            final sys = await DiagnosticService.instance.systemInfo();
+            final snap = DiagnosticService.instance.snapshot();
+            final text = '=== XDM DIAGNOSTIC REPORT ===\n'
+                'System: $sys\n\n'
+                'Logs & Snapshots:\n$snap\n'
+                '============================';
+            await Clipboard.setData(ClipboardData(text: text));
+            if (ctx.mounted) {
+              ThemedSnackbar.show(
+                ctx,
+                message: isRtl
+                    ? 'تم نسخ بيانات التشخيص إلى الحافظة'
+                    : 'Diagnostics copied to clipboard',
+                color: AppTheme.neonGreen,
+                icon: Icons.check_circle_outline,
+                isDarkMode: isDark,
+              );
+            }
+          },
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.use_remote_backend',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: L10n.of(context, 'settings_use_remote_backend'),
+        subtitle: L10n.of(context, 'settings_use_remote_backend_sub'),
+        keywords: const ['backend', 'remote', 'youtube', 'yt-dlp', 'extraction'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: L10n.of(ctx, 'settings_use_remote_backend'),
+            subtitle: L10n.of(ctx, 'settings_use_remote_backend_sub'),
+            value: s.useRemoteBackend,
+            onChanged: (val) => s.setUseRemoteBackend(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.use_local_yt_fallback',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: L10n.of(context, 'settings_use_local_yt_fallback'),
+        subtitle: L10n.of(context, 'settings_use_local_yt_fallback_sub'),
+        keywords: const ['youtube', 'yt-dlp', 'local', 'fallback', 'extraction'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: L10n.of(ctx, 'settings_use_local_yt_fallback'),
+            subtitle: L10n.of(ctx, 'settings_use_local_yt_fallback_sub'),
+            value: s.useLocalYtFallback,
+            onChanged: (val) => s.setUseLocalYtFallback(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.send_cookies_to_backend',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl
+            ? 'إرسال كوكيز المتصفح للخادم'
+            : 'Send Cookies to Backend',
+        subtitle: isRtl
+            ? 'إرفاق جلسات المتصفح للوصول للفيديوهات الخاصة والمقيدة'
+            : 'Send browser session cookies for age-restricted / private media',
+        keywords: const ['cookies', 'backend', 'browser', 'session', 'youtube'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl
+                ? 'إرسال كوكيز المتصفح للخادم'
+                : 'Send Cookies to Backend',
+            subtitle: isRtl
+                ? 'إرفاق جلسات المتصفح للوصول للفيديوهات الخاصة والمقيدة'
+                : 'Send browser session cookies for age-restricted / private media',
+            value: s.sendBrowserCookiesToBackend,
+            onChanged: (val) => s.setSendBrowserCookiesToBackend(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.bandwidth_schedule',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl ? 'تفعيل جدولة السرعة' : 'Enable Bandwidth Schedule',
+        subtitle: isRtl
+            ? 'تطبيق حد سرعة مخصص خلال ساعات محددة تلقائياً'
+            : 'Automatically restrict download speed during scheduled hours',
+        keywords: const ['bandwidth', 'schedule', 'speed', 'limit', 'hours'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl ? 'تفعيل جدولة السرعة' : 'Enable Bandwidth Schedule',
+            subtitle: isRtl
+                ? 'تطبيق حد سرعة مخصص خلال ساعات محددة تلقائياً'
+                : 'Automatically restrict download speed during scheduled hours',
+            value: s.bandwidthScheduleEnabled,
+            onChanged: (val) => s.setBandwidthScheduleEnabled(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.schedule_start_time',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl ? 'وقت بداية الجدولة' : 'Schedule Start Time',
+        subtitle: isRtl ? 'بداية جدولة السرعة' : 'Bandwidth schedule start time',
+        keywords: const ['schedule', 'start', 'time', 'bandwidth'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => ActionSettingTile(
+            accentColor: accent,
+            title: isRtl ? 'وقت بداية الجدولة' : 'Schedule Start Time',
+            subtitle: 'Starts at ${s.scheduleStartTime}',
+            buttonText: s.scheduleStartTime,
+            onTap: () => _pickTimeStatic(
+              ctx,
+              s.scheduleStartTime,
+              (val) => s.setScheduleStartTime(val),
+            ),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.schedule_end_time',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl ? 'وقت نهاية الجدولة' : 'Schedule End Time',
+        subtitle: isRtl ? 'نهاية جدولة السرعة' : 'Bandwidth schedule end time',
+        keywords: const ['schedule', 'end', 'time', 'bandwidth'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => ActionSettingTile(
+            accentColor: accent,
+            title: isRtl ? 'وقت نهاية الجدولة' : 'Schedule End Time',
+            subtitle: 'Ends at ${s.scheduleEndTime}',
+            buttonText: s.scheduleEndTime,
+            onTap: () => _pickTimeStatic(
+              ctx,
+              s.scheduleEndTime,
+              (val) => s.setScheduleEndTime(val),
+            ),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.schedule_speed_limit',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl ? 'سرعة الجدولة' : 'Scheduled Speed Limit',
+        subtitle: isRtl ? 'الحد الأقصى للسرعة أثناء الجدولة' : 'Speed cap during schedule',
+        keywords: const ['schedule', 'speed', 'limit', 'bandwidth'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SliderTile(
+            accentColor: accent,
+            title: isRtl ? 'سرعة الجدولة' : 'Scheduled Speed Limit',
+            subtitle: s.scheduleSpeedLimitMb == 0
+                ? (isRtl ? 'غير محدود' : 'Unlimited')
+                : '${s.scheduleSpeedLimitMb.toStringAsFixed(1)} MB/s',
+            value: s.scheduleSpeedLimitMb,
+            min: 0,
+            max: 100,
+            divisions: 100,
+            onChanged: (val) => s.setScheduleSpeedLimitMb(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.export_backup',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl ? 'تصدير النسخة الاحتياطية' : 'Export Settings Backup',
+        subtitle: 'Save all configurations and bookmarks to a JSON file',
+        keywords: const ['backup', 'export', 'json', 'save', 'recovery'],
+        accentColor: blue,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => ActionSettingTile(
+            accentColor: blue,
+            title: isRtl ? 'تصدير النسخة الاحتياطية' : 'Export Settings Backup',
+            subtitle: 'Save all configurations and bookmarks to a JSON file',
+            buttonText: 'EXPORT',
+            onTap: () => BackupHelper.exportBackup(ctx, s),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.import_backup',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl ? 'استعادة النسخة الاحتياطية' : 'Import Settings Backup',
+        subtitle: 'Restore settings and bookmarks from a backup file',
+        keywords: const ['backup', 'import', 'restore', 'json', 'recovery'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => ActionSettingTile(
+            accentColor: accent,
+            title: isRtl ? 'استعادة النسخة الاحتياطية' : 'Import Settings Backup',
+            subtitle: 'Restore settings and bookmarks from a backup file',
+            buttonText: 'IMPORT',
+            onTap: () => BackupHelper.importBackup(ctx, s),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'advanced.reset_all',
+        categoryTitle: catTitle,
+        categoryIndex: 4,
+        title: isRtl ? 'إعادة تعيين الإعدادات' : 'Reset All Settings',
+        subtitle: 'Restore all application preferences to factory defaults',
+        keywords: const ['reset', 'factory', 'defaults', 'clear', 'restore'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => ActionSettingTile(
+            accentColor: accent,
+            isDestructive: true,
+            title: isRtl ? 'إعادة تعيين الإعدادات' : 'Reset All Settings',
+            subtitle: 'Restore all application preferences to factory defaults',
+            buttonText: 'RESET',
+            onTap: () async {
+              final confirmed = await DmxConfirmDialog.show(
+                ctx,
+                title: L10n.of(ctx, 'settings_reset_confirm_title'),
+                message: L10n.of(ctx, 'settings_reset_confirm_body'),
+                confirmLabel: L10n.of(ctx, 'settings_reset_confirm_btn'),
+                cancelLabel: L10n.of(ctx, 'cancel_btn'),
+                isDestructive: true,
+                icon: Icons.restore_rounded,
+              );
+              if (confirmed == true && ctx.mounted) {
+                await s.resetToDefaults();
+                if (ctx.mounted) {
+                  ThemedSnackbar.show(
+                    ctx,
+                    message: L10n.of(ctx, 'settings_reset_done'),
+                    color: AppTheme.neonGreen,
+                    icon: Icons.check_circle_outline,
+                  );
+                }
+              }
+            },
+          ),
+        ),
+      ),
+    ];
+  }
 
   @override
   State<AdvancedSettingsPage> createState() => _AdvancedSettingsPageState();

@@ -90,7 +90,6 @@ void main() {
         status: DownloadStatus.paused,
         pauseReason: PauseReason.user,
         threadCount: 1,
-        chunks: const [],
         createdAt: now,
         updatedAt: now,
       );

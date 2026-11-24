@@ -260,9 +260,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         ),
                       ],
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.bolt_rounded,
-                      color: Colors.white,
+                      color: AppTheme.inkOn(accent),
                       size: 16,
                     ),
                   );
@@ -279,7 +279,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 child: const Text(
                   'XDM',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: AppTheme.textPrimary,
                     fontFamily: 'Space Grotesk',
                     fontWeight: FontWeight.w900,
                     letterSpacing: 2.0,
@@ -534,7 +534,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         tagline,
                         style: TextStyle(
                           fontFamily: 'Space Grotesk',
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.5,
                           color: accentColor,
@@ -570,13 +570,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                               colors: [
-                                (isDark ? Colors.white : Colors.black)
-                                    .withValues(
+                                AppTheme.textPrimaryOf(isDark).withValues(
                                   alpha: isDark ? 0.04 : 0.02,
                                 ),
                                 accentColor.withValues(alpha: 0.03),
-                                (isDark ? Colors.white : Colors.black)
-                                    .withValues(
+                                AppTheme.textPrimaryOf(isDark).withValues(
                                   alpha: isDark ? 0.02 : 0.01,
                                 ),
                               ],
@@ -611,7 +609,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   child: Text(
                     title,
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          color: Colors.white,
+                          color: AppTheme.textPrimary,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.5,
                           fontSize: 22,
@@ -981,7 +979,8 @@ class _SpeedometerPainter extends CustomPainter {
     // Center hub
     final hubPaint = Paint()..color = color;
     canvas.drawCircle(center, 5, hubPaint);
-    final hubInner = Paint()..color = isDark ? Colors.black : Colors.white;
+    final hubInner = Paint()
+      ..color = isDark ? AppTheme.background : AppTheme.lightSurface;
     canvas.drawCircle(center, 2.5, hubInner);
 
     // Tick marks
@@ -1028,7 +1027,7 @@ class _SpeedometerPainter extends CustomPainter {
             style: TextStyle(
               color: color.withValues(alpha: 0.8),
               fontFamily: 'Space Grotesk',
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 2,
             ),
@@ -1052,7 +1051,7 @@ class _SpeedometerPainter extends CustomPainter {
           color: (isDark ? AppTheme.textMuted : AppTheme.lightTextMuted)
               .withValues(alpha: 0.6),
           fontFamily: 'Space Grotesk',
-          fontSize: 8,
+          fontSize: 11,
           fontWeight: FontWeight.w600,
           letterSpacing: 1,
         ),
@@ -1195,7 +1194,7 @@ class _PlatformGridGraphicState extends State<_PlatformGridGraphic>
                             _platforms[index].label,
                             style: TextStyle(
                               fontFamily: 'Space Grotesk',
-                              fontSize: 7,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: (isDark
                                       ? AppTheme.textSecondary
@@ -2070,4 +2069,4 @@ class _SegmentedSelector extends StatelessWidget {
       ),
     );
   }
-}
+}

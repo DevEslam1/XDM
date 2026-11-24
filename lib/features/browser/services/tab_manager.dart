@@ -13,12 +13,23 @@ import '../../settings/provider/settings_provider.dart';
 import '../models/browser_tab.dart';
 
 /// Signature matching the screen's `_createNewTab` factory.
-typedef CreateTabCallback = BrowserTab Function(
-    {String initialUrl,
-    bool isIncognito,
-    String? id,
-    bool autoLoad,
-    TabOrigin origin});
+typedef CreateTabCallback = BrowserTab Function({
+  String initialUrl,
+  bool isIncognito,
+  String? id,
+  bool autoLoad,
+  TabOrigin origin,
+});
+
+class _TabSaveSnapshot {
+  final Map<String, dynamic> prefsData;
+  final List<SavedBrowserTab> dbTabs;
+
+  const _TabSaveSnapshot({
+    required this.prefsData,
+    required this.dbTabs,
+  });
+}
 
 /// Refactored ChangeNotifier owning open tabs, active index, background tab loading,
 /// atomic state mutations, and tab persistence.
@@ -36,7 +47,7 @@ class TabManager extends ChangeNotifier {
     required this.settingsProvider,
   });
 
-  /// Injected SettingsProvider reference
+  /// Injected SettingsProvider reference.
   final SettingsProvider settingsProvider;
 
   /// Whether the host screen is still mounted.
@@ -63,6 +74,9 @@ class TabManager extends ChangeNotifier {
   final List<BrowserTab> _tabs = [];
   int _currentIndex = 0;
   final List<String> _tabIdHistory = [];
+  bool _isDisposed = false;
+
+  bool get isDisposed => _isDisposed;
 
   /// Maximum allowed background ad/popup tabs before auto-eviction.
   final int _maxUnvisitedAdTabs = 3;
@@ -71,6 +85,22 @@ class TabManager extends ChangeNotifier {
   final List<Timer> pendingTimers = [];
   final Set<String> _disposedTabIds = {};
 
+  /// Validates that a persisted URL is safe to restore (`about:blank`, empty,
+  /// or valid `http`/`https` with a non-empty host).
+  static bool isSafeRestoredUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty || trimmed == 'about:blank') return true;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+    final scheme = uri.scheme.toLowerCase();
+    return scheme == 'http' || scheme == 'https';
+  }
+
+  void _safeNotifyListeners() {
+    if (_isDisposed) return;
+    notifyListeners();
+  }
+
   void _recordDisposedTabId(String id) {
     _disposedTabIds.add(id);
     if (_disposedTabIds.length > 300) {
@@ -78,12 +108,70 @@ class TabManager extends ChangeNotifier {
     }
   }
 
+  void _pushTabHistory(BrowserTab? tab) {
+    if (tab == null || tab.isIncognito) return;
+    if (_tabIdHistory.isEmpty || _tabIdHistory.last != tab.id) {
+      _tabIdHistory.add(tab.id);
+      if (_tabIdHistory.length > 50) {
+        _tabIdHistory.removeAt(0);
+      }
+    }
+  }
+
+  void _disposeTabControllers(BrowserTab tab) {
+    try {
+      tab.controller?.dispose();
+    } catch (e, st) {
+      LoggingService.logger('TabManager').warning('Operation failed', e, st);
+    }
+    final ptr = tab.pullToRefreshController;
+    tab.controller = null;
+    tab.pullToRefreshController = null;
+    if (ptr != null) {
+      // Defer PullToRefreshController disposal until after the current frame so
+      // any mounted InAppWebView unmounts and disposes it first without
+      // triggering "AndroidPullToRefreshController was used after being disposed".
+      try {
+        final binding = WidgetsBinding.instance;
+        binding.addPostFrameCallback((_) {
+          try {
+            ptr.dispose();
+          } catch (_) {}
+        });
+        binding.ensureVisualUpdate();
+      } catch (_) {
+        try {
+          ptr.dispose();
+        } catch (e, st) {
+          LoggingService.logger('TabManager')
+              .warning('PullToRefresh dispose failed', e, st);
+        }
+      }
+    }
+  }
+
+  void _schedulePostFrameTabDispose(BrowserTab tab) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_disposedTabIds.contains(tab.id)) {
+        _recordDisposedTabId(tab.id);
+        try {
+          tab.dispose();
+        } catch (e, st) {
+          LoggingService.logger('TabManager')
+              .warning('Post-frame tab dispose failed', e, st);
+        }
+      }
+    });
+  }
+
   List<BrowserTab> get tabs => List.unmodifiable(_tabs);
   int get currentIndex => _currentIndex;
   set currentIndex(int value) {
+    if (_isDisposed) return;
     if (value >= 0 && value < _tabs.length) {
       _currentIndex = value;
-      notifyListeners();
+      _tabs[value].lastVisitedAt = DateTime.now().millisecondsSinceEpoch;
+      _safeNotifyListeners();
     }
   }
 
@@ -94,26 +182,27 @@ class TabManager extends ChangeNotifier {
 
   /// Switches active tab smoothly by index.
   void switchToTab(int index) {
-    if (index < 0 || index >= _tabs.length || index == _currentIndex) return;
-    final oldTab = activeTab;
-    // FIX P0-10: Don't leak incognito tab order via _tabIdHistory persistence
-    if (oldTab != null && !oldTab.isIncognito) {
-      if (_tabIdHistory.isEmpty || _tabIdHistory.last != oldTab.id) {
-        _tabIdHistory.add(oldTab.id);
-        if (_tabIdHistory.length > 50) {
-          _tabIdHistory.removeAt(0);
-        }
-      }
+    if (_isDisposed ||
+        index < 0 ||
+        index >= _tabs.length ||
+        index == _currentIndex) {
+      return;
     }
+    final oldTab = activeTab;
+    // FIX P0-10: Don't leak incognito tab order via _tabIdHistory.
+    _pushTabHistory(oldTab);
     _currentIndex = index;
+    _tabs[index].lastVisitedAt = DateTime.now().millisecondsSinceEpoch;
     evictInactiveTabs();
-    notifyListeners();
+    _safeNotifyListeners();
     syncUrlController();
     updateNavState();
   }
 
   /// Evicts inactive tab controllers to keep memory footprint bounded.
+  /// Never evicts active, home, audio-playing, or actively downloading tabs.
   void evictInactiveTabs({int keepRecentCount = 3}) {
+    if (_isDisposed) return;
     final activeId = activeTab?.id;
     final recentIds = <String>{};
     if (activeId != null) recentIds.add(activeId);
@@ -123,24 +212,18 @@ class TabManager extends ChangeNotifier {
     }
 
     for (final tab in _tabs) {
-      if (recentIds.contains(tab.id) || tab.isHome) continue;
+      if (recentIds.contains(tab.id) ||
+          tab.isHome ||
+          tab.isPlayingAudio ||
+          tab.isDownloading) {
+        continue;
+      }
       if (!tab.isSuspended ||
           tab.controller != null ||
           tab.pullToRefreshController != null) {
-        try {
-          tab.controller?.dispose();
-        } catch (e, st) {
-          LoggingService.logger('TabManager')
-              .warning('Operation failed', e, st);
-        }
-        try {
-          tab.pullToRefreshController?.dispose();
-        } catch (e, st) {
-          LoggingService.logger('TabManager')
-              .warning('PullToRefresh dispose failed', e, st);
-        }
-        tab.controller = null;
-        tab.pullToRefreshController = null;
+        _disposeTabControllers(tab);
+        tab.isLoading = false;
+        tab.isTimedOut = false;
         tab.isSuspended = true;
         _log.info('Evicted background WebView controller for tab ${tab.id}');
       }
@@ -149,7 +232,7 @@ class TabManager extends ChangeNotifier {
 
   /// Switches active tab relative to current index (e.g. +1, -1).
   void switchToTabRelative(int offset) {
-    if (_tabs.length <= 1) return;
+    if (_isDisposed || _tabs.length <= 1) return;
     final newIndex =
         ((_currentIndex + offset) % _tabs.length + _tabs.length) % _tabs.length;
     switchToTab(newIndex);
@@ -159,31 +242,63 @@ class TabManager extends ChangeNotifier {
   static const int defaultMaxTabs = 12;
   static const int maxTabs = 12;
 
-  int get effectiveMaxTabs => settingsProvider.maxTabs;
+  int get effectiveMaxTabs => settingsProvider.maxTabs.clamp(1, 100);
 
-  /// Closes all inactive tabs to release memory under system memory pressure.
+  /// Closes all inactive non-downloading tabs to release memory under system memory pressure.
   void onMemoryPressure() {
+    if (_isDisposed) return;
     _log.warning(
-        '[TabManager] Handling memory pressure: closing all inactive tabs');
+        '[TabManager] Handling memory pressure: closing inactive tabs');
     final activeId = activeTab?.id;
-    final inactiveIds =
-        _tabs.where((t) => t.id != activeId).map((t) => t.id).toList();
+    final inactiveIds = _tabs
+        .where((t) => t.id != activeId && !t.isDownloading)
+        .map((t) => t.id)
+        .toList();
     for (final id in inactiveIds) {
       closeTab(id);
     }
   }
 
+  /// Atomically evicts the oldest LRU inactive tab without firing intermediate
+  /// notifications before the replacement tab is inserted.
+  /// Prefers evicting tabs that are not playing audio or downloading.
   void _evictLruTabIfNeeded() {
     final cap = effectiveMaxTabs;
     if (_tabs.length < cap) return;
-    final activeId = activeTab?.id;
-    final candidates = _tabs.where((t) => t.id != activeId).toList();
-    if (candidates.isEmpty) return;
-    candidates.sort((a, b) => a.lastVisitedAt.compareTo(b.lastVisitedAt));
-    final oldest = candidates.first;
+    final prevActiveId = activeTab?.id;
+    final inactive = _tabs.where((t) => t.id != prevActiveId).toList();
+    if (inactive.isEmpty) return;
+
+    final idleCandidates = inactive
+        .where((t) => !t.isPlayingAudio && !t.isDownloading)
+        .toList();
+    final pool = idleCandidates.isNotEmpty ? idleCandidates : inactive;
+    pool.sort((a, b) => a.lastVisitedAt.compareTo(b.lastVisitedAt));
+    final oldest = pool.first;
+
     _log.info(
         '[TabManager] Evicting LRU tab ${oldest.id} (${oldest.title.isNotEmpty ? oldest.title : oldest.url}) due to max tab cap ($cap)');
-    closeTab(oldest.id);
+
+    final targetIndex = _tabs.indexWhere((t) => t.id == oldest.id);
+    if (targetIndex == -1) return;
+
+    _disposeTabControllers(oldest);
+    cleanupTabState(oldest.id);
+    _tabs.removeAt(targetIndex);
+    _tabIdHistory.removeWhere((id) => id == oldest.id);
+
+    if (_tabs.isEmpty) {
+      _currentIndex = 0;
+    } else if (prevActiveId != null) {
+      final restoredIdx = _tabs.indexWhere((t) => t.id == prevActiveId);
+      _currentIndex = restoredIdx != -1
+          ? restoredIdx
+          : _currentIndex.clamp(0, _tabs.length - 1);
+    } else {
+      _currentIndex = _currentIndex.clamp(0, _tabs.length - 1);
+    }
+
+    _schedulePostFrameTabDispose(oldest);
   }
 
   void openInNewTab(
@@ -192,7 +307,7 @@ class TabManager extends ChangeNotifier {
     TabOrigin origin = TabOrigin.userDirect,
     bool isIncognito = false,
   }) {
-    if (!isActive() || url.isEmpty) return;
+    if (_isDisposed || !isActive() || url.isEmpty) return;
 
     // 1. Evict stale background ad/popup tabs atomically before adding
     _evictStaleAdTabsInternal();
@@ -201,6 +316,7 @@ class TabManager extends ChangeNotifier {
     _evictLruTabIfNeeded();
 
     // 3. Construct the new tab
+    final oldActive = activeTab;
     final newTab = createTab(
       initialUrl: url,
       isIncognito: isIncognito,
@@ -210,73 +326,56 @@ class TabManager extends ChangeNotifier {
 
     // 4. Update current index if switching or keep focus on active tab
     if (switchToTab) {
-      final oldActive = activeTab;
-      if (oldActive != null && !oldActive.isIncognito && !newTab.isIncognito) {
-        if (_tabIdHistory.isEmpty || _tabIdHistory.last != oldActive.id) {
-          _tabIdHistory.add(oldActive.id);
-          if (_tabIdHistory.length > 50) {
-            _tabIdHistory.removeAt(0);
-          }
-        }
+      if (oldActive != null && oldActive.id != newTab.id) {
+        _pushTabHistory(oldActive);
       }
+      newTab.lastVisitedAt = DateTime.now().millisecondsSinceEpoch;
       _currentIndex = _tabs.length - 1;
       syncUrlController();
       updateNavState();
+    } else if (oldActive != null) {
+      final idx = _tabs.indexWhere((t) => t.id == oldActive.id);
+      if (idx != -1) _currentIndex = idx;
     }
 
-    notifyListeners();
+    _safeNotifyListeners();
     saveTabs();
   }
 
   /// Directly adds a tab instance created outside TabManager.
   void addTab(BrowserTab tab, {bool switchToTab = true}) {
+    if (_isDisposed) return;
     _evictLruTabIfNeeded();
+    final oldActive = activeTab;
     _tabs.add(tab);
     if (switchToTab) {
-      final oldActive = activeTab;
-      if (oldActive != null &&
-          oldActive.id != tab.id &&
-          !oldActive.isIncognito &&
-          !tab.isIncognito) {
-        if (_tabIdHistory.isEmpty || _tabIdHistory.last != oldActive.id) {
-          _tabIdHistory.add(oldActive.id);
-          if (_tabIdHistory.length > 50) {
-            _tabIdHistory.removeAt(0);
-          }
-        }
+      if (oldActive != null && oldActive.id != tab.id) {
+        _pushTabHistory(oldActive);
       }
+      tab.lastVisitedAt = DateTime.now().millisecondsSinceEpoch;
       _currentIndex = _tabs.length - 1;
       syncUrlController();
       updateNavState();
+    } else if (oldActive != null) {
+      final idx = _tabs.indexWhere((t) => t.id == oldActive.id);
+      if (idx != -1) _currentIndex = idx;
     }
-    notifyListeners();
+    _safeNotifyListeners();
     saveTabs();
   }
 
   /// Closes a tab by ID with atomic state update and smooth LRU/adjacent fallback.
   void closeTab(String tabId) {
+    if (_isDisposed) return;
     final targetIndex = _tabs.indexWhere((t) => t.id == tabId);
     if (targetIndex == -1) return;
 
+    final prevActiveId = activeTab?.id;
     final isClosingActive = targetIndex == _currentIndex;
     final closingTab = _tabs[targetIndex];
 
     // Dispose WebView controllers BEFORE removing from list (PERF-6)
-    // FIX P0-10: Dispose both controller and PullToRefreshController.
-    try {
-      closingTab.controller?.dispose();
-    } catch (e, st) {
-      LoggingService.logger('TabManager').warning('Operation failed', e, st);
-    }
-    try {
-      closingTab.pullToRefreshController?.dispose();
-    } catch (e, st) {
-      LoggingService.logger('TabManager')
-          .warning('PullToRefresh dispose failed', e, st);
-    }
-    closingTab.controller = null;
-    closingTab.pullToRefreshController = null;
-
+    _disposeTabControllers(closingTab);
     cleanupTabState(closingTab.id);
 
     // Atomic removal and index recalculation
@@ -285,6 +384,7 @@ class TabManager extends ChangeNotifier {
 
     if (_tabs.isEmpty) {
       final fallback = createTab();
+      fallback.lastVisitedAt = DateTime.now().millisecondsSinceEpoch;
       _tabs.add(fallback);
       _currentIndex = 0;
     } else if (isClosingActive) {
@@ -301,22 +401,25 @@ class TabManager extends ChangeNotifier {
         nextIndex = targetIndex.clamp(0, _tabs.length - 1);
       }
       _currentIndex = nextIndex;
-    } else if (targetIndex < _currentIndex) {
-      _currentIndex = (_currentIndex - 1).clamp(0, _tabs.length - 1);
+      _tabs[_currentIndex].lastVisitedAt =
+          DateTime.now().millisecondsSinceEpoch;
+    } else if (prevActiveId != null) {
+      final restoredIdx = _tabs.indexWhere((t) => t.id == prevActiveId);
+      if (restoredIdx != -1) {
+        _currentIndex = restoredIdx;
+      } else if (targetIndex < _currentIndex) {
+        _currentIndex = (_currentIndex - 1).clamp(0, _tabs.length - 1);
+      } else {
+        _currentIndex = _currentIndex.clamp(0, _tabs.length - 1);
+      }
     }
 
-    notifyListeners();
+    _safeNotifyListeners();
     syncUrlController();
     updateNavState();
     saveTabs();
 
-    // Post-frame disposal prevents double-dispose or widget unmount crashes
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_disposedTabIds.contains(closingTab.id)) {
-        _recordDisposedTabId(closingTab.id);
-        closingTab.dispose();
-      }
-    });
+    _schedulePostFrameTabDispose(closingTab);
   }
 
   /// Clears all open tabs and resets state.
@@ -328,7 +431,7 @@ class TabManager extends ChangeNotifier {
     }
     pendingTimers.clear();
 
-    for (final tab in _tabs) {
+    for (final tab in List<BrowserTab>.from(_tabs)) {
       cleanupTabState(tab.id);
       if (!_disposedTabIds.contains(tab.id)) {
         _recordDisposedTabId(tab.id);
@@ -343,24 +446,27 @@ class TabManager extends ChangeNotifier {
     _tabs.clear();
     _currentIndex = 0;
     _tabIdHistory.clear();
-    notifyListeners();
+    _safeNotifyListeners();
   }
 
   /// Safely evicts stale unvisited ad/popup tabs without interrupting the active tab.
   void evictStaleAdTabs() {
+    if (_isDisposed) return;
     if (_evictStaleAdTabsInternal()) {
-      notifyListeners();
+      _safeNotifyListeners();
       saveTabs();
     }
   }
 
   bool _evictStaleAdTabsInternal() {
-    final activeId = activeTab?.id;
+    final prevActiveId = activeTab?.id;
     final candidates = _tabs
         .where((t) =>
             (t.origin == TabOrigin.adOrPopup ||
                 t.origin == TabOrigin.redirect) &&
-            t.id != activeId)
+            t.id != prevActiveId &&
+            !t.isPlayingAudio &&
+            !t.isDownloading)
         .toList()
       ..sort((a, b) => a.lastVisitedAt.compareTo(b.lastVisitedAt));
 
@@ -370,31 +476,35 @@ class TabManager extends ChangeNotifier {
       _log.info('[TabManager] Evicting stale background ad tab: ${oldest.url}');
       final evictedIndex = _tabs.indexOf(oldest);
       if (evictedIndex == -1) continue;
+      _disposeTabControllers(oldest);
       cleanupTabState(oldest.id);
       _tabs.removeAt(evictedIndex);
+      _tabIdHistory.removeWhere((id) => id == oldest.id);
       mutated = true;
-      // Bug #6: evicting a tab BEFORE the current index shifts the remaining
-      // tabs left, so the current index must be decremented to keep pointing
-      // at the same tab.
-      if (evictedIndex < _currentIndex) {
-        _currentIndex = (_currentIndex - 1).clamp(0, _tabs.length - 1);
-      } else if (_currentIndex >= _tabs.length) {
-        _currentIndex = _tabs.length - 1;
-      }
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_disposedTabIds.contains(oldest.id)) {
-          _recordDisposedTabId(oldest.id);
-          oldest.dispose();
+
+      if (_tabs.isEmpty) {
+        _currentIndex = 0;
+      } else if (prevActiveId != null) {
+        final activeIdx = _tabs.indexWhere((t) => t.id == prevActiveId);
+        if (activeIdx != -1) {
+          _currentIndex = activeIdx;
+        } else if (evictedIndex < _currentIndex) {
+          _currentIndex = (_currentIndex - 1).clamp(0, _tabs.length - 1);
+        } else if (_currentIndex >= _tabs.length) {
+          _currentIndex = _tabs.length - 1;
         }
-      });
+      }
+      _schedulePostFrameTabDispose(oldest);
     }
     return mutated;
   }
 
   void delayed(Duration duration, VoidCallback callback) {
+    if (_isDisposed) return;
     late Timer timer;
     timer = Timer(duration, () {
       pendingTimers.remove(timer);
+      if (_isDisposed) return;
       callback();
     });
     pendingTimers.add(timer);
@@ -402,86 +512,136 @@ class TabManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_isDisposed) return;
+    final hadPendingSave = _saveTabsDebounce?.isActive ?? false;
     _saveTabsDebounce?.cancel();
-    for (final timer in pendingTimers) {
-      timer.cancel();
+    _saveTabsDebounce = null;
+    if (hadPendingSave && _tabs.isNotEmpty) {
+      // Flush pending debounced snapshot before tearing down tabs.
+      unawaited(_enqueueSnapshotWrite(_captureSnapshot()));
+    }
+    _isDisposed = true;
+    for (final timer in List<Timer>.from(pendingTimers)) {
+      try {
+        timer.cancel();
+      } catch (_) {}
     }
     pendingTimers.clear();
     for (final tab in _tabs) {
-      tab.dispose();
+      if (!_disposedTabIds.contains(tab.id)) {
+        _recordDisposedTabId(tab.id);
+        try {
+          tab.dispose();
+        } catch (_) {}
+      }
     }
-    _disposedTabIds.clear();
     super.dispose();
   }
 
   Timer? _saveTabsDebounce;
+  _TabSaveSnapshot? _pendingSnapshot;
+  Future<void>? _activeSaveFuture;
 
-  /// Debounced save: batches frequent tab state changes (e.g. scrolling, switching)
+  /// Debounced save: batches frequent tab state changes (e.g. scrolling, switching).
   Future<void> saveTabs() async {
+    if (_isDisposed) return;
     _saveTabsDebounce?.cancel();
     _saveTabsDebounce = Timer(const Duration(milliseconds: 300), () {
-      saveTabsImmediately();
+      if (_isDisposed) return;
+      unawaited(saveTabsImmediately());
     });
+  }
+
+  /// Captures an immutable snapshot of non-incognito tabs synchronously so that
+  /// subsequent synchronous `clearAllTabs()` / `dispose()` calls during shutdown
+  /// never race with async persistence.
+  _TabSaveSnapshot _captureSnapshot() {
+    final normalTabs = _tabs.where((t) => !t.isIncognito).toList();
+    final tabsData = normalTabs
+        .map(
+          (tab) => {
+            'id': tab.id,
+            'url': tab.url,
+            'title': tab.title,
+            'isIncognito': false,
+          },
+        )
+        .toList();
+
+    final active = activeTab;
+    final String? activeTabId;
+    if (active != null && !active.isIncognito) {
+      activeTabId = active.id;
+    } else if (normalTabs.isNotEmpty) {
+      activeTabId = normalTabs.last.id;
+    } else {
+      activeTabId = null;
+    }
+
+    final prefsData = <String, dynamic>{
+      'tabs': tabsData,
+      'activeTabId': activeTabId,
+      'savedAt': DateTime.now().toIso8601String(),
+    };
+
+    final dbTabs = <SavedBrowserTab>[];
+    for (var i = 0; i < normalTabs.length; i++) {
+      final tab = normalTabs[i];
+      dbTabs.add(
+        SavedBrowserTab(
+          id: tab.id,
+          url: tab.url,
+          title: tab.title,
+          isActive: tab.id == activeTabId,
+          position: i,
+          createdAt: tab.createdAtMs,
+          lastVisitedAt: tab.lastVisitedAt,
+          faviconUrl: tab.faviconUrl,
+        ),
+      );
+    }
+
+    return _TabSaveSnapshot(prefsData: prefsData, dbTabs: dbTabs);
   }
 
   /// Saves tabs to database and SharedPreferences immediately without debounce.
   Future<void> saveTabsImmediately() async {
     _saveTabsDebounce?.cancel();
-    await _performSaveTabs();
+    _saveTabsDebounce = null;
+    final snapshot = _captureSnapshot();
+    await _enqueueSnapshotWrite(snapshot);
   }
 
-  Future<void> _performSaveTabs() async {
+  Future<void> _enqueueSnapshotWrite(_TabSaveSnapshot snapshot) {
+    _pendingSnapshot = snapshot;
+    if (_activeSaveFuture != null) {
+      return _activeSaveFuture!;
+    }
+    final future = _drainSnapshotWrites();
+    _activeSaveFuture = future;
+    return future;
+  }
+
+  Future<void> _drainSnapshotWrites() async {
     try {
-      final normalTabs = _tabs.where((t) => !t.isIncognito).toList();
-      final tabsData = normalTabs
-          .map(
-            (tab) => {
-              'id': tab.id,
-              'url': tab.url,
-              'title': tab.title,
-              'isIncognito': false,
-            },
-          )
-          .toList();
-
-      final active = activeTab;
-      final String? activeTabId;
-      if (active != null && !active.isIncognito) {
-        activeTabId = active.id;
-      } else if (normalTabs.isNotEmpty) {
-        activeTabId = normalTabs.last.id;
-      } else {
-        activeTabId = null;
+      while (_pendingSnapshot != null) {
+        final current = _pendingSnapshot!;
+        _pendingSnapshot = null;
+        await _writeSnapshot(current);
       }
+    } finally {
+      _activeSaveFuture = null;
+    }
+  }
 
-      final data = {
-        'tabs': tabsData,
-        'activeTabId': activeTabId,
-        'savedAt': DateTime.now().toIso8601String(),
-      };
-
+  Future<void> _writeSnapshot(_TabSaveSnapshot snapshot) async {
+    try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('browser_tabs', jsonEncode(data));
+      await prefs.setString('browser_tabs', jsonEncode(snapshot.prefsData));
 
       final db = resolveDatabase();
       if (db.isInitialized) {
-        final List<SavedBrowserTab> dbTabs = [];
-        for (var i = 0; i < normalTabs.length; i++) {
-          final tab = normalTabs[i];
-          dbTabs.add(
-            SavedBrowserTab(
-              id: tab.id,
-              url: tab.url,
-              title: tab.title,
-              isActive: tab.id == activeTabId,
-              position: i,
-              createdAt: tab.createdAtMs,
-              lastVisitedAt: tab.lastVisitedAt,
-              faviconUrl: tab.faviconUrl,
-            ),
-          );
-        }
-        await db.saveOpenTabs(dbTabs);
+        await db.saveOpenTabs(snapshot.dbTabs);
       } else {
         _log.warning(
             'Database is not initialized. Tabs saved to SharedPreferences only.');
@@ -492,6 +652,7 @@ class TabManager extends ChangeNotifier {
   }
 
   Future<void> restoreTabs() async {
+    if (_isDisposed) return;
     int attempts = 0;
     while (attempts < 2) {
       attempts++;
@@ -507,14 +668,14 @@ class TabManager extends ChangeNotifier {
       }
     }
 
-    if (!isActive()) return;
+    if (_isDisposed || !isActive()) return;
     _disposeAllTabs();
     final fallback = createTab();
     _tabs
       ..clear()
       ..add(fallback);
     _currentIndex = 0;
-    notifyListeners();
+    _safeNotifyListeners();
   }
 
   void _disposeAllTabs() {
@@ -531,14 +692,16 @@ class TabManager extends ChangeNotifier {
   }
 
   Future<void> _performRestoreTabs() async {
-    if (!isActive()) return;
+    if (_isDisposed || !isActive()) return;
     try {
       final db = resolveDatabase();
       if (db.isInitialized) {
         final saved = await db.loadAndClearOpenTabs();
-        if (saved.isNotEmpty && isActive()) {
+        if (saved.isNotEmpty && !_isDisposed && isActive()) {
           await applyRestoredTabs(saved);
-          return;
+          if (_tabs.isNotEmpty) {
+            return;
+          }
         }
       }
     } catch (e) {
@@ -548,7 +711,10 @@ class TabManager extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final String? tabsJson = prefs.getString('browser_tabs');
-      if (tabsJson != null && tabsJson.isNotEmpty && isActive()) {
+      if (tabsJson != null &&
+          tabsJson.isNotEmpty &&
+          !_isDisposed &&
+          isActive()) {
         final restoredTitle = fallbackTitle();
         final Map<String, dynamic> decodedData = jsonDecode(tabsJson);
         final List<dynamic> decoded =
@@ -562,43 +728,37 @@ class TabManager extends ChangeNotifier {
             final id = item['id']?.toString();
             final isIncognito = item['isIncognito'] as bool? ?? false;
             if (isIncognito) continue;
-            final uri = Uri.tryParse(url);
-            if (uri != null &&
-                url != 'about:blank' &&
-                url.isNotEmpty &&
-                uri.scheme != 'http' &&
-                uri.scheme != 'https') {
+            if (!isSafeRestoredUrl(url)) {
               _log.warning('[Browser] Skipping unsafe restored URL: $url');
               continue;
             }
             final tab = createTab(
-                initialUrl: url, isIncognito: false, id: id, autoLoad: false);
+              initialUrl: url,
+              isIncognito: false,
+              id: id,
+              autoLoad: false,
+            );
             tab.title = title;
             loadedTabs.add(tab);
           }
         }
-        if (loadedTabs.isNotEmpty && isActive()) {
+        if (loadedTabs.isNotEmpty && !_isDisposed && isActive()) {
           int activeIdx = 0;
           if (activeTabId != null) {
             final idx = loadedTabs.indexWhere((t) => t.id == activeTabId);
             if (idx != -1) activeIdx = idx;
           }
-          for (final oldTab in _tabs) {
-            if (_disposedTabIds.contains(oldTab.id)) continue;
-            _recordDisposedTabId(oldTab.id);
-            cleanupTabState(oldTab.id);
-            try {
-              oldTab.dispose();
-            } catch (e, st) {
-              Logger('tab_manager')
-                  .warning('[tab_manager] oldTab dispose failed', e, st);
+          for (var i = 0; i < loadedTabs.length; i++) {
+            if (i != activeIdx && !loadedTabs[i].isHome) {
+              loadedTabs[i].isSuspended = true;
             }
           }
+          _disposeAllTabs();
           _tabs
             ..clear()
             ..addAll(loadedTabs);
-          _currentIndex = activeIdx;
-          notifyListeners();
+          _currentIndex = activeIdx.clamp(0, _tabs.length - 1);
+          _safeNotifyListeners();
           syncUrlController();
           updateNavState();
           loadRestoredTabs();
@@ -609,59 +769,94 @@ class TabManager extends ChangeNotifier {
       _log.warning('[Browser] SharedPreferences restore failed: $e');
     }
 
-    if (!isActive()) return;
+    if (_isDisposed || !isActive()) return;
     _disposeAllTabs();
     final fallback = createTab();
     _tabs
       ..clear()
       ..add(fallback);
     _currentIndex = 0;
-    notifyListeners();
+    _safeNotifyListeners();
   }
 
   Future<void> applyRestoredTabs(List<SavedBrowserTab> saved) async {
-    for (final tab in _tabs) {
-      if (_disposedTabIds.contains(tab.id)) continue;
-      _recordDisposedTabId(tab.id);
-      cleanupTabState(tab.id);
-      try {
-        tab.dispose();
-      } catch (e, st) {
-        Logger('tab_manager').warning('[tab_manager] operation failed', e, st);
+    if (_isDisposed) return;
+    _disposeAllTabs();
+
+    String? activeTabId;
+    for (final row in saved) {
+      if (row.isActive) {
+        activeTabId = row.id;
+        break;
       }
     }
-    var activeIdx = 0;
-    for (var i = 0; i < saved.length; i++) {
-      if (saved[i].isActive) activeIdx = i;
-    }
+
     final newTabs = <BrowserTab>[];
     for (var i = 0; i < saved.length; i++) {
       final row = saved[i];
-      final isBlank = row.url.isEmpty || row.url == 'about:blank';
+      if (!isSafeRestoredUrl(row.url)) {
+        _log.warning('[Browser] Skipping unsafe DB restored URL: ${row.url}');
+        continue;
+      }
+      final isBlank = row.url.trim().isEmpty || row.url.trim() == 'about:blank';
       final tab = createTab(
-          initialUrl: isBlank ? 'about:blank' : row.url, autoLoad: false);
+        initialUrl: isBlank ? 'about:blank' : row.url.trim(),
+        id: row.id.isNotEmpty ? row.id : null,
+        isIncognito: false,
+        autoLoad: false,
+      );
       if (row.title.isNotEmpty) tab.title = row.title;
-      if (i != activeIdx) {
-        tab.isSuspended = true;
+      if (row.faviconUrl != null && row.faviconUrl!.isNotEmpty) {
+        tab.faviconUrl = row.faviconUrl;
+      }
+      if (row.lastVisitedAt > 0) {
+        tab.lastVisitedAt = row.lastVisitedAt;
       }
       newTabs.add(tab);
     }
-    if (!isActive()) return;
+
+    if (_isDisposed || !isActive()) return;
+
+    if (newTabs.isEmpty) {
+      final fallback = createTab();
+      _tabs
+        ..clear()
+        ..add(fallback);
+      _currentIndex = 0;
+      _safeNotifyListeners();
+      syncUrlController();
+      updateNavState();
+      return;
+    }
+
+    int activeIdx = 0;
+    if (activeTabId != null) {
+      final idx = newTabs.indexWhere((t) => t.id == activeTabId);
+      if (idx != -1) activeIdx = idx;
+    }
+    for (var i = 0; i < newTabs.length; i++) {
+      if (i != activeIdx) {
+        newTabs[i].isSuspended = true;
+      }
+    }
+
     _tabs
       ..clear()
       ..addAll(newTabs);
     _currentIndex = activeIdx.clamp(0, _tabs.length - 1);
-    notifyListeners();
+    _safeNotifyListeners();
     if (_tabs.isNotEmpty) {
       syncUrlController();
+      updateNavState();
     }
     loadRestoredTabs();
   }
 
   void loadRestoredTabs() {
+    if (_isDisposed) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Future.delayed(const Duration(milliseconds: 100), () {
-        if (!isActive()) return;
+        if (_isDisposed || !isActive()) return;
         final active = activeTab;
         if (active != null && active.url.isNotEmpty && !active.isHome) {
           if (active.controller != null) {

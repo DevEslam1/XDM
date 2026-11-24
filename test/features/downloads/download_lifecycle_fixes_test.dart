@@ -792,7 +792,6 @@ void main() {
         localFilePath: '/tmp/file.mp4',
         tempFilePath: '/tmp/file.mp4.part',
         threadCount: 1,
-        chunks: [0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         cycleState: CycleState.paused,

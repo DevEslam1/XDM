@@ -29,13 +29,14 @@ class Bookmark {
   }
 
   String get initial {
-    final source = title.trim().isNotEmpty ? title.trim() : domain;
-    return source.isEmpty ? '?' : source[0].toUpperCase();
+    final source = title.trim().isNotEmpty ? title.trim() : domain.trim();
+    if (source.isEmpty) return '?';
+    return String.fromCharCode(source.runes.first).toUpperCase();
   }
 
   Color get accentColor {
     const palette = AppTheme.bookmarkPalette;
-    return palette[domain.hashCode.abs() % palette.length];
+    return palette[(domain.hashCode & 0x7fffffff) % palette.length];
   }
 
   Bookmark copyWith({

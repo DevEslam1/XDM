@@ -30,7 +30,6 @@ void main() {
         tempFilePath: '/tmp/largefile.zip.dmxpart',
         category: 'other',
         threadCount: 1,
-        chunks: const [],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         status: DownloadStatus.downloading,

@@ -18,7 +18,6 @@ void main() {
         localFilePath: '/downloads/LargeDataset.zip',
         tempFilePath: '/downloads/LargeDataset.zip.xdm',
         threadCount: 4,
-        chunks: const [0.25, 0.25, 0.25, 0.25],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -67,7 +66,6 @@ void main() {
         localFilePath: '/downloads/Installer.exe',
         tempFilePath: '/downloads/Installer.exe.xdm',
         threadCount: 2,
-        chunks: const [0.2, 0.2],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

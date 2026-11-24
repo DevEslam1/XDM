@@ -134,5 +134,17 @@ void main() {
       expect(a == a, isTrue);
       expect(a == Object(), isFalse);
     });
+
+    test('initial handles multi-code-unit UTF-16 emoji surrogate pairs safely',
+        () {
+      final emojiBookmark = Bookmark(
+        id: 'emoji',
+        title: '🚀 Rocket Docs',
+        url: 'https://rocket.example',
+        createdAt: DateTime.now(),
+      );
+      expect(emojiBookmark.initial, '🚀');
+      expect(emojiBookmark.initial.runes.length, 1);
+    });
   });
 }

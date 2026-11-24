@@ -285,7 +285,71 @@ void main() {
       // Images or data URIs should be filtered out
       sniffer.recordDetectedMedia('tab_1', url: 'https://example.com/icon.png');
       sniffer.recordDetectedMedia('tab_1', url: 'data:image/png;base64,...');
+      sniffer.recordDetectedMedia('tab_1', url: 'blob:https://example.com/123');
+      sniffer.recordDetectedMedia('tab_1', url: 'https://example.com/seg-1.ts');
+      sniffer.recordDetectedMedia('tab_1', url: 'https://example.com/chunk.m4s');
       expect(sniffer.detectedMediaSources['tab_1']?.length, 1);
+    });
+
+    test('parses quality and size metadata and caps sources per tab', () {
+      expect(
+        MediaSniffer.parseQualityHint('https://cdn.com/video_1080p.mp4'),
+        '1080p',
+      );
+      expect(
+        MediaSniffer.parseQualityHint('https://cdn.com/audio_320kbps.mp3'),
+        '320kbps',
+      );
+      expect(
+        MediaSniffer.parseSizeHint('https://cdn.com/v.mp4?clen=10485760'),
+        10485760,
+      );
+
+      for (var i = 0; i < MediaSniffer.maxSourcesPerTab + 15; i++) {
+        sniffer.recordDetectedMedia(
+          'tab_cap',
+          url: 'https://cdn.example.com/video_${i}_720p.mp4?size=2048',
+        );
+      }
+      expect(
+        sniffer.detectedMediaSources['tab_cap']!.length,
+        equals(MediaSniffer.maxSourcesPerTab),
+      );
+      expect(
+        sniffer.detectedMediaSources['tab_cap']!.last['quality'],
+        equals('720p'),
+      );
+      expect(
+        sniffer.detectedMediaSources['tab_cap']!.last['size'],
+        equals(2048),
+      );
+    });
+
+    test('scanPageMedia preserves real-time network streams on same page',
+        () async {
+      final controller = _FakeSnifferController()
+        ..handler = () async => jsonEncode([
+              {'src': 'https://cdn.example.com/fallback.mp4', 'label': 'MP4'}
+            ]);
+      final tab = tabWith(controller, url: 'https://example.com/watch');
+      await sniffer.scanPageMedia(tab, tabs: [tab]);
+
+      sniffer.recordDetectedMedia(
+        tab.id,
+        url: 'https://cdn.example.com/master.m3u8',
+        label: 'HLS Master',
+      );
+      await sniffer.scanPageMedia(tab, tabs: [tab]);
+
+      final urls =
+          sniffer.detectedMediaSources[tab.id]!.map((e) => e['src']).toList();
+      expect(
+        urls,
+        containsAll([
+          'https://cdn.example.com/master.m3u8',
+          'https://cdn.example.com/fallback.mp4',
+        ]),
+      );
     });
   });
 }

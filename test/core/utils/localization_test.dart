@@ -15,7 +15,10 @@ Widget _withSettings(String lang, Widget Function(BuildContext) builder) {
 }
 
 void main() {
-  tearDown(() => SettingsProvider.instance.languageCode = 'en');
+  tearDown(() {
+    SettingsProvider.instance.languageCode = 'en';
+    SettingsProvider.instance.maxTabs = 12;
+  });
 
   group('L10n.translate', () {
     test('loads each supported locale', () {
@@ -51,6 +54,56 @@ void main() {
       expect(
         L10n.translate('en', 'items_count_plural', args: {'count': 3}),
         '3 items',
+      );
+    });
+
+    test('resolves *_singular companion keys when count is 1', () {
+      expect(
+        L10n.translate('en', 'restored_tabs', args: {'count': 1}),
+        'Restored 1 tab',
+      );
+      expect(
+        L10n.translate('ar', 'restored_tabs', args: {'count': 1}),
+        'تمت استعادة تبويب واحد',
+      );
+      expect(
+        L10n.translate('en', 'restored_tabs', args: {'count': 4}),
+        'Restored 4 tabs',
+      );
+      expect(
+        L10n.translate('en', 'selected_count', args: {'count': 1}),
+        '1 selected',
+      );
+    });
+
+    test('resolves dynamic maxTabs for browser_max_tabs and tab_limit_reached',
+        () {
+      SettingsProvider.instance.maxTabs = 12;
+      expect(
+        L10n.translate('en', 'browser_max_tabs'),
+        'Maximum tab limit of 12 reached.',
+      );
+      expect(
+        L10n.translate('en', 'tab_limit_reached'),
+        'Tab Limit Reached (12 Max)',
+      );
+
+      SettingsProvider.instance.maxTabs = 24;
+      expect(
+        L10n.translate('de', 'browser_max_tabs'),
+        'Maximales Tab-Limit von 24 erreicht.',
+      );
+      expect(
+        L10n.translate('es', 'tab_limit_reached'),
+        'Límite de pestañas alcanzado (Máx. 24)',
+      );
+      expect(
+        L10n.translate('fr', 'tab_limit_reached', args: {'max': 8}),
+        'Limite d\'onglets atteinte (8 max)',
+      );
+      expect(
+        L10n.translate('ar', 'browser_max_tabs', args: {'limit': 16}),
+        'تم الوصول إلى الحد الأقصى للمبوبات (16 مبوبة).',
       );
     });
 
@@ -137,10 +190,18 @@ void main() {
 
     testWidgets('defaults to English when no provider is present',
         (tester) async {
+      SettingsProvider.instance.languageCode = 'en';
+      SettingsProvider.instance.maxTabs = 18;
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (context) {
+              expect(L10n.of(context, 'close_btn'), 'Close');
+              expect(L10n.isRtl(context), isFalse);
+              expect(
+                L10n.of(context, 'tab_limit_reached'),
+                'Tab Limit Reached (18 Max)',
+              );
               expect(L10n.translateCategory(context, 'Video'), 'Video');
               expect(L10n.translateCategory(context, ''), 'Auto');
               expect(

@@ -118,14 +118,24 @@ void main() {
         tempFilePath: p.join(tempDir.path, 'file.zip.tmp'),
         category: 'General',
         threadCount: 8,
-        chunks: List.filled(8, 0.0),
+        chunkDetails: List.generate(
+          8,
+          (i) => ChunkDetail(
+            index: i,
+            start: i * 125,
+            end: (i + 1) * 125 - 1,
+            downloaded: 0,
+            size: 125,
+            ratio: 0.0,
+          ),
+        ),
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
 
       expect(task.originalThreadCount, 8);
 
-      // If user overrides threadCount in settings to 4, originalThreadCount from chunks remains 8
+      // If user overrides threadCount in settings to 4, originalThreadCount from chunkDetails remains 8
       final modifiedTask = task.copyWith(threadCount: 4);
       expect(modifiedTask.threadCount, 4);
       expect(modifiedTask.originalThreadCount, 8);
@@ -158,7 +168,6 @@ void main() {
         tempFilePath: tempFilePath,
         category: 'General',
         threadCount: 2,
-        chunks: const [0.5, 0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

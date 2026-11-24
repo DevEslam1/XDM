@@ -78,6 +78,10 @@ subprojects {
             if ((androidExt.compileSdk ?: 0) < 37) {
                 androidExt.compileSdk = 37
             }
+            androidExt.compileOptions {
+                sourceCompatibility = JavaVersion.VERSION_17
+                targetCompatibility = JavaVersion.VERSION_17
+            }
         }
     }
     

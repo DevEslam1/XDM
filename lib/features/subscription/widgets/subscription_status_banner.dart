@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/app_theme.dart';
 import '../../../core/utils/localization.dart';
+import '../../../shared/design/dmx_design.dart';
+import '../../../shared/design/dmx_tokens.dart';
 import '../provider/subscription_provider.dart';
 
-/// Status banner showing current subscription state.
+/// Status banner showing current subscription state, built on [DmxCardShell].
 class SubscriptionStatusBanner extends StatelessWidget {
   final SubscriptionProvider provider;
 
@@ -26,163 +28,174 @@ class SubscriptionStatusBanner extends StatelessWidget {
   }
 
   Widget _buildPremiumBanner(BuildContext context, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppTheme.neonCyan.withValues(alpha: 0.15),
-            AppTheme.neonCyan.withValues(alpha: 0.05),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppTheme.neonCyan.withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppTheme.neonCyan.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.diamond_rounded,
-              color: AppTheme.neonCyan,
-              size: 24,
-            ),
+    final accent = isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
+    final textSecondary = AppTheme.textSecondaryOf(isDark);
+
+    return DmxCardShell(
+      accent: accent,
+      radius: DmxTokens.radiusMd,
+      child: Container(
+        padding: const EdgeInsets.all(DmxTokens.spaceLg),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              accent.withValues(alpha: isDark ? 0.14 : 0.10),
+              accent.withValues(alpha: isDark ? 0.04 : 0.02),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  L10n.of(context, 'subscription_status_active'),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.neonCyan,
-                    fontSize: 15,
-                  ),
-                ),
-                if (provider.expiresAt != null)
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.18),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.diamond_rounded,
+                color: accent,
+                size: DmxTokens.iconLg,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    '${L10n.of(context, 'subscription_expires')} ${_formatDate(provider.expiresAt!)}',
+                    L10n.of(context, 'subscription_status_active'),
                     style: TextStyle(
-                      color: Colors.grey[400],
-                      fontSize: 12,
+                      fontFamily: AppTheme.fontDisplay,
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                      fontSize: DmxTokens.textLg,
                     ),
                   ),
-              ],
+                  if (provider.expiresAt != null)
+                    Text(
+                      '${L10n.of(context, 'subscription_expires')} ${_formatDate(provider.expiresAt!)}',
+                      style: TextStyle(
+                        fontFamily: AppTheme.fontBody,
+                        color: textSecondary,
+                        fontSize: DmxTokens.textSm,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          const Icon(
-            Icons.check_circle_rounded,
-            color: AppTheme.neonCyan,
-            size: 20,
-          ),
-        ],
+            Icon(
+              Icons.check_circle_rounded,
+              color: accent,
+              size: DmxTokens.iconMd,
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildGracePeriodBanner(BuildContext context, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.neonAmber.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppTheme.neonAmber.withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.warning_amber_rounded,
-              color: AppTheme.neonAmber, size: 24),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  L10n.of(context, 'subscription_status_expired'),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.neonAmber,
-                    fontSize: 15,
-                  ),
-                ),
-                Text(
-                  L10n.of(context, 'subscription_grace_period'),
-                  style: TextStyle(
-                    color: Colors.grey[400],
-                    fontSize: 12,
-                  ),
-                ),
-              ],
+    final amber = isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
+    final textSecondary = AppTheme.textSecondaryOf(isDark);
+
+    return DmxCardShell(
+      accent: amber,
+      radius: DmxTokens.radiusMd,
+      child: Container(
+        padding: const EdgeInsets.all(DmxTokens.spaceLg),
+        color: amber.withValues(alpha: isDark ? 0.10 : 0.08),
+        child: Row(
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
+              color: amber,
+              size: DmxTokens.iconLg,
             ),
-          ),
-        ],
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    L10n.of(context, 'subscription_status_expired'),
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontDisplay,
+                      fontWeight: FontWeight.w700,
+                      color: amber,
+                      fontSize: DmxTokens.textLg,
+                    ),
+                  ),
+                  Text(
+                    L10n.of(context, 'subscription_grace_period'),
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontBody,
+                      color: textSecondary,
+                      fontSize: DmxTokens.textSm,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildFreeBanner(BuildContext context, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.05)
-            : Colors.black.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.1)
-              : Colors.black.withValues(alpha: 0.1),
+    final textPrimary = AppTheme.textPrimaryOf(isDark);
+    final textSecondary = AppTheme.textSecondaryOf(isDark);
+    final textMuted = AppTheme.textMutedOf(isDark);
+
+    return DmxCardShell(
+      radius: DmxTokens.radiusMd,
+      showRail: false,
+      child: Padding(
+        padding: const EdgeInsets.all(DmxTokens.spaceLg),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: textMuted.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.person_outline_rounded,
+                color: textSecondary,
+                size: DmxTokens.iconLg,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    L10n.of(context, 'subscription_free_tier'),
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontDisplay,
+                      fontWeight: FontWeight.w700,
+                      fontSize: DmxTokens.textLg,
+                      color: textPrimary,
+                    ),
+                  ),
+                  Text(
+                    L10n.of(context, 'subscription_free_description'),
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontBody,
+                      color: textSecondary,
+                      fontSize: DmxTokens.textSm,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.grey.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.person_outline_rounded,
-              color: Colors.grey[400],
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  L10n.of(context, 'subscription_free_tier'),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
-                ),
-                Text(
-                  L10n.of(context, 'subscription_free_description'),
-                  style: TextStyle(
-                    color: Colors.grey[400],
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

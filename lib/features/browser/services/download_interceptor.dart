@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:dmx/core/services/logging_service.dart';
@@ -73,11 +74,14 @@ class InterceptDownloadResult {
 
 /// Decides when a navigation is a download and hands it off to
 /// [DownloadProvider] (REFACTOR B extraction from `_BrowserScreenState`).
-///
-/// UI (interception sheet, snackbars) stays on the screen; this class owns
-/// the sniff-bypass set, the intercept decision, and the enqueue logic
-/// (dedup, filename numbering, category resolution).
 class DownloadInterceptor {
+  static const Set<String> _supportedDownloadSchemes = {
+    'http',
+    'https',
+    'ftp',
+    'magnet',
+  };
+
   DownloadInterceptor({
     required this.resolveDownloadProvider,
     required this.resolveActiveTab,
@@ -92,10 +96,30 @@ class DownloadInterceptor {
   /// URLs the user chose to keep browsing instead of downloading.
   final LinkedHashSet<String> _bypassedSniffUrls = LinkedHashSet<String>();
 
+  /// Bounded redirect/interception loop tracker (`normalizedUrl -> timestamps`).
+  final LinkedHashMap<String, List<DateTime>> _interceptHistory =
+      LinkedHashMap<String, List<DateTime>>();
+
   final List<Map<String, String>> _interceptedList = [];
   List<Map<String, String>> get interceptedList =>
       List.unmodifiable(_interceptedList);
   int get interceptedCount => _interceptedList.length;
+
+  /// Returns true if [url] has a scheme supported by the download manager
+  /// (`http`, `https`, `ftp`, `magnet`), rejecting `blob:`, `data:`, `intent:`,
+  /// `javascript:`, `about:`, etc.
+  static bool isSupportedDownloadScheme(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('magnet:')) return true;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme) return false;
+    final scheme = uri.scheme.toLowerCase();
+    if (!_supportedDownloadSchemes.contains(scheme)) return false;
+    if (scheme != 'magnet' && uri.host.isEmpty) return false;
+    return true;
+  }
 
   void recordIntercepted(String url, String fileName) {
     _interceptedList.add({
@@ -115,7 +139,10 @@ class DownloadInterceptor {
   String _normalizeBypassKey(String url) {
     try {
       final uri = Uri.parse(url);
-      return '${uri.scheme}://${uri.host}${uri.path}';
+      if (uri.scheme.isEmpty || uri.host.isEmpty) {
+        return url.split('?').first.split('#').first;
+      }
+      return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}${uri.path}';
     } catch (e, st) {
       LoggingService.logger('DownloadInterceptor')
           .warning('Operation failed with fallback', e, st);
@@ -127,9 +154,15 @@ class DownloadInterceptor {
   void addBypass(String url) {
     _bypassedSniffUrls.add(url);
     _bypassedSniffUrls.add(_normalizeBypassKey(url));
-    if (_bypassedSniffUrls.length > 200) {
+    while (_bypassedSniffUrls.length > 200) {
       _bypassedSniffUrls.remove(_bypassedSniffUrls.first);
     }
+  }
+
+  /// Non-consuming check whether [url] is currently bypassed.
+  bool isBypassed(String url) {
+    final key = _normalizeBypassKey(url);
+    return _bypassedSniffUrls.contains(url) || _bypassedSniffUrls.contains(key);
   }
 
   /// One-shot check: returns true (and clears the mark) if [url] or domain+path was bypassed.
@@ -140,10 +173,25 @@ class DownloadInterceptor {
     return exact || normalized;
   }
 
+  bool _isLoopingIntercept(String url) {
+    final now = DateTime.now();
+    final key = _normalizeBypassKey(url);
+    final history = _interceptHistory.putIfAbsent(key, () => <DateTime>[]);
+    history.removeWhere(
+      (t) => now.difference(t) > const Duration(seconds: 6),
+    );
+    if (_interceptHistory.length > 100) {
+      _interceptHistory.remove(_interceptHistory.keys.first);
+    }
+    if (history.length >= 3) {
+      return true;
+    }
+    history.add(now);
+    return false;
+  }
+
   // Shared Dio instance — reusing connections across content checks
   // avoids the overhead of creating a new HttpClient per call.
-  // FIX(B7): Lazy nullable instance so an interceptor that never performs a
-  // content check doesn't hold a socket, and so it can be torn down safely.
   Dio? _dioInstance;
 
   Dio get _dio {
@@ -153,7 +201,7 @@ class DownloadInterceptor {
       connectTimeout: const Duration(seconds: 4),
       receiveTimeout: const Duration(seconds: 4),
       followRedirects: true,
-      maxRedirects: 10,
+      maxRedirects: 8,
       validateStatus: (s) => true,
     ));
     _dioInstance = created;
@@ -161,13 +209,37 @@ class DownloadInterceptor {
   }
 
   /// Reusable HEAD-then-streamed-GET verification logic.
+  /// Immediately closes the fallback GET stream after reading response headers
+  /// so multi-gigabyte binary files are never drained into memory.
   Future<ContentCheckResult> verifyContentType(
     String url, {
     String? referer,
     Duration timeout = const Duration(seconds: 4),
   }) async {
+    final trimmed = url.trim();
+    final parsedUri = Uri.tryParse(trimmed);
+    if (parsedUri == null ||
+        !parsedUri.hasScheme ||
+        (parsedUri.scheme != 'http' && parsedUri.scheme != 'https') ||
+        parsedUri.host.isEmpty) {
+      return ContentCheckResult(
+        finalUrl: url,
+        contentType: '',
+        contentDisposition: '',
+        isInconclusive: true,
+      );
+    }
+
     try {
-      final origin = Uri.tryParse(referer ?? '')?.origin ?? '';
+      String origin = '';
+      if (referer != null && referer.isNotEmpty) {
+        final refUri = Uri.tryParse(referer);
+        if (refUri != null &&
+            (refUri.scheme == 'http' || refUri.scheme == 'https') &&
+            refUri.host.isNotEmpty) {
+          origin = refUri.origin;
+        }
+      }
       final headers = <String, String>{
         'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 '
             '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -179,59 +251,77 @@ class DownloadInterceptor {
 
       final dio = _dio;
 
-      String finalUrl = url;
+      String finalUrl = trimmed;
       String contentType = '';
       String contentDisposition = '';
 
+      bool headSucceeded = false;
       try {
         final response = await dio.head<void>(
-          url,
+          trimmed,
           options: Options(
             responseType: ResponseType.bytes,
             headers: headers,
+            sendTimeout: timeout,
+            receiveTimeout: timeout,
           ),
         );
         if (response.statusCode != null && response.statusCode! < 400) {
+          headSucceeded = true;
           finalUrl = response.realUri.toString().isNotEmpty
               ? response.realUri.toString()
               : (response.redirects.isNotEmpty
                   ? response.redirects.last.location.toString()
-                  : url);
+                  : trimmed);
           contentType =
               (response.headers.value('content-type') ?? '').toLowerCase();
+          // Preserve original casing so filenames in Content-Disposition aren't lowercased.
           contentDisposition =
-              (response.headers.value('content-disposition') ?? '')
-                  .toLowerCase();
+              response.headers.value('content-disposition') ?? '';
         }
       } catch (e, st) {
         LoggingService.logger('DownloadInterceptor')
-            .warning('Operation failed', e, st);
+            .warning('HEAD check failed', e, st);
       }
 
-      if (contentType.isEmpty || contentType.contains('text/html')) {
+      // Only fall back to streamed GET if HEAD failed/405'd or returned no Content-Type.
+      // If HEAD already returned 200 text/html without attachment, avoid a redundant GET.
+      final needsStreamedGet = !headSucceeded ||
+          (contentType.isEmpty && contentDisposition.isEmpty);
+      if (needsStreamedGet) {
+        final cancelToken = CancelToken();
         try {
           final response = await dio.get<ResponseBody>(
-            url,
+            trimmed,
+            cancelToken: cancelToken,
             options: Options(
               responseType: ResponseType.stream,
               headers: headers,
+              sendTimeout: timeout,
+              receiveTimeout: timeout,
             ),
           );
           finalUrl = response.realUri.toString().isNotEmpty
               ? response.realUri.toString()
               : (response.redirects.isNotEmpty
                   ? response.redirects.last.location.toString()
-                  : url);
+                  : trimmed);
           contentType =
               (response.headers.value('content-type') ?? '').toLowerCase();
           contentDisposition =
-              (response.headers.value('content-disposition') ?? '')
-                  .toLowerCase();
+              response.headers.value('content-disposition') ?? '';
 
-          await response.data?.stream.drain<void>().catchError((_) {});
+          // Cancel subscription & request immediately without draining multi-GB bodies!
+          final sub = response.data?.stream.listen((_) {}, onError: (_) {});
+          await sub?.cancel();
+          if (!cancelToken.isCancelled) {
+            cancelToken.cancel('headers_received');
+          }
         } catch (e, st) {
-          LoggingService.logger('DownloadInterceptor')
-              .warning('Operation failed', e, st);
+          if (e is! DioException || e.type != DioExceptionType.cancel) {
+            LoggingService.logger('DownloadInterceptor')
+                .warning('Streamed GET check failed', e, st);
+          }
         }
       }
 
@@ -263,41 +353,126 @@ class DownloadInterceptor {
   void dispose() {
     _bypassedSniffUrls.clear();
     _interceptedList.clear();
-    // FIX(B7): Only close the Dio instance if it was actually created, then
-    // drop the reference so the interceptor can be re-used if needed.
+    _interceptHistory.clear();
+    for (final timer in _pendingTimers.values) {
+      timer.cancel();
+    }
+    _pendingTimers.clear();
+    _pendingInterceptions.clear();
     _dioInstance?.close(force: true);
     _dioInstance = null;
   }
 
   /// Whether a navigation from a page at [tabUrl] to [requestUrl] should be
   /// intercepted as a download.
-  bool shouldIntercept({required String tabUrl, required String requestUrl}) =>
-      !MediaSniffer.isYoutubeHost(tabUrl) &&
-      BrowserDetector.isAutoDownloadable(requestUrl);
+  bool shouldIntercept({required String tabUrl, required String requestUrl}) {
+    if (!isSupportedDownloadScheme(requestUrl)) return false;
+    if (MediaSniffer.isYoutubeHost(tabUrl)) return false;
+    if (isBypassed(requestUrl)) return false;
+    if (!BrowserDetector.isAutoDownloadable(requestUrl)) return false;
+    if (_isLoopingIntercept(requestUrl)) return false;
+    return true;
+  }
 
+  /// Decodes a percent-encoded RFC 5987 string using [charset] (`UTF-8` or `ISO-8859-1`).
+  static String _decodeRfc5987Value(String encoded, String charset) {
+    final bytes = <int>[];
+    final codeUnits = encoded.codeUnits;
+    var i = 0;
+    while (i < codeUnits.length) {
+      if (codeUnits[i] == 0x25 /* % */ && i + 2 < codeUnits.length) {
+        final hex = encoded.substring(i + 1, i + 3);
+        final byteVal = int.tryParse(hex, radix: 16);
+        if (byteVal != null) {
+          bytes.add(byteVal);
+          i += 3;
+          continue;
+        }
+      }
+      bytes.add(codeUnits[i]);
+      i++;
+    }
+    final upperCharset = charset.trim().toUpperCase();
+    if (upperCharset == 'ISO-8859-1' || upperCharset == 'LATIN1') {
+      return latin1.decode(bytes);
+    }
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  static String _stripPathTraversal(String rawName) {
+    var cleaned = rawName.replaceAll('\\', '/').trim();
+    if (cleaned.contains('/')) {
+      cleaned = cleaned
+          .split('/')
+          .where((s) => s.isNotEmpty && s != '.' && s != '..')
+          .lastOrNull ??
+          '';
+    }
+    return safeFileName(cleaned);
+  }
+
+  /// Parses `filename*` (RFC 5987 / RFC 6266, including optional language tags
+  /// and UTF-8 / ISO-8859-1 charsets) and `filename` parameters from a
+  /// `Content-Disposition` header string.
   String? parseFilenameFromContentDispositionString(String value) {
-    if (value.isEmpty) return null;
-    final utf8Match = RegExp(
-      r"filename\*=(?:UTF-8|ISO-8859-1)''([^;\s]+)",
+    if (value.trim().isEmpty) return null;
+
+    // 1. RFC 5987 / RFC 6266 extended parameter:
+    //    filename*=UTF-8''encoded  OR  filename*=UTF-8'en'encoded  OR quoted
+    final extMatch = RegExp(
+      r'''filename\*\s*=\s*"?([A-Za-z0-9_-]+)'[^']*'([^";\r\n]+)"?''',
       caseSensitive: false,
     ).firstMatch(value);
-    if (utf8Match != null) {
-      try {
-        return safeFileName(Uri.decodeComponent(utf8Match.group(1)!));
-      } catch (e, st) {
-        LoggingService.logger('DownloadInterceptor')
-            .warning('Operation failed with fallback', e, st);
-        return safeFileName(utf8Match.group(1)!);
+    if (extMatch != null) {
+      final charset = extMatch.group(1) ?? 'UTF-8';
+      final rawVal = (extMatch.group(2) ?? '').trim();
+      if (rawVal.isNotEmpty) {
+        try {
+          final decoded = _decodeRfc5987Value(rawVal, charset);
+          final safe = _stripPathTraversal(decoded);
+          if (safe.isNotEmpty) return safe;
+        } catch (e, st) {
+          LoggingService.logger('DownloadInterceptor')
+              .warning('RFC 5987 decode fallback', e, st);
+          final fallback = _stripPathTraversal(rawVal);
+          if (fallback.isNotEmpty) return fallback;
+        }
       }
     }
 
+    // 2. Quoted filename="..." (supporting escaped \" inside quotes)
     final quotedMatch = RegExp(
-      r'filename="([^"]+)"|filename=([^";\s]+)',
+      r'filename\s*=\s*"((?:\\.|[^"\\])*)"',
       caseSensitive: false,
     ).firstMatch(value);
     if (quotedMatch != null) {
-      final name = quotedMatch.group(1) ?? quotedMatch.group(2);
-      if (name != null) return safeFileName(name.trim());
+      var raw = (quotedMatch.group(1) ?? '')
+          .replaceAll(r'\"', '"')
+          .replaceAll(r'\\', r'\')
+          .trim();
+      if (raw.contains('%')) {
+        try {
+          raw = Uri.decodeComponent(raw);
+        } catch (_) {}
+      }
+      final safe = _stripPathTraversal(raw);
+      if (safe.isNotEmpty) return safe;
+    }
+
+    // 3. Unquoted filename=token
+    final unquotedMatch = RegExp(
+      r'filename\s*=\s*([^";\s]+)',
+      caseSensitive: false,
+    ).firstMatch(value);
+    if (unquotedMatch != null) {
+      var name = (unquotedMatch.group(1) ?? '').trim();
+      if (name.startsWith("'") && name.endsWith("'") && name.length >= 2) {
+        name = name.substring(1, name.length - 1).trim();
+      }
+      if (name.isNotEmpty) {
+        final safe = _stripPathTraversal(name);
+        if (safe.isNotEmpty) return safe;
+      }
     }
     return null;
   }
@@ -317,21 +492,29 @@ class DownloadInterceptor {
     int? contentLength,
     String? contentDisposition,
   }) async {
+    final trimmedUrl = url.trim();
+    if (!isSupportedDownloadScheme(trimmedUrl)) {
+      return const InterceptDownloadResult(
+        InterceptDownloadStatus.failed,
+        'Unsupported download URL scheme',
+      );
+    }
+
     // Debounce rapid interceptions for identical URLs
-    if (_pendingInterceptions.contains(url)) {
+    if (_pendingInterceptions.contains(trimmedUrl)) {
       return const InterceptDownloadResult(
           InterceptDownloadStatus.alreadyInProgress);
     }
-    _pendingInterceptions.add(url);
-    _pendingTimers[url]?.cancel();
-    _pendingTimers[url] = Timer(const Duration(seconds: 2), () {
-      _pendingInterceptions.remove(url);
-      _pendingTimers.remove(url);
+    _pendingInterceptions.add(trimmedUrl);
+    _pendingTimers[trimmedUrl]?.cancel();
+    _pendingTimers[trimmedUrl] = Timer(const Duration(seconds: 2), () {
+      _pendingInterceptions.remove(trimmedUrl);
+      _pendingTimers.remove(trimmedUrl);
     });
 
     final downloadProvider = resolveDownloadProvider();
     final existingTasks =
-        downloadProvider.tasks.where((t) => t.url == url).toList();
+        downloadProvider.tasks.where((t) => t.url == trimmedUrl).toList();
     if (existingTasks.isNotEmpty) {
       final existingTask = existingTasks.first;
       if (existingTask.status == DownloadStatus.completed) {
@@ -348,21 +531,26 @@ class DownloadInterceptor {
         return const InterceptDownloadResult(InterceptDownloadStatus.resumed);
       }
     }
-    String finalFileName = suggestedName ?? '';
+
+    String finalFileName = (suggestedName ?? '').trim();
+    if (finalFileName.isNotEmpty) {
+      finalFileName = _stripPathTraversal(finalFileName);
+    }
     if (finalFileName.isEmpty) {
       if (contentDisposition != null && contentDisposition.isNotEmpty) {
         finalFileName =
             parseFilenameFromContentDispositionString(contentDisposition) ?? '';
       }
       if (finalFileName.isEmpty) {
-        if (url.startsWith('magnet:')) {
-          final parsed = parseMagnetUrl(url);
+        if (trimmedUrl.toLowerCase().startsWith('magnet:')) {
+          final parsed = parseMagnetUrl(trimmedUrl);
           finalFileName = parsed['name'] ?? 'Torrent download';
         } else {
-          finalFileName = fileNameFromUrl(url);
+          finalFileName = fileNameFromUrl(trimmedUrl);
         }
       }
     }
+
     String numberedName = finalFileName;
     final ext = p.extension(finalFileName);
     final base = p.basenameWithoutExtension(finalFileName);
@@ -374,6 +562,7 @@ class DownloadInterceptor {
       counter++;
     }
     finalFileName = numberedName;
+
     String resolvedCategory = '';
     if (type == 'video' ||
         (mimeType != null && mimeType.startsWith('video/'))) {
@@ -402,17 +591,19 @@ class DownloadInterceptor {
       }
       if (resolvedCategory.isEmpty) {
         resolvedCategory =
-            resolveCategorySmart(url: url, fileName: finalFileName);
+            resolveCategorySmart(url: trimmedUrl, fileName: finalFileName);
       }
     }
     try {
       final activeTab = resolveActiveTab();
       final resolvedOriginUrl = downloadPageUrl ??
-          (activeTab != null && !activeTab.isHome ? activeTab.url : null);
-      final isTorrent = isTorrentUrl(url, fileName: finalFileName);
+          (activeTab != null && !activeTab.isHome && !activeTab.isIncognito
+              ? activeTab.url
+              : null);
+      final isTorrent = isTorrentUrl(trimmedUrl, fileName: finalFileName);
       await downloadProvider.addDownload(
         name: finalFileName,
-        url: url,
+        url: trimmedUrl,
         size: isTorrent ? 0 : (videoSize ?? contentLength ?? 0),
         category: resolvedCategory,
         savePath: '',
@@ -440,6 +631,7 @@ class DownloadInterceptor {
     final downloadProvider = resolveDownloadProvider();
     final tasks = <DownloadAddSpec>[];
     for (final url in urls) {
+      if (!isSupportedDownloadScheme(url)) continue;
       final fileName = fileNameFromUrl(url);
       final category = resolveCategorySmart(url: url, fileName: fileName);
       tasks.add(DownloadAddSpec(
@@ -450,12 +642,15 @@ class DownloadInterceptor {
         savePath: '',
       ));
     }
-    await downloadProvider.addDownloadsBatch(tasks);
+    if (tasks.isNotEmpty) {
+      await downloadProvider.addDownloadsBatch(tasks);
+    }
   }
 
   /// Queues a single download with priority integration.
   Future<void> queueDownload(String url,
       {int priority = 0, String? name}) async {
+    if (!isSupportedDownloadScheme(url)) return;
     final downloadProvider = resolveDownloadProvider();
     final fileName = name ?? fileNameFromUrl(url);
     final category = resolveCategorySmart(url: url, fileName: fileName);

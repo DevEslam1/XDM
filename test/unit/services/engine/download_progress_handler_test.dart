@@ -231,5 +231,68 @@ void main() {
 
       handler.dispose();
     });
+
+    test('torrentFiles fingerprint is order-sensitive and omits unchanged files',
+        () async {
+      final emitted = <DownloadProgress>[];
+      final handler = DownloadProgressHandler(
+        taskId: 'torrent_fp_1',
+        onProgress: emitted.add,
+        cancelToken: CancelToken(),
+        resolvedFileName: 'archive.torrent',
+        resolvedSupportsResume: true,
+        ytStreamKind: null,
+        ytCounterpartSize: null,
+        ytCounterpartDownloadedBytes: null,
+        isTorrent: true,
+        getEffectiveIntervalMs: () => 0,
+        lastDownloadedBytes: 0,
+        lastFileSize: 300,
+      );
+
+      final fileA = {'name': 'a.bin', 'length': 100, 'downloadedBytes': 50};
+      final fileB = {'name': 'b.bin', 'length': 200, 'downloadedBytes': 200};
+
+      await handler.handleProgress({
+        'downloadedBytes': 250,
+        'fileSize': 300,
+        'torrentFiles': [fileA, fileB],
+        'statusMessage': 'downloading',
+      });
+      expect(emitted.length, 1);
+      expect(emitted.last.torrentFiles, isNotNull);
+      final orderedFingerprint = handler.torrentFilesFingerprint;
+      expect(orderedFingerprint, isNot(0));
+
+      // Unchanged file bytes/completion -> torrentFiles is null even when
+      // forced to emit immediately via peer count change.
+      await handler.handleProgress({
+        'downloadedBytes': 250,
+        'fileSize': 300,
+        'numPeers': 4,
+        'torrentFiles': [
+          {'name': 'a.bin', 'length': 100, 'downloadedBytes': 50},
+          {'name': 'b.bin', 'length': 200, 'downloadedBytes': 200},
+        ],
+        'statusMessage': 'downloading',
+      });
+      expect(emitted.length, 2);
+      expect(emitted.last.torrentFiles, isNull);
+      expect(handler.torrentFilesFingerprint, orderedFingerprint);
+
+      // Reordering files changes the rolling fingerprint and re-attaches files.
+      await handler.handleProgress({
+        'downloadedBytes': 250,
+        'fileSize': 300,
+        'numPeers': 5,
+        'torrentFiles': [fileB, fileA],
+        'statusMessage': 'downloading',
+      });
+      expect(emitted.length, 3);
+      expect(emitted.last.torrentFiles, isNotNull);
+      expect(handler.torrentFilesFingerprint, isNot(orderedFingerprint));
+
+      handler.dispose();
+    });
   });
 }

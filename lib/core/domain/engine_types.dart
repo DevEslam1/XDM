@@ -145,8 +145,6 @@ class DownloadProgress {
   final int fileSize;
   final double speed;
   final int? eta;
-  @Deprecated('Use chunkDetails instead')
-  final List<double>? chunks;
   final String? fileName;
   final List<Map<String, dynamic>>? torrentFiles;
   final bool? supportsResume;
@@ -175,7 +173,6 @@ class DownloadProgress {
     required this.fileSize,
     required this.speed,
     required this.eta,
-    this.chunks,
     this.fileName,
     this.torrentFiles,
     this.supportsResume,
@@ -223,8 +220,6 @@ class DownloadProgress {
       fileSize: (p['fileSize'] as num?)?.toInt() ?? 0,
       speed: (p['speed'] as num?)?.toDouble() ?? 0.0,
       eta: (p['eta'] as num?)?.toInt(),
-      chunks:
-          p['chunks'] != null ? List<double>.from(p['chunks'] as List) : null,
       fileName: p['fileName'] as String?,
       supportsResume: p['supportsResume'] as bool?,
       statusMessage: p['statusMessage'] as String?,
@@ -288,7 +283,6 @@ class DownloadProgress {
     int? fileSize,
     double? speed,
     int? eta,
-    List<double>? chunks,
     String? fileName,
     List<Map<String, dynamic>>? torrentFiles,
     bool? supportsResume,
@@ -317,7 +311,6 @@ class DownloadProgress {
       fileSize: fileSize ?? this.fileSize,
       speed: speed ?? this.speed,
       eta: eta ?? this.eta,
-      chunks: chunks ?? this.chunks,
       fileName: fileName ?? this.fileName,
       torrentFiles: torrentFiles ?? this.torrentFiles,
       supportsResume: supportsResume ?? this.supportsResume,

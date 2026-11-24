@@ -208,6 +208,17 @@ class ErrorTaxonomy {
       );
     }
 
+    if (error is HtmlInsteadOfMediaException) {
+      final msg = error.message.contains('HTML_INSTEAD_OF_MEDIA')
+          ? 'Server returned HTML instead of media (${error.message})'
+          : 'Server returned HTML instead of media (${error.message}; HTML_INSTEAD_OF_MEDIA)';
+      return ErrorClassification(
+        family: ErrorFamily.parse,
+        message: msg,
+        recoveryAction: RecoveryAction.restartDownload,
+      );
+    }
+
     if (error is TorrentEnginePauseException) {
       return const ErrorClassification(
         family: ErrorFamily.network,

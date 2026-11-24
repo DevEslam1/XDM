@@ -17,7 +17,6 @@ void main() {
         localFilePath: '/downloads/Ubuntu 24.04.iso',
         tempFilePath: '/downloads/Ubuntu 24.04.iso.xdm',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         torrentFiles: const [
@@ -76,7 +75,6 @@ void main() {
         localFilePath: '/downloads/Debian.iso',
         tempFilePath: '/downloads/Debian.iso.xdm',
         threadCount: 1,
-        chunks: const [1.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -100,7 +98,6 @@ void main() {
         localFilePath: '/downloads/ArchLinux.iso',
         tempFilePath: '/downloads/ArchLinux.iso.xdm',
         threadCount: 1,
-        chunks: const [0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -127,7 +124,6 @@ void main() {
       task = task.copyWith(
         status: DownloadStatus.completed,
         downloadedBytes: 1000000000,
-        chunks: const [1.0],
       );
 
       expect(task.progress, equals(1.0));

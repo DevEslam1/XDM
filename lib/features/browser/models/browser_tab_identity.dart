@@ -17,11 +17,16 @@ class BrowserTabIdentity {
   }) : createdAtMs = createdAtMs ?? 0;
 
   static String normalizeUrl(String? rawUrl) {
-    if (rawUrl == null || rawUrl.isEmpty || rawUrl == canonicalBlankUrl) {
+    if (rawUrl == null) return canonicalBlankUrl;
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty || trimmed == canonicalBlankUrl) {
       return canonicalBlankUrl;
     }
-    return rawUrl;
+    return trimmed;
   }
 
-  static bool isHomeUrl(String url) => url.isEmpty || url == canonicalBlankUrl;
+  static bool isHomeUrl(String url) {
+    final trimmed = url.trim();
+    return trimmed.isEmpty || trimmed == canonicalBlankUrl;
+  }
 }

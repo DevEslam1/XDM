@@ -124,7 +124,6 @@ DownloadTask _task(
     localFilePath: '/d/$id.zip',
     tempFilePath: '/d/$id.dmxpart',
     threadCount: threadCount,
-    chunks: const [0.0],
     createdAt: now,
     updatedAt: now,
     priority: priority,

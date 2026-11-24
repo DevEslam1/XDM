@@ -177,5 +177,39 @@ void main() {
         expect(BrowserDetector.isCdnMediaUrl('https://$host/asset'), isTrue);
       }
     });
+
+    test('rejects non-downloadable schemes (blob, data, intent, javascript)',
+        () {
+      for (final u in [
+        'blob:https://example.com/1234-5678.mp4',
+        'data:video/mp4;base64,AAAA',
+        'intent://example.com/app.apk#Intent;scheme=https;end',
+        'javascript:open("file.zip")',
+        'about:blank',
+      ]) {
+        expect(BrowserDetector.detect(u), isNull);
+        expect(BrowserDetector.isAutoDownloadable(u), isFalse);
+      }
+    });
+
+    test('does not misclassify .mpd in domain names as DASH manifests', () {
+      expect(BrowserDetector.detect('https://www.mpd.org/index.html'), isNull);
+      final realMpd =
+          BrowserDetector.detect('https://cdn.example.com/live/manifest.mpd?t=1');
+      expect(realMpd, isNotNull);
+      expect(realMpd!.kind, DetectedMediaKind.stream);
+    });
+
+    test('detectFromContentType identifies HLS and DASH manifest MIME types',
+        () {
+      expect(
+        BrowserDetector.detectFromContentType('application/vnd.apple.mpegurl'),
+        DetectedMediaKind.stream,
+      );
+      expect(
+        BrowserDetector.detectFromContentType('application/dash+xml'),
+        DetectedMediaKind.stream,
+      );
+    });
   });
 }

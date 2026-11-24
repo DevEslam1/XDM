@@ -25,7 +25,7 @@ void main() {
     required int fileSize,
     int downloadedBytes = 0,
     int threadCount = 4,
-    List<double> chunks = const [],
+    List<ChunkDetail>? chunkDetails,
     int videoStreamSize = 0,
     int audioSize = 0,
     int audioDownloadedBytes = 0,
@@ -43,7 +43,7 @@ void main() {
       localFilePath: '/downloads/$fileName',
       tempFilePath: '/downloads/$fileName.dmxpart',
       threadCount: threadCount,
-      chunks: chunks,
+      chunkDetails: chunkDetails,
       createdAt: now,
       updatedAt: now,
       videoStreamSize: videoStreamSize,
@@ -55,7 +55,7 @@ void main() {
 
   group('Download Cycle Bug Fixes Unit Tests', () {
     test(
-        'BUG 3: sanitizedChunks getter distributes progress when chunks list is empty',
+        'BUG 3: sanitizedChunks getter distributes progress when chunkDetails is empty',
         () {
       final task = createTestTask(
         id: 't_empty_chunks',
@@ -64,7 +64,6 @@ void main() {
         fileSize: 1000,
         downloadedBytes: 500,
         threadCount: 4,
-        chunks: [],
       );
 
       final sanitized = task.sanitizedChunks;
@@ -82,7 +81,24 @@ void main() {
         fileSize: 1000,
         downloadedBytes: 250,
         threadCount: 2,
-        chunks: [double.nan, 0.5],
+        chunkDetails: const [
+          ChunkDetail(
+            index: 0,
+            start: 0,
+            end: 499,
+            downloaded: 0,
+            size: 500,
+            ratio: double.nan,
+          ),
+          ChunkDetail(
+            index: 1,
+            start: 500,
+            end: 999,
+            downloaded: 250,
+            size: 500,
+            ratio: 0.5,
+          ),
+        ],
       );
 
       final sanitized = task.sanitizedChunks;
@@ -250,7 +266,6 @@ DownloadTask _mergeRetryTask({
     tempFilePath: tempPath,
     threadCount: 1,
     audioThreadCount: 1,
-    chunks: const [],
     createdAt: DateTime.now(),
     updatedAt: DateTime.now(),
     mergedAudioUrl: 'https://example.com/audio.m4a',
@@ -335,10 +350,6 @@ class _MergeRetryTestHost implements DownloadOrchestratorHost {
   Future<void> flushPendingProgress(String id) async {}
   @override
   int effectiveSpeedLimit() => 0;
-  @override
-  List<double> buildChunks(
-          int threadCount, int fileSize, int downloadedBytes) =>
-      List<double>.filled(threadCount > 0 ? threadCount : 1, 1.0);
   @override
   ({int total, List<Map<String, dynamic>>? files}) scanExistingTorrentData(
           String rootPath, List<Map<String, dynamic>>? fileList) =>

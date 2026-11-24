@@ -5,6 +5,7 @@ import '../../core/utils/localization.dart';
 import '../../features/downloads/models/download_task.dart';
 import '../../features/settings/provider/settings_provider.dart';
 import '../widgets/dmx_backdrop_filter.dart';
+import 'dmx_semantics.dart';
 
 SettingsProvider _settingsOf(BuildContext context) {
   try {
@@ -15,26 +16,18 @@ SettingsProvider _settingsOf(BuildContext context) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Status Colors Mapping
+// Status Colors Mapping (delegates to DmxSemantics)
 // ─────────────────────────────────────────────────────────────────────────────
 class DmxStatusColors {
   DmxStatusColors._();
 
-  static Color of(DownloadStatus status, bool isDark) {
-    return switch (status) {
-      DownloadStatus.queued =>
-        isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-      DownloadStatus.downloading =>
-        isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-      DownloadStatus.paused =>
-        isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
-      DownloadStatus.completed =>
-        isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
-      DownloadStatus.failed =>
-        isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
-      DownloadStatus.merging =>
-        isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber, // FIX-B11
-    };
+  static Color of(DownloadStatus status, bool isDark,
+      {bool isSeeding = false}) {
+    return DmxSemantics.statusColorForDark(
+      status,
+      isDark,
+      isSeeding: isSeeding,
+    );
   }
 }
 
@@ -561,7 +554,7 @@ class DmxButton extends StatelessWidget {
     final textColor = switch (variant) {
       DmxButtonVariant.filled => AppTheme.inkOn(baseAccent),
       DmxButtonVariant.outline => baseAccent,
-      DmxButtonVariant.destructive => Colors.white,
+      DmxButtonVariant.destructive => AppTheme.inkOn(baseAccent),
       DmxButtonVariant.ghost => baseAccent,
     };
 
@@ -728,15 +721,17 @@ class DmxEmptyState extends StatelessWidget {
   final String subtitle;
   final String? buttonText;
   final VoidCallback? onButtonPressed;
+  final Widget? action;
   final Color? accentColor;
 
   const DmxEmptyState({
     super.key,
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle = '',
     this.buttonText,
     this.onButtonPressed,
+    this.action,
     this.accentColor,
   });
 
@@ -799,21 +794,26 @@ class DmxEmptyState extends StatelessWidget {
                     color: textClr,
                   ),
                 ),
-                SizedBox(height: isLandscape ? 4 : 6),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 340),
-                  child: Text(
-                    subtitle,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: AppTheme.fontBody,
-                      fontSize: isLandscape ? 11.5 : 12.5,
-                      color: mutedClr,
-                      height: 1.4,
+                if (subtitle.isNotEmpty) ...[
+                  SizedBox(height: isLandscape ? 4 : 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    child: Text(
+                      subtitle,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTheme.fontBody,
+                        fontSize: isLandscape ? 11.5 : 12.5,
+                        color: mutedClr,
+                        height: 1.4,
+                      ),
                     ),
                   ),
-                ),
-                if (buttonText != null && onButtonPressed != null) ...[
+                ],
+                if (action != null) ...[
+                  SizedBox(height: verticalSpacing),
+                  action!,
+                ] else if (buttonText != null && onButtonPressed != null) ...[
                   SizedBox(height: verticalSpacing),
                   DmxButton.filled(
                     label: buttonText!,

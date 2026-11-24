@@ -17,7 +17,6 @@ void main() {
         localFilePath: '/downloads/sample.zip',
         tempFilePath: '/downloads/sample.zip.tmp',
         threadCount: 4,
-        chunks: [0.25],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

@@ -10,6 +10,8 @@ export 'reader_extractor.dart' show ReaderArticle;
 export 'reader_html_builder.dart';
 
 class ReaderModeService {
+  static final RegExp _htmlTagStripRegex = RegExp(r'<[^>]*>');
+
   /// Extracts article content using the [ReaderExtractor].
   static Future<ReaderArticle?> extract(
     InAppWebViewController controller,
@@ -39,7 +41,8 @@ class ReaderModeService {
     );
   }
 
-  /// Extracts article content and displays it in a clean modal view.
+  /// Extracts article content and displays it in a clean reader view.
+  /// Returns `false` gracefully when the page is not a readable article.
   static Future<bool> activateReaderMode(
     InAppWebViewController controller,
     void Function(String htmlUrl) onLoadReaderUrl, {
@@ -48,7 +51,7 @@ class ReaderModeService {
     required String fontFamily,
   }) async {
     final article = await extract(controller);
-    if (article == null || article.content.isEmpty) return false;
+    if (article == null || article.content.trim().isEmpty) return false;
     return rebuildReaderHtml(
       article,
       onLoadReaderUrl,
@@ -68,6 +71,9 @@ class ReaderModeService {
     required String fontFamily,
   }) async {
     final sanitized = await HtmlSanitizer.sanitizeAsync(article.content);
+    final plainCheck = sanitized.replaceAll(_htmlTagStripRegex, '').trim();
+    if (plainCheck.isEmpty) return false;
+
     final htmlContent = buildReaderHtml(
       article,
       fontSize: fontSize,

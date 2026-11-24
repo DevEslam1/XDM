@@ -94,12 +94,15 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
   }
 
   Color _getThermalColor(ThermalStatus status) {
+    final isDark = widget.isDark;
     return switch (status) {
-      ThermalStatus.none => Colors.greenAccent,
-      ThermalStatus.fair => Colors.lightGreenAccent,
-      ThermalStatus.moderate => Colors.amberAccent,
-      ThermalStatus.severe => Colors.orangeAccent,
-      ThermalStatus.critical => Colors.redAccent,
+      ThermalStatus.none => isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+      ThermalStatus.fair => isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan,
+      ThermalStatus.moderate =>
+        isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+      ThermalStatus.severe =>
+        isDark ? AppTheme.neonOrange : AppTheme.lightNeonOrange,
+      ThermalStatus.critical => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
     };
   }
 
@@ -183,7 +186,7 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: widget.isDark ? Colors.white : Colors.black87,
+                  color: AppTheme.textPrimaryOf(widget.isDark),
                 ),
               ),
               const Spacer(),
@@ -199,8 +202,10 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
-                        color: Colors.greenAccent,
+                      decoration: BoxDecoration(
+                        color: widget.isDark
+                            ? AppTheme.neonGreen
+                            : AppTheme.lightNeonGreen,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -228,6 +233,20 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
               final crossCount = isWide ? 3 : 2;
               final width =
                   (constraints.maxWidth - (crossCount - 1) * 8) / crossCount;
+              final green =
+                  widget.isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
+              final red =
+                  widget.isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
+              final orange = widget.isDark
+                  ? AppTheme.neonOrange
+                  : AppTheme.lightNeonOrange;
+              final cyan =
+                  widget.isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
+              final blue =
+                  widget.isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
+              final amber =
+                  widget.isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
+              final muted = AppTheme.textMutedOf(widget.isDark);
 
               return Wrap(
                 spacing: 8,
@@ -240,10 +259,8 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                         ? Icons.battery_charging_full
                         : Icons.battery_std,
                     iconColor: isCharging
-                        ? Colors.greenAccent
-                        : (batteryLevel < 20
-                            ? Colors.redAccent
-                            : widget.accentColor),
+                        ? green
+                        : (batteryLevel < 20 ? red : widget.accentColor),
                     label: isRtl ? 'البطارية' : 'Battery',
                     value:
                         '$batteryLevel% ${isCharging ? (isRtl ? '(شحن)' : '(Charging)') : ''}',
@@ -267,9 +284,7 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                   _buildMonitorPill(
                     width: width,
                     icon: Icons.speed,
-                    iconColor: double.parse(jankPct) > 5.0
-                        ? Colors.orangeAccent
-                        : Colors.cyanAccent,
+                    iconColor: double.parse(jankPct) > 5.0 ? orange : cyan,
                     label: isRtl ? 'أداء الواجهة' : 'UI Jank Ratio',
                     value: '$jankPct%',
                     subValue: '${avgBuildMs}ms Build | ${avgRasterMs}ms Raster',
@@ -279,8 +294,7 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                   _buildMonitorPill(
                     width: width,
                     icon: isWifi ? Icons.wifi : Icons.signal_cellular_alt,
-                    iconColor:
-                        isWifi ? Colors.lightBlueAccent : Colors.amberAccent,
+                    iconColor: isWifi ? blue : amber,
                     label: isRtl ? 'الشبكة' : 'Network',
                     value:
                         isWifi ? 'Wi-Fi / LAN' : (isRtl ? 'خلوي' : 'Cellular'),
@@ -293,8 +307,7 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                   _buildMonitorPill(
                     width: width,
                     icon: Icons.downloading,
-                    iconColor:
-                        activeDownloads > 0 ? Colors.greenAccent : Colors.grey,
+                    iconColor: activeDownloads > 0 ? green : muted,
                     label: isRtl ? 'التحميلات النشطة' : 'Active Downloads',
                     value: '$activeDownloads ${isRtl ? 'نشط' : 'active'}',
                     subValue: screenOff
@@ -335,14 +348,10 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
       width: width,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: widget.isDark
-            ? Colors.black.withAlpha(60)
-            : Colors.grey.withAlpha(25),
+        color: AppTheme.panelBg(widget.isDark),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: widget.isDark
-              ? Colors.white.withAlpha(15)
-              : Colors.black.withAlpha(10),
+          color: AppTheme.hairlineBorder(widget.isDark),
         ),
       ),
       child: Row(
@@ -357,7 +366,7 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                   label,
                   style: TextStyle(
                     fontSize: 11,
-                    color: widget.isDark ? Colors.grey[400] : Colors.grey[700],
+                    color: AppTheme.textSecondaryOf(widget.isDark),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -368,7 +377,7 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color: widget.isDark ? Colors.white : Colors.black87,
+                    color: AppTheme.textPrimaryOf(widget.isDark),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -376,7 +385,7 @@ class _SystemMonitorsCardState extends State<SystemMonitorsCard>
                 Text(
                   subValue,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     color: iconColor.withAlpha(220),
                     fontWeight: FontWeight.w500,
                   ),

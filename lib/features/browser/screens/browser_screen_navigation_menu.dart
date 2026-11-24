@@ -9,7 +9,8 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     if (_currentTabIndex < 0 || _currentTabIndex >= _tabs.length) return;
 
     final activeTab = _tabs[_currentTabIndex];
-    if (activeTab.isHome && _homeReturnUrl != null) return;
+    if (activeTab.isDisposed) return;
+    if (activeTab.isHome && activeTab.homeReturnUrl != null) return;
 
     try {
       final canBack = await activeTab.controller?.canGoBack() ?? false;
@@ -17,24 +18,34 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
       final webUri = await activeTab.controller?.getUrl();
       final currentUrl = webUri?.toString();
 
-      if (mounted) {
+      if (mounted && !activeTab.isDisposed) {
         setState(() {
           if (currentUrl != null && currentUrl.isNotEmpty) {
             final clean = _cleanUrl(currentUrl);
             final isBlank = clean == 'about:blank' || clean.isEmpty;
 
             if (!activeTab.isHome || isBlank) {
-              activeTab.updateUrl(clean);
-              activeTab.isHome = isBlank;
-              if (_tabs[_currentTabIndex].id == activeTab.id) {
-                _urlController.text = isBlank ? '' : clean;
+              // Preserve the original article URL in the address bar while
+              // Reader Mode renders its generated HTML document.
+              if (!(_readerControlsVisible &&
+                  _readerTabId == activeTab.id &&
+                  (currentUrl.startsWith('data:') ||
+                      currentUrl.startsWith('file:')))) {
+                activeTab.updateUrl(clean);
+                activeTab.isHome = isBlank;
+                if (_currentTabIndex >= 0 &&
+                    _currentTabIndex < _tabs.length &&
+                    _tabs[_currentTabIndex].id == activeTab.id &&
+                    !_isFocused) {
+                  _urlController.text = isBlank ? '' : clean;
+                }
               }
             }
 
             if (activeTab.isHome) {
               activeTab.canGoBack = false;
-              activeTab.canGoForward =
-                  _homeReturnUrl != null && _homeReturnUrl!.isNotEmpty;
+              activeTab.canGoForward = activeTab.homeReturnUrl != null &&
+                  activeTab.homeReturnUrl!.isNotEmpty;
             } else {
               activeTab.canGoBack = canBack;
               activeTab.canGoForward = canForward;
@@ -54,38 +65,43 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
 
   /// Unified back handler — single source of truth for both the toolbar back
   /// button and [PopScope.onPopInvokedWithResult].
-  ///
-  /// Decision order:
-  /// (a) WebView can go back → go back in it.
-  /// (b) Tab has no history AND origin != userDirect → close the tab, return
-  ///     to the previous tab, show an Undo snackbar.
-  /// (c) Tab is not Home → navigate to the tab's Home dashboard.
-  /// (d) Already Home → no-op (handled by the PopScope exit logic).
-  ///
-  /// Returns `true` if it handled the back action, `false` if the caller
-  /// should fall through to exit/switch logic.
   @override
   Future<bool> _goBack() async {
+    if (_isFullscreenVideo) {
+      await _exitFullscreenVideo(exitDomFullscreen: true);
+      return true;
+    }
     if (_tabs.isEmpty ||
         _currentTabIndex < 0 ||
         _currentTabIndex >= _tabs.length) {
       return false;
     }
     final activeTab = _tabs[_currentTabIndex];
+    if (_isPickerModeActive) {
+      _cancelElementPicker(activeTab);
+      return true;
+    }
+    if (_readerControlsVisible && _readerTabId == activeTab.id) {
+      _exitReaderMode();
+      return true;
+    }
 
     // (a) WebView can go back.
     final webCanGoBack = activeTab.canGoBack ||
         (await activeTab.controller?.canGoBack() ?? false);
     if (webCanGoBack && activeTab.controller != null) {
-      _homeReturnUrl = null;
+      activeTab.homeReturnUrl = null;
       final currentTabId = activeTab.id;
       _navigatingBackForwardTabIds[currentTabId] = true;
-      unawaited(activeTab.controller?.goBack() ?? Future.value());
-      Future.delayed(const Duration(seconds: 30), () {
+      _backForwardResetTimers[currentTabId]?.cancel();
+      _backForwardResetTimers[currentTabId] =
+          Timer(const Duration(seconds: 8), () {
+        _backForwardResetTimers.remove(currentTabId);
         if (mounted) {
           _navigatingBackForwardTabIds[currentTabId] = false;
         }
       });
+      unawaited(activeTab.controller?.goBack() ?? Future.value());
       _updateNavState();
       return true;
     }
@@ -104,6 +120,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         // and disposes the tab post-frame. If this was the last tab it creates a
         // fresh blank tab. Do NOT mutate _tabs here — it is unmodifiable.
         _tabManager.closeTab(tabToDispose.id);
+        _updateLruOrder();
       });
       if (!_switchToPreviousTab()) {
         final nowActive = _tabs[_currentTabIndex];
@@ -134,6 +151,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
             );
             _redirectGuard.reset(restored.id);
             _tabManager.addTab(restored, switchToTab: true);
+            _updateLruOrder();
             _urlController.text = closedUrl;
             _showBarsNotifier.value = true;
           },
@@ -143,12 +161,12 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     }
 
     // (c) Not Home → send tab to its Home dashboard.
-    // Keep the URL intact so forward navigation can restore the page
-    // without needing _homeReturnUrl to reload it from scratch.
+    // Keep the URL intact on the tab so forward navigation can restore the page
+    // per-tab without leaking across tabs.
     if (!activeTab.isHome && activeTab.url.isNotEmpty) {
       if (mounted) {
-        _homeReturnUrl = activeTab.url;
         setState(() {
+          activeTab.homeReturnUrl = activeTab.url;
           activeTab.isHome = true;
           activeTab.canGoBack = false;
           activeTab.canGoForward = true;
@@ -174,13 +192,17 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     if (!activeTab.canGoForward) return;
 
     if (activeTab.isHome &&
-        _homeReturnUrl != null &&
-        _homeReturnUrl!.isNotEmpty) {
-      _homeReturnUrl = null;
+        activeTab.homeReturnUrl != null &&
+        activeTab.homeReturnUrl!.isNotEmpty) {
+      final returnUrl = activeTab.homeReturnUrl!;
+      activeTab.homeReturnUrl = null;
       if (mounted) {
         _redirectGuard.reset(activeTab.id);
         setState(() {
           activeTab.isHome = false;
+          if (activeTab.url.isEmpty) {
+            activeTab.updateUrl(returnUrl);
+          }
           _urlController.text = activeTab.url;
         });
         _delayed(const Duration(milliseconds: 300), _updateNavState);
@@ -190,13 +212,30 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
 
     final currentTabId = activeTab.id;
     _navigatingBackForwardTabIds[currentTabId] = true;
-    unawaited(activeTab.controller?.goForward() ?? Future.value());
-    Future.delayed(const Duration(seconds: 30), () {
+    _backForwardResetTimers[currentTabId]?.cancel();
+    _backForwardResetTimers[currentTabId] =
+        Timer(const Duration(seconds: 8), () {
+      _backForwardResetTimers.remove(currentTabId);
       if (mounted) {
         _navigatingBackForwardTabIds[currentTabId] = false;
       }
     });
+    unawaited(activeTab.controller?.goForward() ?? Future.value());
     _updateNavState();
+  }
+
+  bool _isLocalOrHostLikeInput(String raw) {
+    if (raw.contains(' ')) return false;
+    final lower = raw.toLowerCase();
+    if (lower == 'localhost' ||
+        lower.startsWith('localhost:') ||
+        lower.startsWith('localhost/') ||
+        lower.startsWith('[::1]') ||
+        RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:/.*)?$')
+            .hasMatch(lower)) {
+      return true;
+    }
+    return raw.contains('.');
   }
 
   @override
@@ -204,7 +243,10 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     if (_tabs.isNotEmpty &&
         _currentTabIndex >= 0 &&
         _currentTabIndex < _tabs.length) {
-      _navigatingBackForwardTabIds[_tabs[_currentTabIndex].id] = false;
+      final currentId = _tabs[_currentTabIndex].id;
+      _navigatingBackForwardTabIds[currentId] = false;
+      _backForwardResetTimers[currentId]?.cancel();
+      _backForwardResetTimers.remove(currentId);
     }
     var url = input.trim();
     if (url.isEmpty) return;
@@ -213,12 +255,29 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     final searchPrefix = SearchEngineConfig.prefixFor(settings.searchEngine);
 
     final lowerUrl = url.toLowerCase();
+    if (lowerUrl.startsWith('javascript:') ||
+        lowerUrl.startsWith('vbscript:') ||
+        lowerUrl.startsWith('data:text/html')) {
+      return;
+    }
+
+    bool isExplicitLocal = false;
     if (lowerUrl.startsWith('http://') ||
         lowerUrl.startsWith('https://') ||
         lowerUrl.startsWith('file://') ||
-        lowerUrl.startsWith('about:')) {
-    } else if (url.contains(' ') || !url.contains('.')) {
-      url = '$searchPrefix${Uri.encodeComponent(url)}';
+        lowerUrl.startsWith('about:') ||
+        lowerUrl.startsWith('magnet:') ||
+        isMagnetUrl(url)) {
+      // Keep explicit scheme intact.
+    } else if (!_isLocalOrHostLikeInput(url)) {
+      url = '$searchPrefix${Uri.encodeQueryComponent(url)}';
+    } else if (lowerUrl == 'localhost' ||
+        lowerUrl.startsWith('localhost:') ||
+        lowerUrl.startsWith('localhost/') ||
+        lowerUrl.startsWith('127.0.0.1') ||
+        lowerUrl.startsWith('[::1]')) {
+      isExplicitLocal = true;
+      url = 'http://$url';
     } else {
       url = 'https://$url';
     }
@@ -228,7 +287,12 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     _redirectGuard.reset(activeTab.id);
     final parsed = Uri.tryParse(url);
     var targetUrl = parsed != null ? parsed.toString() : url;
-    if (settings.httpsOnly && targetUrl.startsWith('http://')) {
+    if (settings.httpsOnly &&
+        !isExplicitLocal &&
+        targetUrl.startsWith('http://') &&
+        !targetUrl.startsWith('http://localhost') &&
+        !targetUrl.startsWith('http://127.0.0.1') &&
+        !targetUrl.startsWith('http://[::1]')) {
       targetUrl = targetUrl.replaceFirst('http://', 'https://');
     }
 
@@ -241,11 +305,19 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     }
 
     setState(() {
+      if (_readerTabId == activeTab.id) {
+        _readerControlsVisible = false;
+        _readerArticle = null;
+        _readerTabId = null;
+        _readerOriginalUrl = null;
+      }
       activeTab.isHome = false;
+      activeTab.homeReturnUrl = null;
       activeTab.updateUrl(targetUrl);
       _urlController.text = targetUrl;
       activeTab.hasCrashed = false;
       activeTab.hasError = false;
+      activeTab.errorDescription = null;
       activeTab.isTimedOut = false;
       activeTab.isLoading = true;
     });
@@ -292,8 +364,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
           MaterialPageRoute(
             builder: (_) => BrowserSettingsScreen(
               isSnifferEnabled: _isSnifferEnabled,
-              onSnifferChanged: (val) =>
-                  setState(() => _isSnifferEnabled = val),
+              onSnifferChanged: (val) => _setSnifferEnabled(val),
             ),
           ),
         );
@@ -320,7 +391,10 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         }
         break;
       case 'bookmark':
-        final currentUrl = _urlController.text.trim();
+        if (activeTab.isHome) return;
+        final currentUrl = activeTab.url.isNotEmpty
+            ? activeTab.url
+            : _urlController.text.trim();
         if (currentUrl.isEmpty) return;
         try {
           mediumPulse(settings);
@@ -350,7 +424,9 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         }
         break;
       case 'copy':
-        final url = _urlController.text.trim();
+        final url = (!activeTab.isHome && activeTab.url.isNotEmpty)
+            ? activeTab.url
+            : _urlController.text.trim();
         if (url.isNotEmpty) {
           await Clipboard.setData(ClipboardData(text: url));
           if (mounted) {
@@ -380,7 +456,21 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         }
         break;
       case 'desktop':
-        await settings.setDesktopMode(!settings.desktopMode);
+        final nextDesktop = !settings.desktopMode;
+        await settings.setDesktopMode(nextDesktop);
+        if (activeTab.host.isNotEmpty) {
+          try {
+            final currentSite =
+                await _siteSettingsStore.getForHost(activeTab.host);
+            if (currentSite.desktopMode != null &&
+                currentSite.desktopMode != nextDesktop) {
+              await _siteSettingsStore.updateForHost(
+                activeTab.host,
+                currentSite.copyWith(desktopMode: nextDesktop),
+              );
+            }
+          } catch (_) {}
+        }
         if (mounted) {
           ThemedSnackbar.show(
             context,
@@ -396,13 +486,15 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
             isDarkMode: settings.isDarkMode,
           );
           // Apply UA to the active tab, and reload it if it's not the home page.
-          // Background tabs will reload and get the updated desktop mode setting when resumed.
           await _applyUserAgent(activeTab, settings);
           try {
             final currentSettings = await activeTab.controller?.getSettings();
             if (currentSettings != null) {
               currentSettings.supportZoom =
                   settings.desktopMode || settings.pinchToZoom;
+              currentSettings.preferredContentMode = settings.desktopMode
+                  ? UserPreferredContentMode.DESKTOP
+                  : UserPreferredContentMode.RECOMMENDED;
               currentSettings.incognito = activeTab.isIncognito;
               await activeTab.controller
                   ?.setSettings(settings: currentSettings);
@@ -518,7 +610,11 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         _showJsCssInjectorDialog();
         break;
       case 'reader':
-        await _activateReaderMode(activeTab);
+        if (_readerControlsVisible && _readerTabId == activeTab.id) {
+          _exitReaderMode();
+        } else {
+          await _activateReaderMode(activeTab);
+        }
         break;
       case 'picker':
         await _startElementPicker(activeTab);
@@ -556,24 +652,65 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     }
   }
 
+  @override
+  void _exitReaderMode() {
+    final targetId = _readerTabId;
+    final originalUrl = _readerOriginalUrl;
+    if (mounted) {
+      setState(() {
+        _readerControlsVisible = false;
+        _readerArticle = null;
+        _readerTabId = null;
+        _readerOriginalUrl = null;
+      });
+    } else {
+      _readerControlsVisible = false;
+      _readerArticle = null;
+      _readerTabId = null;
+      _readerOriginalUrl = null;
+    }
+    if (targetId != null) {
+      final idx = _tabs.indexWhere((t) => t.id == targetId);
+      if (idx != -1 && !_tabs[idx].isDisposed) {
+        final tab = _tabs[idx];
+        if (originalUrl != null && originalUrl.isNotEmpty) {
+          tab.updateUrl(originalUrl);
+          if (idx == _currentTabIndex && !_isFocused) {
+            _urlController.text = originalUrl;
+          }
+          tab.controller
+              ?.loadUrl(urlRequest: URLRequest(url: WebUri(originalUrl)))
+              .catchError((_) => null);
+          return;
+        }
+      }
+    }
+    _goBack();
+  }
+
   Future<void> _activateReaderMode(BrowserTab activeTab) async {
     final settings = context.read<SettingsProvider>();
-    if (activeTab.isHome || activeTab.url.isEmpty) return;
+    if (activeTab.isHome || activeTab.url.isEmpty || activeTab.isDisposed) {
+      return;
+    }
     final isDark = settings.isDarkMode;
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
     final controller = activeTab.controller;
     if (controller == null) return;
 
+    final originalUrl = activeTab.url;
     final article = await ReaderModeService.extract(controller);
+    if (!mounted || activeTab.isDisposed) return;
     var ok = false;
     if (article != null && article.content.isNotEmpty) {
       _readerArticle = article;
       _readerTabId = activeTab.id; // Bug #16 fix: store the originating tab ID
+      _readerOriginalUrl = originalUrl;
       _readerTheme = isDark ? 'dark' : 'light';
       ok = await ReaderModeService.rebuildReaderHtml(
         article,
         (htmlUrl) {
-          if (mounted) {
+          if (mounted && !activeTab.isDisposed) {
             activeTab.controller
                 ?.loadUrl(urlRequest: URLRequest(url: WebUri(htmlUrl)))
                 .catchError((e, st) {
@@ -594,6 +731,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         if (!ok) {
           _readerArticle = null;
           _readerTabId = null;
+          _readerOriginalUrl = null;
         }
       });
       ThemedSnackbar.show(
@@ -642,7 +780,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
   void _openFindPanel() {
     if (_currentTabIndex < 0 || _currentTabIndex >= _tabs.length) return;
     final tab = _tabs[_currentTabIndex];
-    if (tab.isHome) return;
+    if (tab.isHome || tab.isDisposed) return;
 
     tab.onFindResultReceived = (activeOrdinal, numberOfMatches, isDoneCounting) {
       if (!mounted) return;
@@ -653,8 +791,6 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     };
 
     final controller = tab.findInteractionController;
-    if (controller == null) return;
-
     final savedQuery = tab.findQuery ?? '';
     setState(() {
       _findPanelVisible = true;
@@ -666,8 +802,73 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
       );
     });
     if (savedQuery.isNotEmpty) {
-      controller.findAll(find: savedQuery);
+      if (controller != null) {
+        try {
+          controller.findAll(find: savedQuery);
+        } catch (_) {}
+      } else {
+        _runJsFindFallback(tab, savedQuery, forward: true);
+      }
     }
+  }
+
+  Future<void> _runJsFindFallback(
+    BrowserTab tab,
+    String query, {
+    required bool forward,
+  }) async {
+    if (!mounted || tab.isDisposed || tab.controller == null) return;
+    if (query.isEmpty) {
+      try {
+        await tab.controller?.evaluateJavascript(
+          source: 'try { window.getSelection()?.removeAllRanges(); } catch(e) {}',
+        );
+      } catch (_) {}
+      return;
+    }
+    try {
+      final res = await tab.controller?.evaluateJavascript(source: '''
+        (function() {
+          try {
+            var q = ${jsonEncode(query)};
+            var text = document.body ? (document.body.innerText || '') : '';
+            var lower = text.toLowerCase();
+            var qLower = q.toLowerCase();
+            var count = 0;
+            if (qLower.length > 0) {
+              var pos = 0;
+              while ((pos = lower.indexOf(qLower, pos)) !== -1) {
+                count++;
+                pos += qLower.length;
+                if (count >= 999) break;
+              }
+            }
+            var found = window.find ? window.find(q, false, ${!forward}, true, false, false, false) : false;
+            return JSON.stringify({ count: count, found: !!found });
+          } catch (e) {
+            return '';
+          }
+        })();
+      ''');
+      if (!mounted || tab.isDisposed || !_findPanelVisible) return;
+      final raw = res?.toString() ?? '';
+      if (raw.isNotEmpty && raw != 'null') {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final count = (decoded['count'] as num?)?.toInt() ?? 0;
+        setState(() {
+          _findMatchCount = count;
+          if (count == 0) {
+            _findActiveMatch = 0;
+          } else if (_findActiveMatch == 0) {
+            _findActiveMatch = 1;
+          } else {
+            _findActiveMatch = forward
+                ? (_findActiveMatch % count) + 1
+                : ((_findActiveMatch - 2 + count) % count) + 1;
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -678,6 +879,14 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
       tab.onFindResultReceived = null;
       try {
         tab.findInteractionController?.clearMatches();
+      } catch (_) {}
+      try {
+        tab.controller
+            ?.evaluateJavascript(
+              source:
+                  'try { window.getSelection()?.removeAllRanges(); } catch(e) {}',
+            )
+            .catchError((_) => null);
       } catch (_) {}
     }
     setState(() {
@@ -690,12 +899,17 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
   @override
   void _findNext(bool forward) {
     if (_currentTabIndex < 0 || _currentTabIndex >= _tabs.length) return;
-    final controller = _tabs[_currentTabIndex].findInteractionController;
-    if (controller == null) return;
-    if (_findMatchCount <= 0 && _findTextController.text.trim().isEmpty) return;
-    try {
-      controller.findNext(forward: forward);
-    } catch (_) {}
+    final tab = _tabs[_currentTabIndex];
+    final query = _findTextController.text.trim();
+    if (_findMatchCount <= 0 && query.isEmpty) return;
+    final controller = tab.findInteractionController;
+    if (controller != null) {
+      try {
+        controller.findNext(forward: forward);
+      } catch (_) {}
+    } else {
+      _runJsFindFallback(tab, query, forward: forward);
+    }
   }
 
   @override
@@ -713,6 +927,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
       try {
         controller?.clearMatches();
       } catch (_) {}
+      _runJsFindFallback(tab, '', forward: true);
       setState(() {
         _findMatchCount = 0;
         _findActiveMatch = 0;
@@ -723,9 +938,13 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
       _findMatchCount = 0;
       _findActiveMatch = 0;
     });
-    try {
-      controller?.findAll(find: query);
-    } catch (_) {}
+    if (controller != null) {
+      try {
+        controller.findAll(find: query);
+      } catch (_) {}
+    } else {
+      _runJsFindFallback(tab, query, forward: true);
+    }
   }
 
   /// UX 3.3: Toggles force-dark mode and applies it to every live tab.
@@ -866,6 +1085,17 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     if (!mounted) return;
     var value = (siteSettings.zoomLevel ?? 100.0).clamp(50.0, 200.0).toDouble();
 
+    Future<void> applyLiveZoom(double v) async {
+      if (activeTab.isDisposed) return;
+      try {
+        final currentSettings = await activeTab.controller?.getSettings();
+        if (currentSettings != null) {
+          currentSettings.textZoom = v.round();
+          await activeTab.controller?.setSettings(settings: currentSettings);
+        }
+      } catch (_) {}
+    }
+
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -907,40 +1137,44 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
                     onChanged: (v) {
                       setDialogState(() => value = v);
                     },
-                    onChangeEnd: (v) async {
-                      try {
-                        final currentSettings =
-                            await activeTab.controller?.getSettings();
-                        if (currentSettings != null) {
-                          currentSettings.textZoom = v.round();
-                          await activeTab.controller
-                              ?.setSettings(settings: currentSettings);
-                        }
-                      } catch (_) {}
-                    },
+                    onChangeEnd: applyLiveZoom,
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
                     children: [
                       _ZoomPresetButton(
                         label: '50%',
                         value: 50,
-                        onTap: () => setDialogState(() => value = 50),
+                        onTap: () {
+                          setDialogState(() => value = 50);
+                          applyLiveZoom(50);
+                        },
                       ),
                       _ZoomPresetButton(
                         label: '100%',
                         value: 100,
-                        onTap: () => setDialogState(() => value = 100),
+                        onTap: () {
+                          setDialogState(() => value = 100);
+                          applyLiveZoom(100);
+                        },
                       ),
                       _ZoomPresetButton(
                         label: '150%',
                         value: 150,
-                        onTap: () => setDialogState(() => value = 150),
+                        onTap: () {
+                          setDialogState(() => value = 150);
+                          applyLiveZoom(150);
+                        },
                       ),
                       _ZoomPresetButton(
                         label: '200%',
                         value: 200,
-                        onTap: () => setDialogState(() => value = 200),
+                        onTap: () {
+                          setDialogState(() => value = 200);
+                          applyLiveZoom(200);
+                        },
                       ),
                     ],
                   ),
@@ -973,14 +1207,22 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     }
   }
 
-  /// UX 3.12: Captures the visible page and saves it as a PNG.
+  /// UX 3.12: Captures the visible page (or full page) and saves it as a PNG.
   Future<void> _capturePage(BrowserTab activeTab) async {
     if (_capturingPage || activeTab.isHome) return;
     final settings = _settings;
     final isDark = settings.isDarkMode;
     setState(() => _capturingPage = true);
     try {
-      final bytes = await activeTab.controller?.takeScreenshot();
+      final controller = activeTab.controller;
+      if (controller == null) {
+        throw Exception('WebView not initialized');
+      }
+      final bytes = await ScreenshotService.capturePage(
+        controller,
+        isIncognito: activeTab.isIncognito,
+        allowIncognito: true,
+      );
       if (bytes == null || bytes.isEmpty) {
         throw Exception('screenshot returned empty');
       }
@@ -1133,7 +1375,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     }
   }
 
-  /// UX 3.20: Keyboard shortcuts (desktop only): Ctrl+T/W/L/R/F/D/H, Alt+Left/Right.
+  /// UX 3.20: Keyboard shortcuts (desktop only): Ctrl+T/W/L/R/F/D/H, Ctrl+Shift+T, Ctrl+Tab, F5, Escape, Alt+Left/Right.
   @override
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (!_shortcutsActive || event is! KeyDownEvent) {
@@ -1142,12 +1384,54 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     final hw = HardwareKeyboard.instance;
     final isCtrl = hw.isControlPressed || hw.isMetaPressed;
     final isAlt = hw.isAltPressed;
+    final isShift = hw.isShiftPressed;
+    final logical = event.logicalKey;
+
+    if (logical == LogicalKeyboardKey.escape) {
+      if (_isPickerModeActive) {
+        final active = (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length)
+            ? _tabs[_currentTabIndex]
+            : null;
+        _cancelElementPicker(active);
+        return KeyEventResult.handled;
+      }
+      if (_findPanelVisible) {
+        _closeFindPanel();
+        return KeyEventResult.handled;
+      }
+      if (_focusNode.hasFocus) {
+        _focusNode.unfocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    if (logical == LogicalKeyboardKey.f5) {
+      if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
+        final tab = _tabs[_currentTabIndex];
+        if (!tab.isHome) _safeReloadTab(tab);
+      }
+      return KeyEventResult.handled;
+    }
 
     if (!isCtrl && !isAlt) return KeyEventResult.ignored;
 
-    final logical = event.logicalKey;
     if (isCtrl) {
+      if (logical == LogicalKeyboardKey.tab) {
+        _switchToTabRelative(isShift ? -1 : 1);
+        return KeyEventResult.handled;
+      }
       if (logical == LogicalKeyboardKey.keyT) {
+        if (isShift && _recentlyClosedTabs.isNotEmpty) {
+          final closed = _recentlyClosedTabs.removeAt(0);
+          _openInNewTab(
+            closed.url,
+            isIncognito: closed.isIncognito,
+            switchToTab: true,
+            origin: TabOrigin.userDirect,
+          );
+          return KeyEventResult.handled;
+        }
         _newTabViaShortcut();
         return KeyEventResult.handled;
       }
@@ -1180,13 +1464,13 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
       }
     }
 
-    if (isAlt) {
+    if (isAlt && !_focusNode.hasFocus) {
       if (logical == LogicalKeyboardKey.arrowLeft) {
-        _tabManager.activeTab?.controller?.goBack();
+        _goBack();
         return KeyEventResult.handled;
       }
       if (logical == LogicalKeyboardKey.arrowRight) {
-        _tabManager.activeTab?.controller?.goForward();
+        _goForward();
         return KeyEventResult.handled;
       }
     }
@@ -1214,6 +1498,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
       _recordClosedTab(tab);
       // TabManager handles removal, index recalculation, disposal, and saving.
       _tabManager.closeTab(tab.id);
+      _updateLruOrder();
     });
     final active = _tabs[_currentTabIndex];
     _urlController.text = active.isHome ? '' : active.url;

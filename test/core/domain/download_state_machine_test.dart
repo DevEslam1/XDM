@@ -25,7 +25,6 @@ DownloadTask createDummyTask({
     localFilePath: localFilePath,
     tempFilePath: tempFilePath,
     threadCount: 4,
-    chunks: const [0.0],
     createdAt: DateTime.now(),
     updatedAt: DateTime.now(),
   );

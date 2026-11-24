@@ -24,7 +24,6 @@ void main() {
         localFilePath: '/downloads/Sample Video.mp4',
         tempFilePath: '/downloads/Sample Video.mp4.xdm',
         threadCount: 4,
-        chunks: const [0.5, 0.5, 0.5, 0.5],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -55,7 +54,6 @@ void main() {
         localFilePath: '/downloads/Music Video.mp4',
         tempFilePath: '/downloads/Music Video.mp4.xdm',
         threadCount: 4,
-        chunks: const [1.0, 1.0, 1.0, 1.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -108,7 +106,6 @@ void main() {
         localFilePath: '/downloads/Podcast.mp4',
         tempFilePath: '/downloads/Podcast.mp4.xdm',
         threadCount: 2,
-        chunks: const [1.0, 1.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

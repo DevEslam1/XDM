@@ -241,7 +241,6 @@ void main() {
         'fileSize': 100,
         'speed': 2.5,
         'eta': 5,
-        'chunks': [0.1, 0.2],
         'fileName': 'f',
         'supportsResume': true,
         'statusMessage': 's',
@@ -269,7 +268,6 @@ void main() {
       });
       expect(selectedCycle.downloadedBytes, 10);
       expect(selectedCycle.speed, 2.5);
-      expect(selectedCycle.chunks, [0.1, 0.2]);
       expect(selectedCycle.chunkDetails, hasLength(1));
       expect(selectedCycle.cycleState, CycleState.downloading);
       expect(selectedCycle.pauseReason, PauseReason.user);

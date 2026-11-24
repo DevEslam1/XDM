@@ -9,8 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import '../helpers/fake_services.dart';
 import '../helpers/test_helpers.dart';
 
-/// A DownloadProvider whose task list is provided directly, avoiding the heavy
-/// async `load()` pipeline (journal replay + disk reconciliation).
 class _StaticTasksProvider extends DownloadProvider {
   _StaticTasksProvider({
     required DatabaseService database,
@@ -32,15 +30,19 @@ class _StaticTasksProvider extends DownloadProvider {
 }
 
 class _FakeHistoryDb extends FakeDatabaseService {
-  _FakeHistoryDb(this.entries);
+  _FakeHistoryDb(this.entries, {this.shouldThrowOnLoad = false});
 
   final List<Map<String, dynamic>> entries;
+  bool shouldThrowOnLoad;
 
   @override
   Future<List<Map<String, dynamic>>> loadBrowserHistory({
     int? max,
     String? searchQuery,
   }) async {
+    if (shouldThrowOnLoad) {
+      throw Exception('DB failure');
+    }
     if (searchQuery == null || searchQuery.trim().isEmpty) {
       return List<Map<String, dynamic>>.from(entries);
     }
@@ -100,9 +102,13 @@ void main() {
     WidgetTester tester, {
     _FakeHistoryDb? database,
     DownloadProvider? provider,
+    Size viewport = const Size(1200, 2000),
+    FakeViewPadding viewInsets = FakeViewPadding.zero,
+    Locale? locale,
   }) async {
-    tester.view.physicalSize = const Size(1200, 2000);
+    tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1.0;
+    tester.view.viewInsets = viewInsets;
     addTearDown(tester.view.reset);
 
     final db = database ?? _FakeHistoryDb([]);
@@ -110,6 +116,7 @@ void main() {
       child: const BrowserHistorySheet(),
       databaseService: db,
       downloadProvider: provider ?? createMockDownloadProvider(db: db),
+      locale: locale,
     ));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
@@ -164,7 +171,8 @@ void main() {
     expect(find.text('No downloads yet'), findsOneWidget);
   });
 
-  testWidgets('searching filters entries', (tester) async {
+  testWidgets('searching filters entries and clear button resets immediately',
+      (tester) async {
     await pumpSheet(tester, database: _FakeHistoryDb(_historyEntries()));
 
     await tester.enterText(find.byType(TextField).first, 'flutter');
@@ -174,6 +182,10 @@ void main() {
     expect(find.text('Flutter Docs'), findsOneWidget);
     expect(find.text('Example Site'), findsNothing);
 
+    await tester.tap(find.byIcon(Icons.cancel_rounded));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Example Site'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -194,16 +206,52 @@ void main() {
     expect(db.entries, isEmpty);
   });
 
-  testWidgets('deleting a single entries item', (tester) async {
+  testWidgets('deleting via button and swiping Dismissible does not throw',
+      (tester) async {
     final db = _FakeHistoryDb(_historyEntries());
     await pumpSheet(tester, database: db);
 
     expect(find.text('Example Site'), findsOneWidget);
 
+    // Swipe Dismissible end-to-start to verify synchronous list removal
+    await tester.drag(
+      find.byKey(const ValueKey('history_item_1')),
+      const Offset(-500, 0),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(db.entries.length, 2);
+
+    // Delete via button
     await tester.tap(find.byIcon(Icons.close_rounded).last);
     await tester.pump(const Duration(milliseconds: 200));
+    expect(db.entries.length, 1);
+  });
 
-    expect(db.entries.length, 2);
+  testWidgets('renders error state with Retry when DB throws', (tester) async {
+    final db = _FakeHistoryDb(_historyEntries(), shouldThrowOnLoad: true);
+    await pumpSheet(tester, database: db);
+
+    expect(find.text('Unable to load browsing history'), findsOneWidget);
+
+    db.shouldThrowOnLoad = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Example Site'), findsOneWidget);
+  });
+
+  testWidgets('landscape viewport with open soft keyboard does not overflow',
+      (tester) async {
+    await pumpSheet(
+      tester,
+      database: _FakeHistoryDb(_historyEntries()),
+      viewport: const Size(640, 360),
+      viewInsets: const FakeViewPadding(bottom: 180),
+    );
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('export action is triggered', (tester) async {

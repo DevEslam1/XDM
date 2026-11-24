@@ -68,5 +68,19 @@ void main() {
       expect(e.directory, '/tmp');
       expect(e.toString(), 'StatePersistenceException: cannot write');
     });
+
+    test('HtmlInsteadOfMediaException default + custom message', () {
+      const def = HtmlInsteadOfMediaException();
+      expect(def, isA<Exception>());
+      expect(def.message, 'HTML_INSTEAD_OF_MEDIA');
+      expect(def.toString(), 'HtmlInsteadOfMediaException: HTML_INSTEAD_OF_MEDIA');
+
+      const custom = HtmlInsteadOfMediaException('login wall returned HTML');
+      expect(custom.message, 'login wall returned HTML');
+      expect(
+        custom.toString(),
+        'HtmlInsteadOfMediaException: login wall returned HTML',
+      );
+    });
   });
 }

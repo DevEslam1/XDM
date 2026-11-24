@@ -18,7 +18,7 @@ DownloadTask makeTask({
   String localFilePath = 'C:/Downloads/file.bin',
   String tempFilePath = 'C:/Downloads/file.bin.dmxpart',
   int threadCount = 1,
-  List<double> chunks = const [0.0],
+  List<ChunkDetail>? chunkDetails,
   String? mergedAudioUrl,
   int audioSize = 0,
   int audioDownloadedBytes = 0,
@@ -40,7 +40,7 @@ DownloadTask makeTask({
     localFilePath: localFilePath,
     tempFilePath: tempFilePath,
     threadCount: threadCount,
-    chunks: chunks,
+    chunkDetails: chunkDetails,
     createdAt: now,
     updatedAt: now,
     mergedAudioUrl: mergedAudioUrl,
@@ -232,7 +232,12 @@ void main() {
       final task = makeTask(
         id: 'task_chunks_1',
         threadCount: 2,
-        chunks: [1.0, 1.0, 0.5, 0.5], // 4 chunks, total 3.0 progress
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 249, downloaded: 250, size: 250, ratio: 1.0),
+          ChunkDetail(index: 1, start: 250, end: 499, downloaded: 250, size: 250, ratio: 1.0),
+          ChunkDetail(index: 2, start: 500, end: 749, downloaded: 125, size: 250, ratio: 0.5),
+          ChunkDetail(index: 3, start: 750, end: 999, downloaded: 125, size: 250, ratio: 0.5),
+        ], // 4 chunks, total 3.0 progress
       );
 
       final sanitized = task.sanitizedChunks;
@@ -244,7 +249,12 @@ void main() {
       final task2 = makeTask(
         id: 'task_chunks_2',
         threadCount: 2,
-        chunks: [0.2, 0.4, 0.0, 0.0], // total 0.6 progress
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 249, downloaded: 50, size: 250, ratio: 0.2),
+          ChunkDetail(index: 1, start: 250, end: 499, downloaded: 100, size: 250, ratio: 0.4),
+          ChunkDetail(index: 2, start: 500, end: 749, downloaded: 0, size: 250, ratio: 0.0),
+          ChunkDetail(index: 3, start: 750, end: 999, downloaded: 0, size: 250, ratio: 0.0),
+        ], // total 0.6 progress
       );
       final sanitized2 = task2.sanitizedChunks;
       expect(sanitized2.length, equals(2));

@@ -43,7 +43,10 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
             showRail: false,
             radius: DmxTokens.radiusXl,
             child: Padding(
-              padding: const EdgeInsets.all(DmxTokens.spaceLg),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
               child: Selector<DownloadProvider, _StatsData>(
                 selector: (_, p) => _StatsData(
                   speed: p.currentDownloadSpeedFormatted,
@@ -55,6 +58,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                   totalBytes: p.totalDownloadedBytes,
                   hasActive:
                       p.downloadingTasksCount > 0 || p.queuedTasksCount > 0,
+                  statusFilter: p.statusFilter,
                 ),
                 builder: (context, data, _) {
                   final healthColor = data.failed > 0
@@ -65,6 +69,14 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                       : (data.hasActive
                           ? L10n.of(context, 'stats_active_short')
                           : 'IDLE');
+
+                  void toggleFilter(String target) {
+                    triggerHaptic(context.read<SettingsProvider>());
+                    final p = context.read<DownloadProvider>();
+                    p.setStatusFilter(
+                      p.statusFilter == target ? 'All' : target,
+                    );
+                  }
 
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,9 +98,9 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                       style: TextStyle(
                                         color: secClr,
                                         fontFamily: 'Space Grotesk',
-                                        fontSize: 10,
+                                        fontSize: 9.5,
                                         fontWeight: FontWeight.w700,
-                                        letterSpacing: 1.0,
+                                        letterSpacing: 0.9,
                                       ),
                                     ),
                                     const SizedBox(width: DmxTokens.spaceSm),
@@ -127,7 +139,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                             style: TextStyle(
                                               color: healthColor,
                                               fontFamily: 'Space Grotesk',
-                                              fontSize: 9,
+                                              fontSize: 8.5,
                                               fontWeight: FontWeight.w700,
                                               letterSpacing: 0.5,
                                             ),
@@ -137,7 +149,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 3),
                                 Row(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.baseline,
@@ -154,10 +166,10 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                               .textTheme
                                               .displayMedium
                                               ?.copyWith(
-                                            fontSize: 24,
+                                            fontSize: 21,
                                             fontWeight: FontWeight.w800,
                                             color: accentClr,
-                                            letterSpacing: -0.5,
+                                            letterSpacing: -0.4,
                                             fontFeatures: const [
                                               FontFeature.tabularFigures(),
                                             ],
@@ -166,7 +178,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                       ),
                                     ),
                                     if (data.totalBytes > 0) ...[
-                                      const SizedBox(width: 10),
+                                      const SizedBox(width: 8),
                                       Flexible(
                                         child: Text(
                                           formatBytes(
@@ -176,7 +188,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                           overflow: TextOverflow.ellipsis,
                                           style: AppTheme.dataStyle(
                                             isDark: isDark,
-                                            size: 11.5,
+                                            size: 11,
                                             weight: FontWeight.w600,
                                             color: secClr,
                                           ),
@@ -203,11 +215,11 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                         ],
                       ),
 
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       Divider(color: dividerClr, height: 1.0),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 9),
 
-                      // Compact telemetry metric chips row
+                      // Compact interactive telemetry metric chips row
                       Row(
                         children: [
                           Expanded(
@@ -216,42 +228,52 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                               value: '${data.active}',
                               color: accentClr,
                               isDark: isDark,
+                              isSelected: data.statusFilter == 'Downloading',
+                              onTap: () => toggleFilter('Downloading'),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           Expanded(
                             child: _MetricTile(
                               title: L10n.of(context, 'stats_queued_short'),
                               value: '${data.queued}',
                               color: violetClr,
                               isDark: isDark,
+                              isSelected: false,
+                              onTap: () => toggleFilter('Downloading'),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           Expanded(
                             child: _MetricTile(
                               title: L10n.of(context, 'stats_completed_short'),
                               value: '${data.completed}',
                               color: greenClr,
                               isDark: isDark,
+                              isSelected: data.statusFilter == 'Completed',
+                              onTap: () => toggleFilter('Completed'),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           Expanded(
                             child: _MetricTile(
                               title: L10n.of(context, 'stats_paused_short'),
                               value: '${data.paused}',
                               color: amberClr,
                               isDark: isDark,
+                              isSelected: data.statusFilter == 'Paused',
+                              onTap: () => toggleFilter('Paused'),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           Expanded(
                             child: _MetricTile(
                               title: L10n.of(context, 'stats_failed_short'),
                               value: '${data.failed}',
                               color: redClr,
                               isDark: isDark,
+                              isSelected: data.statusFilter == 'Failed',
+                              onTap: () => toggleFilter('Failed'),
                             ),
                           ),
                         ],
@@ -299,11 +321,11 @@ class _ToggleAllActionButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             onTap: onTap,
             child: Container(
-              width: 48,
-              height: 48,
+              width: 42,
+              height: 42,
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(13),
                 border: Border.all(
                   color: color.withValues(alpha: 0.28),
                   width: 0.9,
@@ -312,7 +334,7 @@ class _ToggleAllActionButton extends StatelessWidget {
               child: Icon(
                 hasActive ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 color: color,
-                size: 22,
+                size: 21,
               ),
             ),
           ),
@@ -327,12 +349,16 @@ class _MetricTile extends StatelessWidget {
   final String value;
   final Color color;
   final bool isDark;
+  final bool isSelected;
+  final VoidCallback? onTap;
 
   const _MetricTile({
     required this.title,
     required this.value,
     required this.color,
     required this.isDark,
+    this.isSelected = false,
+    this.onTap,
   });
 
   @override
@@ -344,72 +370,93 @@ class _MetricTile extends StatelessWidget {
     final labelClr =
         isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary;
 
-    final tileBg = isZero
-        ? (isDark
-            ? Colors.white.withValues(alpha: 0.03)
-            : Colors.black.withValues(alpha: 0.025))
-        : color.withValues(alpha: isDark ? 0.10 : 0.08);
-    final tileBorder = isZero
-        ? (isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle)
-        : color.withValues(alpha: isDark ? 0.25 : 0.22);
+    final tileBg = isSelected
+        ? color.withValues(alpha: isDark ? 0.20 : 0.14)
+        : (isZero
+            ? (isDark
+                ? Colors.white.withValues(alpha: 0.03)
+                : Colors.black.withValues(alpha: 0.025))
+            : color.withValues(alpha: isDark ? 0.10 : 0.08));
+    final tileBorder = isSelected
+        ? color.withValues(alpha: isDark ? 0.55 : 0.45)
+        : (isZero
+            ? (isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle)
+            : color.withValues(alpha: isDark ? 0.25 : 0.22));
 
     return Semantics(
+      button: onTap != null,
+      selected: isSelected,
       container: true,
       label: '$title: $value',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        decoration: BoxDecoration(
-          color: tileBg,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-          border: Border.all(color: tileBorder, width: 0.7),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+          child: AnimatedContainer(
+            duration: AppTheme.motionFast,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            decoration: BoxDecoration(
+              color: tileBg,
+              borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+              border: Border.all(
+                color: tileBorder,
+                width: isSelected ? 1.0 : 0.7,
+              ),
+            ),
+            child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isZero ? mutedClr.withValues(alpha: 0.45) : color,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      value,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        fontFamily: 'Space Grotesk',
-                        color: isZero ? mutedClr : primaryClr,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isZero && !isSelected
+                            ? mutedClr.withValues(alpha: 0.45)
+                            : color,
                       ),
                     ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            fontFamily: 'Space Grotesk',
+                            color: isSelected
+                                ? color
+                                : (isZero ? mutedClr : primaryClr),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: isSelected ? color : (isZero ? mutedClr : labelClr),
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.3,
+                    fontFamily: 'Space Grotesk',
                   ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                 ),
               ],
             ),
-            const SizedBox(height: 3),
-            Text(
-              title,
-              style: TextStyle(
-                color: isZero ? mutedClr : labelClr,
-                fontSize: 9,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.3,
-                fontFamily: 'Space Grotesk',
-              ),
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -425,6 +472,7 @@ class _StatsData {
   final int paused;
   final int totalBytes;
   final bool hasActive;
+  final String statusFilter;
 
   const _StatsData({
     required this.speed,
@@ -435,6 +483,7 @@ class _StatsData {
     required this.paused,
     required this.totalBytes,
     required this.hasActive,
+    required this.statusFilter,
   });
 
   @override
@@ -449,7 +498,8 @@ class _StatsData {
           failed == other.failed &&
           paused == other.paused &&
           totalBytes == other.totalBytes &&
-          hasActive == other.hasActive;
+          hasActive == other.hasActive &&
+          statusFilter == other.statusFilter;
 
   @override
   int get hashCode => Object.hash(
@@ -461,5 +511,6 @@ class _StatsData {
         paused,
         totalBytes,
         hasActive,
+        statusFilter,
       );
 }

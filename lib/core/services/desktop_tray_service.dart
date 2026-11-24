@@ -4,9 +4,9 @@ import 'dart:io';
 
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tray_manager/legacy.dart';
+import 'package:tray_manager/tray_manager.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
-import 'package:window_manager/legacy.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'background_service.dart';
 import 'database_service.dart';

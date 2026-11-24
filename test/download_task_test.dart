@@ -23,7 +23,6 @@ void main() {
         tempFilePath: 'D:/Downloads/sample.zip.dmxpart',
         errorMessage: 'Previous error',
         threadCount: 4,
-        chunks: const [0.2, 0.3, 0.4, 0.5],
         createdAt: now,
         updatedAt: now,
         completedAt: completed,
@@ -38,7 +37,6 @@ void main() {
       expect(restored.localFilePath, task.localFilePath);
       expect(restored.tempFilePath, task.tempFilePath);
       expect(restored.threadCount, 4);
-      expect(restored.chunks, task.chunks);
       expect(restored.supportsResume, isTrue);
       expect(restored.completedAt, completed);
       expect(restored.downloadPageUrl, 'https://example.com/download-page');
@@ -58,7 +56,6 @@ void main() {
         localFilePath: '/tmp/video.mp4',
         tempFilePath: '/tmp/video.mp4.tmp',
         threadCount: 1,
-        chunks: const [0.5],
         createdAt: now,
         updatedAt: now,
         statusMessage: 'Merging video and audio...',
@@ -117,7 +114,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
       );
@@ -140,7 +136,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
         statusMessage: 'Merging...',
@@ -164,7 +159,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
         statusMessage: 'Merging...',
@@ -192,7 +186,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
         errorMessage: 'Some error',
@@ -220,7 +213,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [1.0],
         createdAt: now,
         updatedAt: now,
         statusMessage: 'Merging video and audio...',
@@ -252,7 +244,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.5],
         createdAt: now,
         updatedAt: now,
         statusMessage: 'Merging...',
@@ -281,7 +272,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.5],
         createdAt: now,
         updatedAt: now,
         statusMessage: 'Merging...',
@@ -314,7 +304,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.5],
         createdAt: now,
         updatedAt: now,
       );
@@ -336,7 +325,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [1.0],
         createdAt: now,
         updatedAt: now,
       );
@@ -358,7 +346,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
       );
@@ -450,7 +437,6 @@ void main() {
         errorMessage: 'err',
         statusMessage: 'msg',
         threadCount: 4,
-        chunks: const [0.5, 0.5],
         createdAt: now,
         updatedAt: now,
         completedAt: now,
@@ -487,7 +473,6 @@ void main() {
       expect(copy.errorMessage, task.errorMessage);
       expect(copy.statusMessage, task.statusMessage);
       expect(copy.threadCount, task.threadCount);
-      expect(copy.chunks, task.chunks);
       expect(copy.completedAt, task.completedAt);
       expect(copy.scheduledAt, task.scheduledAt);
       expect(copy.supportsResume, task.supportsResume);
@@ -520,7 +505,6 @@ void main() {
         errorMessage: 'err',
         statusMessage: 'msg',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: now,
         updatedAt: now,
         completedAt: now,
@@ -657,13 +641,13 @@ void main() {
       expect(task.updatedAt, isA<DateTime>());
     });
 
-    test('fromMap normalizes chunk count to threadCount', () {
+    test('fromMap ignores legacy chunks key without altering threadCount', () {
       final baseMap = <String, dynamic>{
         'id': 'chunks1',
         'fileName': 'c.zip',
         'url': 'https://example.com/c.zip',
         'fileSize': 100,
-        'downloadedBytes': 0,
+        'downloadedBytes': 25,
         'speed': 0,
         'category': 'Other',
         'status': 'queued',
@@ -682,25 +666,19 @@ void main() {
         'pausedByUser': false,
       };
 
-      // Fewer chunks than threadCount -> pad
       final map1 = Map<String, dynamic>.from(baseMap)
         ..['threadCount'] = 4
         ..['chunks'] = [0.1, 0.2];
       final task1 = DownloadTask.fromMap(map1);
       expect(task1.threadCount, 4);
-      expect(task1.chunks.length, 4);
-      expect(task1.chunks, [0.1, 0.2, 0.0, 0.0]);
+      expect(task1.sanitizedChunks, [0.25, 0.25, 0.25, 0.25]);
 
-      // More chunks than threadCount -> redistribute total progress
       final map2 = Map<String, dynamic>.from(baseMap)
         ..['threadCount'] = 2
         ..['chunks'] = [0.1, 0.2, 0.3, 0.4];
       final task2 = DownloadTask.fromMap(map2);
       expect(task2.threadCount, 2);
-      expect(task2.chunks.length, 2);
-      // Overall progress (sum / stored chunk count = 1.0 / 4 = 0.25) is
-      // preserved by spreading it evenly across the new thread count.
-      expect(task2.chunks, [0.25, 0.25]);
+      expect(task2.sanitizedChunks, [0.25, 0.25]);
     });
   });
 
@@ -725,7 +703,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [1.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -771,7 +748,6 @@ void main() {
         localFilePath: '',
         tempFilePath: '',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         torrentFiles: [

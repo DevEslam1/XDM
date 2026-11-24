@@ -5,9 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('Sprint 1 & 2 Audit Fixes', () {
-    test('C1 — DownloadTask.fromMap chunk mismatch preserves overall progress',
-        () {
-      // 4 chunks at 50% = total sum 2.0. With threadCount=2, each chunk should be 2.0 / 4 = 0.5 (50%)
+    test('C1 — DownloadTask.fromMap ignores legacy chunks gracefully', () {
       final mapNtoM = {
         'id': 'c1-task-1',
         'fileName': 'test.bin',
@@ -20,17 +18,15 @@ void main() {
         'localFilePath': '/tmp/test.bin',
         'tempFilePath': '/tmp/test.bin.dmxpart',
         'threadCount': 2,
-        'chunks': [0.5, 0.5, 0.5, 0.5], // rawChunks length = 4, threadCount = 2
+        'chunks': [0.5, 0.5, 0.5, 0.5],
         'createdAt': 100000,
         'updatedAt': 100000,
       };
 
       final task1 = DownloadTask.fromMap(mapNtoM);
-      expect(task1.chunks.length, equals(2));
-      expect(task1.chunks[0], equals(0.5));
-      expect(task1.chunks[1], equals(0.5));
+      expect(task1.threadCount, equals(2));
+      expect(task1.sanitizedChunks, equals([0.5, 0.5]));
 
-      // NaN and Infinity chunk values are sanitized to 0.0
       final mapNaN = {
         'id': 'c1-task-2',
         'fileName': 'test.bin',
@@ -49,9 +45,8 @@ void main() {
       };
 
       final task2 = DownloadTask.fromMap(mapNaN);
-      expect(task2.chunks.length, equals(2));
-      expect(task2.chunks[0], equals(0.0));
-      expect(task2.chunks[1], equals(0.0));
+      expect(task2.threadCount, equals(2));
+      expect(task2.sanitizedChunks, equals([0.0, 0.0]));
     });
 
     test(

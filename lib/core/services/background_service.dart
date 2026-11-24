@@ -581,26 +581,38 @@ class BackgroundService {
         for (final t in activeTasks) {
           if (!t.isTorrent && t.tempFilePath.isNotEmpty) {
             try {
-              final state = TransferState(
-                url: t.url,
-                totalSize: t.fileSize,
-                threadCount: t.threadCount,
-                chunks: t.chunks.asMap().entries.map((e) {
-                  final chunkSize = t.fileSize > 0 && t.threadCount > 0
-                      ? (t.fileSize / t.threadCount).round()
-                      : 0;
-                  final start = e.key * chunkSize;
-                  final end = (e.key == t.threadCount - 1 && t.fileSize > 0)
-                      ? t.fileSize - 1
-                      : start + chunkSize - 1;
-                  return ChunkState(
-                    start: start,
-                    end: end,
-                    downloaded: (e.value * (end - start + 1)).round(),
-                  );
-                }).toList(),
-                status: DmxStateStatus.paused,
-              );
+              final existingState =
+                  await StateStore.load(t.tempFilePath, taskId: t.id);
+              final TransferState state;
+              if (existingState != null) {
+                existingState.status = DmxStateStatus.paused;
+                state = existingState;
+              } else {
+                final ratios = t.sanitizedChunks;
+                final count = ratios.length;
+                final chunkSize = t.fileSize > 0 && count > 0
+                    ? (t.fileSize / count).round()
+                    : 0;
+                state = TransferState(
+                  url: t.url,
+                  totalSize: t.fileSize,
+                  threadCount: t.threadCount,
+                  chunks: ratios.asMap().entries.map((e) {
+                    final start = e.key * chunkSize;
+                    final end = (e.key == count - 1 && t.fileSize > 0)
+                        ? t.fileSize - 1
+                        : start + chunkSize - 1;
+                    return ChunkState(
+                      start: start,
+                      end: end,
+                      downloaded: end >= start
+                          ? (e.value * (end - start + 1)).round()
+                          : 0,
+                    );
+                  }).toList(),
+                  status: DmxStateStatus.paused,
+                );
+              }
               await StateStore.save(t.tempFilePath, state,
                   durable: true, taskId: t.id);
             } catch (_) {}

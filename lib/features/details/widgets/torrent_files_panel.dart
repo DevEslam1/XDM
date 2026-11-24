@@ -833,7 +833,7 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
         AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: false);
 
     return RepaintBoundary(
-      key: ValueKey('$name:$downloadedBytes:$selected'),
+      key: ValueKey('torrent_file_${index}_$name'),
       child: Padding(
         padding: EdgeInsetsDirectional.only(start: indent, bottom: 8),
         child: Container(

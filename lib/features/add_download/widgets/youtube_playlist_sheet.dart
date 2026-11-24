@@ -29,7 +29,30 @@ class PlaylistDownloadResult {
 
 class YoutubePlaylistSheet extends StatefulWidget {
   final String playlistUrl;
-  const YoutubePlaylistSheet({super.key, required this.playlistUrl});
+  @visibleForTesting
+  final Future<Map<String, dynamic>?> Function(
+    String url, {
+    dynamic pageToken,
+    int pageSize,
+  })? fetchPlaylistDetails;
+
+  const YoutubePlaylistSheet({
+    super.key,
+    required this.playlistUrl,
+    this.fetchPlaylistDetails,
+  });
+
+  /// Normalizes raw playlist video entries so every entry has an explicit
+  /// boolean `'selected'` flag (defaulting to `true`), keeping UI rows,
+  /// `_selectedCount`, and batch download selection in exact agreement.
+  static List<Map<String, dynamic>> normalizeVideos(List? rawVideos) {
+    if (rawVideos == null) return <Map<String, dynamic>>[];
+    return rawVideos.map((e) {
+      final map = Map<String, dynamic>.from(e as Map);
+      map['selected'] = (map['selected'] as bool?) ?? true;
+      return map;
+    }).toList();
+  }
   static bool _isShowing = false;
   static Future<PlaylistDownloadResult?> show(
     BuildContext context,
@@ -115,16 +138,15 @@ class _YoutubePlaylistSheetState extends State<YoutubePlaylistSheet> {
     if (_searchQuery.isNotEmpty) return;
     setState(() => _isLoadingMore = true);
     try {
-      final details = await YoutubeService.getPlaylistDetails(
+      final fetcher =
+          widget.fetchPlaylistDetails ?? YoutubeService.getPlaylistDetails;
+      final details = await fetcher(
         widget.playlistUrl,
         pageToken: _nextPageToken,
       );
       if (!mounted) return;
-      final videos = List<Map<String, dynamic>>.from(
-        (details?['videos'] as List?)?.map(
-              (e) => Map<String, dynamic>.from(e as Map),
-            ) ??
-            [],
+      final videos = YoutubePlaylistSheet.normalizeVideos(
+        details?['videos'] as List?,
       );
       setState(() {
         _videos.addAll(videos);
@@ -152,17 +174,16 @@ class _YoutubePlaylistSheetState extends State<YoutubePlaylistSheet> {
 
   Future<void> _fetchPlaylist() async {
     try {
-      final details = await YoutubeService.getPlaylistDetails(
+      final fetcher =
+          widget.fetchPlaylistDetails ?? YoutubeService.getPlaylistDetails;
+      final details = await fetcher(
         widget.playlistUrl,
         pageSize: 50,
       );
       if (!mounted) return;
       final info = details?['info'] as Map<String, dynamic>?;
-      final videos = List<Map<String, dynamic>>.from(
-        (details?['videos'] as List?)?.map(
-              (e) => Map<String, dynamic>.from(e as Map),
-            ) ??
-            [],
+      final videos = YoutubePlaylistSheet.normalizeVideos(
+        details?['videos'] as List?,
       );
       final note = details?['note'] as String?;
       setState(() {
@@ -277,7 +298,6 @@ class _YoutubePlaylistSheetState extends State<YoutubePlaylistSheet> {
         localFilePath: p.join(savePath, fileName),
         tempFilePath: p.join(savePath, '.tmp_$fileName'),
         threadCount: settings.defaultThreadCount,
-        chunks: List<double>.filled(settings.defaultThreadCount, 0.0),
         createdAt: now,
         updatedAt: now,
         supportsResume: true,

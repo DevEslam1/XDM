@@ -736,7 +736,7 @@ class _MediaQualitySheetState extends State<MediaQualitySheet> {
             style: TextStyle(
               fontFamily: AppTheme.fontDisplay,
               color: amber,
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.5,
             ),

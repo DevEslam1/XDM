@@ -49,7 +49,6 @@ DownloadTask makeTask({
     localFilePath: '/tmp/$fileName',
     tempFilePath: '/tmp/$fileName.tmp',
     threadCount: 4,
-    chunks: const [0.0],
     createdAt: createdAt ?? DateTime.now(),
     updatedAt: DateTime.now(),
   );

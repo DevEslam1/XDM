@@ -63,7 +63,6 @@ void main() {
         localFilePath: '/tmp/file.zip',
         tempFilePath: '/tmp/file.zip.dmx',
         threadCount: 4,
-        chunks: [],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         supportsResume: true,

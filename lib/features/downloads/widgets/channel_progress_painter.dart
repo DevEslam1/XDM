@@ -43,7 +43,7 @@ class ChannelProgressPainter extends CustomPainter {
             : (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue));
 
     // Neutral, balanced track so any status accent reads clearly in light & dark.
-    final trackColor = (isDark ? Colors.white : Colors.black)
+    final trackColor = AppTheme.textPrimaryOf(isDark)
         .withValues(alpha: isDark ? 0.08 : 0.07);
     final trackPaint = Paint()
       ..color = trackColor
@@ -65,7 +65,7 @@ class ChannelProgressPainter extends CustomPainter {
         ..color = accent
         ..style = PaintingStyle.fill;
       final highlightPaint = Paint()
-        ..color = Colors.white.withValues(alpha: isDark ? 0.16 : 0.24)
+        ..color = AppTheme.textPrimary.withValues(alpha: isDark ? 0.16 : 0.24)
         ..style = PaintingStyle.fill;
 
       for (int i = 0; i < count; i++) {

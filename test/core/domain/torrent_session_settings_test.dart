@@ -18,6 +18,40 @@ void main() {
       expect(s.diskCacheSizeBytes, 64 * 1024 * 1024);
     });
 
+    test('default constructor does not assert on out-of-bounds values', () {
+      const s = TorrentSessionSettings(
+        torrentConnectionsLimit: 0,
+        downloadRateLimitKbps: -1,
+        uploadRateLimitKbps: -2,
+        shareRatioLimit: -0.5,
+        maxSeedingTimeMinutes: -10,
+        diskCacheSizeBytes: 0,
+      );
+      expect(s.torrentConnectionsLimit, 0);
+      expect(s.downloadRateLimitKbps, -1);
+      expect(s.uploadRateLimitKbps, -2);
+      expect(s.shareRatioLimit, -0.5);
+      expect(s.maxSeedingTimeMinutes, -10);
+      expect(s.diskCacheSizeBytes, 0);
+    });
+
+    test('validated factory accepts exact boundary values', () {
+      final s = TorrentSessionSettings.validated(
+        torrentConnectionsLimit: 1,
+        downloadRateLimitKbps: 0,
+        uploadRateLimitKbps: 0,
+        shareRatioLimit: 0.0,
+        maxSeedingTimeMinutes: 0,
+        diskCacheSizeBytes: 1,
+      );
+      expect(s.torrentConnectionsLimit, 1);
+      expect(s.downloadRateLimitKbps, 0);
+      expect(s.uploadRateLimitKbps, 0);
+      expect(s.shareRatioLimit, 0.0);
+      expect(s.maxSeedingTimeMinutes, 0);
+      expect(s.diskCacheSizeBytes, 1);
+    });
+
     test('validated factory accepts valid values', () {
       final s = TorrentSessionSettings.validated(
         enableDht: false,
@@ -37,9 +71,13 @@ void main() {
       expect(s.sequentialDownload, isTrue);
     });
 
-    test('validated factory throws on invalid values', () {
+    test('validated factory throws ArgumentError on invalid values', () {
       expect(
         () => TorrentSessionSettings.validated(torrentConnectionsLimit: 0),
+        throwsArgumentError,
+      );
+      expect(
+        () => TorrentSessionSettings.validated(torrentConnectionsLimit: -5),
         throwsArgumentError,
       );
       expect(
@@ -55,11 +93,47 @@ void main() {
         throwsArgumentError,
       );
       expect(
+        () => TorrentSessionSettings.validated(shareRatioLimit: double.nan),
+        throwsArgumentError,
+      );
+      expect(
         () => TorrentSessionSettings.validated(maxSeedingTimeMinutes: -1),
         throwsArgumentError,
       );
       expect(
         () => TorrentSessionSettings.validated(diskCacheSizeBytes: 0),
+        throwsArgumentError,
+      );
+      expect(
+        () => TorrentSessionSettings.validated(diskCacheSizeBytes: -1024),
+        throwsArgumentError,
+      );
+    });
+
+    test('copyWith validates bounds via validated factory', () {
+      const base = TorrentSessionSettings();
+      expect(
+        () => base.copyWith(torrentConnectionsLimit: 0),
+        throwsArgumentError,
+      );
+      expect(
+        () => base.copyWith(downloadRateLimitKbps: -1),
+        throwsArgumentError,
+      );
+      expect(
+        () => base.copyWith(uploadRateLimitKbps: -1),
+        throwsArgumentError,
+      );
+      expect(
+        () => base.copyWith(shareRatioLimit: -0.01),
+        throwsArgumentError,
+      );
+      expect(
+        () => base.copyWith(maxSeedingTimeMinutes: -1),
+        throwsArgumentError,
+      );
+      expect(
+        () => base.copyWith(diskCacheSizeBytes: 0),
         throwsArgumentError,
       );
     });

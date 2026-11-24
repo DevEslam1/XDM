@@ -91,7 +91,6 @@ void main() {
       localFilePath: '${tempDir.path}/video.mp4',
       tempFilePath: tempPath,
       threadCount: 1,
-      chunks: const [1.0],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );

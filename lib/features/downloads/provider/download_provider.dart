@@ -498,9 +498,12 @@ class DownloadProvider extends ChangeNotifier
                     fileSize: state.totalSize > 0
                         ? state.totalSize
                         : reconciled.fileSize,
-                    chunks: state.chunks.isNotEmpty
-                        ? state.chunkRatios
-                        : reconciled.chunks,
+                    chunkDetails: state.chunks.isNotEmpty
+                        ? DownloadOrchestrator.chunkDetailsFromTransferChunks(
+                            state.chunks,
+                          )
+                        : null,
+                    clearChunkDetails: state.chunks.isEmpty,
                   );
                   if (state.downloadedBytes > 0) {
                     DiagnosticService.instance.recordTelemetryAlert(
@@ -542,13 +545,6 @@ class DownloadProvider extends ChangeNotifier
                       ? restoredSize
                       : restoredDone,
                   torrentFiles: restoredFiles,
-                  chunks: buildChunks(
-                    task.threadCount > 0 ? task.threadCount : 1,
-                    restoredSize,
-                    resolvedComplete && restoredSize > 0
-                        ? restoredSize
-                        : restoredDone,
-                  ),
                   status: resolvedComplete
                       ? DownloadStatus.completed
                       : reconciled.status,
@@ -909,15 +905,6 @@ class DownloadProvider extends ChangeNotifier
                     tasksModified = true;
                   }
                 } else {
-                  List<double>? updatedChunks;
-                  final count = task.threadCount > 0 ? task.threadCount : 1;
-                  if (status.piecesTotal > 0 && status.piecesHave >= 0) {
-                    final overallRatio =
-                        (status.piecesHave / status.piecesTotal)
-                            .clamp(0.0, 1.0);
-                    updatedChunks = List.filled(count, overallRatio);
-                  }
-
                   List<Map<String, dynamic>>? updatedFiles;
                   int selectedFileDownloaded = 0;
                   int selectedFilesTotal = 0;
@@ -1028,7 +1015,6 @@ class DownloadProvider extends ChangeNotifier
                     totalPieces: status.piecesTotal > 0
                         ? status.piecesTotal
                         : task.totalPieces,
-                    chunks: updatedChunks ?? task.chunks,
                     torrentFiles: updatedFiles ?? task.torrentFiles,
                     clearStatusMessage: clearCheckMsg,
                   );
@@ -1238,7 +1224,7 @@ class DownloadProvider extends ChangeNotifier
                   t.downloadedBytes < t.fileSize) {
                 final snapped = t.copyWith(
                   downloadedBytes: t.fileSize,
-                  chunks: List<double>.filled(t.threadCount, 1.0),
+                  clearChunkDetails: true,
                 );
                 _tasks[updatedIdx] = snapped;
                 _taskIndex[taskId] = snapped;
@@ -1328,7 +1314,7 @@ class DownloadProvider extends ChangeNotifier
     }
     await _setTask(task.copyWith(
       threadCount: threadCount,
-      chunks: List<double>.filled(threadCount, 0.0),
+      clearChunkDetails: true,
       downloadedBytes: isZeroProgress ? task.downloadedBytes : 0,
       status: isZeroProgress ? task.status : DownloadStatus.paused,
     ));
@@ -1445,7 +1431,6 @@ class DownloadProvider extends ChangeNotifier
       localFilePath: '$effectiveSavePath/$uniqueName',
       tempFilePath: '$effectiveSavePath/$uniqueName.dmxpart',
       threadCount: threads,
-      chunks: List<double>.filled(threads, 0.0),
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       scheduledAt: scheduledAt,
@@ -1624,7 +1609,7 @@ class DownloadProvider extends ChangeNotifier
               status: DownloadStatus.completed,
               fileSize: finalLen,
               downloadedBytes: finalLen,
-              chunks: List<double>.filled(liveToPause.threadCount, 1.0),
+              clearChunkDetails: true,
               speed: 0,
               clearEta: true,
               clearError: true,
@@ -1650,9 +1635,11 @@ class DownloadProvider extends ChangeNotifier
         fileSize: (durableState != null && durableState.totalSize > 0)
             ? durableState.totalSize
             : liveToPause.fileSize,
-        chunks: (durableState != null && durableState.chunks.isNotEmpty)
-            ? durableState.chunkRatios
-            : liveToPause.chunks,
+        chunkDetails: (durableState != null && durableState.chunks.isNotEmpty)
+            ? DownloadOrchestrator.chunkDetailsFromTransferChunks(
+                durableState.chunks,
+              )
+            : null,
         speed: 0,
         clearEta: true,
         pausedByUser: reason == PauseReason.userRequested,
@@ -1715,9 +1702,11 @@ class DownloadProvider extends ChangeNotifier
         fileSize: (durableState != null && durableState.totalSize > 0)
             ? durableState.totalSize
             : task.fileSize,
-        chunks: (durableState != null && durableState.chunks.isNotEmpty)
-            ? durableState.chunkRatios
-            : task.chunks,
+        chunkDetails: (durableState != null && durableState.chunks.isNotEmpty)
+            ? DownloadOrchestrator.chunkDetailsFromTransferChunks(
+                durableState.chunks,
+              )
+            : null,
         clearError: true,
         clearFailureCategory: true,
         clearRecoveryHint: true,
@@ -1834,10 +1823,7 @@ class DownloadProvider extends ChangeNotifier
           status: DownloadStatus.paused,
           downloadedBytes: 0,
           torrentFiles: resetFiles,
-          chunks: List<double>.filled(
-            live.threadCount > 0 ? live.threadCount : 1,
-            0.0,
-          ),
+          clearChunkDetails: true,
           clearTorrentId: true,
           resumeDataSaved: false,
           pausedByUser: true,
@@ -1920,7 +1906,7 @@ class DownloadProvider extends ChangeNotifier
       await _setTask(live.copyWith(
         status: DownloadStatus.paused,
         downloadedBytes: 0,
-        chunks: List<double>.filled(live.threadCount, 0.0),
+        clearChunkDetails: true,
         pausedByUser: true,
         pauseReason: PauseReason.userRequested,
         isCancelled: false,
@@ -1942,9 +1928,11 @@ class DownloadProvider extends ChangeNotifier
         fileSize: (durableState != null && durableState.totalSize > 0)
             ? durableState.totalSize
             : live.fileSize,
-        chunks: (durableState != null && durableState.chunks.isNotEmpty)
-            ? durableState.chunkRatios
-            : live.chunks,
+        chunkDetails: (durableState != null && durableState.chunks.isNotEmpty)
+            ? DownloadOrchestrator.chunkDetailsFromTransferChunks(
+                durableState.chunks,
+              )
+            : null,
         pausedByUser: true,
         pauseReason: PauseReason.userRequested,
         isCancelled: false,
@@ -2000,9 +1988,11 @@ class DownloadProvider extends ChangeNotifier
           fileSize: durableState.totalSize > 0
               ? durableState.totalSize
               : live.fileSize,
-          chunks: durableState.chunks.isNotEmpty
-              ? durableState.chunkRatios
-              : live.chunks,
+          chunkDetails: durableState.chunks.isNotEmpty
+              ? DownloadOrchestrator.chunkDetailsFromTransferChunks(
+                  durableState.chunks,
+                )
+              : null,
           speed: 0,
           clearEta: true,
         ));
@@ -2179,9 +2169,7 @@ class DownloadProvider extends ChangeNotifier
         videoStreamSize: shouldResetProgress ? 0 : updated.videoStreamSize,
         audioDownloadedBytes:
             shouldResetProgress ? 0 : updated.audioDownloadedBytes,
-        chunks: shouldResetProgress
-            ? List.filled(updated.threadCount, 0.0)
-            : updated.chunks,
+        clearChunkDetails: shouldResetProgress,
         failureCategory: null,
         clearFailureCategory: true,
         errorMessage: null,
@@ -2261,12 +2249,6 @@ class DownloadProvider extends ChangeNotifier
   @override
   int effectiveSpeedLimit() =>
       _settingsProvider.effectiveSpeedLimitBytesPerSecond;
-  @override
-  List<double> buildChunks(int count, int size, int bytes) => count <= 0
-      ? const []
-      : size <= 0
-          ? List.filled(count, 0.0)
-          : List.filled(count, (bytes / size).clamp(0.0, 1.0));
   @override
   ({int total, List<Map<String, dynamic>>? files}) scanExistingTorrentData(
           String p, List<Map<String, dynamic>>? f) =>
@@ -2373,9 +2355,11 @@ class DownloadProvider extends ChangeNotifier
       fileSize: (durableState != null && durableState.totalSize > 0)
           ? durableState.totalSize
           : current.fileSize,
-      chunks: (durableState != null && durableState.chunks.isNotEmpty)
-          ? durableState.chunkRatios
-          : current.chunks,
+      chunkDetails: (durableState != null && durableState.chunks.isNotEmpty)
+          ? DownloadOrchestrator.chunkDetailsFromTransferChunks(
+              durableState.chunks,
+            )
+          : null,
       updatedAt: DateTime.now(),
       clearError: true,
       clearFailureCategory: true,
@@ -2504,9 +2488,7 @@ class DownloadProvider extends ChangeNotifier
       downloadedBytes: deleteTempFiles ? 0 : taskNow.downloadedBytes,
       audioDownloadedBytes: deleteTempFiles ? 0 : taskNow.audioDownloadedBytes,
       audioProgress: deleteTempFiles ? 0.0 : taskNow.audioProgress,
-      chunks: deleteTempFiles
-          ? List.filled(taskNow.threadCount, 0.0)
-          : taskNow.chunks,
+      clearChunkDetails: deleteTempFiles,
       status: DownloadStatus.queued,
       errorMessage: null,
       updatedAt: DateTime.now(),

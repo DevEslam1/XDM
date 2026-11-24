@@ -87,7 +87,6 @@ DownloadTask _torrent(
     localFilePath: '/d/$id',
     tempFilePath: '/d/$id.dmxpart',
     threadCount: 2,
-    chunks: const [0.0, 0.0],
     createdAt: now,
     updatedAt: now,
     completedAt: completedAt,

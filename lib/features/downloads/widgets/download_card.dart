@@ -256,7 +256,8 @@ Color _statusColor(DownloadStatus status, bool isDark) {
       isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
     DownloadStatus.downloading =>
       isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
-    DownloadStatus.paused => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
+    DownloadStatus.paused =>
+      isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
     DownloadStatus.completed =>
       isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
     DownloadStatus.failed => isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
@@ -1045,15 +1046,17 @@ class _TelemetryStrip extends StatelessWidget {
       );
     }
 
-    // FIX-AUDIT-C3: Update speed text for paused/queued/merging/failed
-    final speedText = switch (task.status) {
-      DownloadStatus.queued => 'Queued',
-      DownloadStatus.paused => 'Paused',
+    // Only show live throughput / active-stage text in the strip; static
+    // statuses (Paused / Queued / Failed) are already shown in the badge above.
+    final String? speedText = switch (task.status) {
       DownloadStatus.downloading => task.speedFormatted,
       DownloadStatus.completed =>
-        seeding ? '${formatBytes(effectiveSeedingSpeed)}/s' : 'Done',
-      DownloadStatus.failed => '—',
+        seeding ? '${formatBytes(effectiveSeedingSpeed)}/s' : null,
       DownloadStatus.merging => 'Merging…',
+      DownloadStatus.queued ||
+      DownloadStatus.paused ||
+      DownloadStatus.failed =>
+        null,
     };
 
     return RepaintBoundary(
@@ -1084,16 +1087,18 @@ class _TelemetryStrip extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Text(
-              speedText,
-              style: AppTheme.dataStyle(
-                isDark: isDark,
-                size: 11,
-                weight: FontWeight.w600,
-                color: mutedClr,
+            if (speedText != null) ...[
+              const SizedBox(width: 8),
+              Text(
+                speedText,
+                style: AppTheme.dataStyle(
+                  isDark: isDark,
+                  size: 11,
+                  weight: FontWeight.w600,
+                  color: mutedClr,
+                ),
               ),
-            ),
+            ],
             const SizedBox(width: 8),
             protoBadge,
           ],
@@ -1121,13 +1126,15 @@ class _ChunkedProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (task.hasUnknownSize || task.isIndeterminate) {
-      final trackColor = (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue)
-          .withValues(alpha: isDark ? 0.15 : 0.12);
+      final isActivelyRunning = task.status == DownloadStatus.downloading ||
+          task.status == DownloadStatus.merging;
+      final trackColor = color.withValues(alpha: isDark ? 0.14 : 0.12);
       return ClipRRect(
         borderRadius: BorderRadius.circular(4),
         child: SizedBox(
           height: 8,
           child: LinearProgressIndicator(
+            value: isActivelyRunning ? null : task.progress.clamp(0.0, 1.0),
             backgroundColor: trackColor,
             valueColor: AlwaysStoppedAnimation<Color>(color),
             minHeight: 8,
@@ -2809,9 +2816,12 @@ class _TorrentFileListSectionState extends State<_TorrentFileListSection>
                   style: AppTheme.microLabel(isDark: widget.isDark, size: 8),
                 ),
               ),
-              ...visible.map(
-                (f) => _TorrentFileRow(
-                  file: f,
+              ...visible.asMap().entries.map(
+                (entry) => _TorrentFileRow(
+                  key: ValueKey(
+                    'torrent_file_row_${entry.key}_${entry.value['name'] ?? ''}',
+                  ),
+                  file: entry.value,
                   isDark: widget.isDark,
                   accent: widget.accent,
                   isChecking: isChecking, // FIX-B10
@@ -2916,6 +2926,7 @@ class _TorrentFileRow extends StatelessWidget {
   final bool isChecking; // FIX-B10
 
   const _TorrentFileRow({
+    super.key,
     required this.file,
     required this.isDark,
     required this.accent,

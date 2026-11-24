@@ -1,6 +1,7 @@
 import 'package:dmx/core/app_theme.dart';
 import 'package:dmx/core/services/subscription/subscription_service.dart';
 import 'package:dmx/features/settings/provider/settings_provider.dart';
+import 'package:dmx/features/subscription/screens/subscription_screen.dart';
 import 'package:dmx/features/subscription/widgets/paywall_bottom_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,9 +34,6 @@ void main() {
       ],
       child: MaterialApp(
         theme: ThemeData.dark(),
-        routes: {
-          '/subscription': (_) => const Scaffold(body: Text('SUBSCRIPTION')),
-        },
         home: home ??
             Scaffold(
               body: PaywallBottomSheet(
@@ -104,7 +102,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.text('SUBSCRIPTION'), findsOneWidget);
+      expect(find.byType(SubscriptionScreen), findsOneWidget);
     });
   });
 
@@ -136,7 +134,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
-      expect(find.text('SUBSCRIPTION'), findsOneWidget);
+      expect(find.byType(SubscriptionScreen), findsOneWidget);
     });
   });
 }

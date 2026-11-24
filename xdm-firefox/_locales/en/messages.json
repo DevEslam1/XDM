@@ -1,10 +1,26 @@
 {
   "extensionName": {
-    "message": "XDM Download Redirect",
+    "message": "DMX Download Redirect",
     "description": "Name of the extension"
   },
   "extensionDescription": {
-    "message": "Redirect all browser downloads to XDM app",
+    "message": "Redirect browser downloads and magnet links to the DMX app",
     "description": "Description of the extension"
+  },
+  "toggleInterceptLabel": {
+    "message": "Intercept downloads",
+    "description": "Master toggle label in popup"
+  },
+  "toggleAllLabel": {
+    "message": "Intercept ALL files",
+    "description": "Selective vs all-files toggle label"
+  },
+  "toggleAllHint": {
+    "message": "Off = media, archives & large files only",
+    "description": "Hint explaining selective interception mode"
+  },
+  "sendCurrentUrlBtn": {
+    "message": "Send Current Tab URL to DMX",
+    "description": "Button to send active tab URL to DMX"
   }
 }

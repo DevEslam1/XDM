@@ -19,7 +19,7 @@ DownloadTask _task({
   FailureCategory? failureCategory,
   String? recoveryHint,
   int threadCount = 2,
-  List<double> chunks = const [0.0, 0.0],
+  List<ChunkDetail>? chunkDetails,
   DateTime? createdAt,
   DateTime? updatedAt,
   DateTime? completedAt,
@@ -91,7 +91,7 @@ DownloadTask _task({
     failureCategory: failureCategory,
     recoveryHint: recoveryHint,
     threadCount: threadCount,
-    chunks: chunks,
+    chunkDetails: chunkDetails,
     createdAt: createdAt ?? now,
     updatedAt: updatedAt ?? now,
     completedAt: completedAt,
@@ -161,7 +161,12 @@ DownloadTask _fullTask() => _task(
       failureCategory: FailureCategory.network,
       recoveryHint: 'retry',
       threadCount: 4,
-      chunks: const [0.1, 0.2, 0.3, 0.4],
+      chunkDetails: const [
+        ChunkDetail(index: 0, start: 0, end: 99, downloaded: 10, size: 100, ratio: 0.1),
+        ChunkDetail(index: 1, start: 100, end: 199, downloaded: 20, size: 100, ratio: 0.2),
+        ChunkDetail(index: 2, start: 200, end: 299, downloaded: 30, size: 100, ratio: 0.3),
+        ChunkDetail(index: 3, start: 300, end: 399, downloaded: 40, size: 100, ratio: 0.4),
+      ],
       supportsResume: true,
       speedLimitKbps: 100,
       seedingEnabled: true,
@@ -247,7 +252,10 @@ void main() {
       final builder = _fullTask().toBuilder()
         ..status = DownloadStatus.completed
         ..downloadedBytes = 4096
-        ..chunks = [1.0, 1.0]
+        ..chunkDetails = const [
+          ChunkDetail(index: 0, start: 0, end: 499, downloaded: 500, size: 500, ratio: 1.0),
+          ChunkDetail(index: 1, start: 500, end: 999, downloaded: 500, size: 500, ratio: 1.0),
+        ]
         ..torrentFiles = [
           {'name': 'z.bin', 'length': 1, 'selected': true},
         ]
@@ -258,7 +266,8 @@ void main() {
       final built = builder.build();
       expect(built.status, DownloadStatus.completed);
       expect(built.downloadedBytes, 4096);
-      expect(built.chunks, [1.0, 1.0]);
+      expect(built.chunkDetails, hasLength(2));
+      expect(built.chunkDetails!.every((c) => c.ratio == 1.0), isTrue);
       expect(built.torrentFiles, hasLength(1));
       expect(built.mirrorUrls, ['https://m2']);
       expect(built.customHeaders, {'A': 'B'});
@@ -268,9 +277,11 @@ void main() {
     test('fromTask does not alias the source lists/maps', () {
       final task = _fullTask();
       final builder = task.toBuilder();
-      builder.chunks = [0.9, 0.9];
+      builder.chunkDetails = const [
+        ChunkDetail(index: 0, start: 0, end: 99, downloaded: 90, size: 100, ratio: 0.9),
+      ];
       builder.customHeaders = {'changed': 'yes'};
-      expect(task.chunks, isNot([0.9, 0.9]));
+      expect(task.chunkDetails, hasLength(4));
       expect(task.customHeaders, isNot({'changed': 'yes'}));
     });
   });
@@ -405,37 +416,17 @@ void main() {
       );
     });
 
-    test('pads chunks when fewer than threadCount', () {
-      final restored = DownloadTask.fromMap({
-        'status': 'downloading',
-        'chunks': [0.5],
-        'threadCount': 3,
-      });
-      expect(restored.chunks, [0.5, 0.0, 0.0]);
-    });
-
-    test('redistributes chunks when more than threadCount', () {
+    test('ignores legacy chunks list in map cleanly', () {
       final restored = DownloadTask.fromMap({
         'status': 'downloading',
         'chunks': [0.2, 0.4, 0.6, 0.8],
         'threadCount': 2,
-      });
-      expect(restored.chunks, hasLength(2));
-      expect(restored.chunks[0], closeTo(0.5, 1e-9));
-      expect(restored.chunks[1], closeTo(0.5, 1e-9));
-    });
-
-    test('uses byte ratio when chunk list is empty and threadCount negative',
-        () {
-      final restored = DownloadTask.fromMap({
-        'status': 'downloading',
-        'chunks': <double>[],
-        'threadCount': -1,
         'downloadedBytes': 25,
         'fileSize': 100,
       });
-      expect(restored.chunks, hasLength(1));
-      expect(restored.chunks.first, closeTo(0.25, 1e-9));
+      expect(restored.threadCount, 2);
+      expect(restored.chunkDetails, isNull);
+      expect(restored.sanitizedChunks, [0.25, 0.25]);
     });
 
     test('derives torrent file aggregates from the file list', () {
@@ -487,7 +478,8 @@ void main() {
       expect(restored.status, DownloadStatus.paused);
       expect(restored.seedingLimitKbps, 500);
       expect(restored.videoStreamSize, 0);
-      expect(restored.chunks, [0.0]);
+      expect(restored.threadCount, 1);
+      expect(restored.sanitizedChunks, [0.0]);
     });
 
     test('negative videoStreamSize is clamped to zero', () {
@@ -690,30 +682,58 @@ void main() {
       expect(t.combinedTotalSize, 0);
     });
 
-    test('originalThreadCount prefers chunk count', () {
-      expect(_task(threadCount: 8, chunks: [0.0, 0.0]).originalThreadCount, 2);
+    test('originalThreadCount prefers chunkDetails count', () {
       expect(
-        _task(threadCount: 8, chunks: const []).originalThreadCount,
+        _task(
+          threadCount: 8,
+          chunkDetails: const [
+            ChunkDetail(index: 0, start: 0, end: 99, downloaded: 0, size: 100, ratio: 0.0),
+            ChunkDetail(index: 1, start: 100, end: 199, downloaded: 0, size: 100, ratio: 0.0),
+          ],
+        ).originalThreadCount,
+        2,
+      );
+      expect(
+        _task(threadCount: 8).originalThreadCount,
         8,
       );
     });
 
     test('sanitizedChunks handles every length relationship', () {
-      final equal = _task(threadCount: 2, chunks: [0.3, 0.6]);
+      final equal = _task(
+        threadCount: 2,
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 99, downloaded: 30, size: 100, ratio: 0.3),
+          ChunkDetail(index: 1, start: 100, end: 199, downloaded: 60, size: 100, ratio: 0.6),
+        ],
+      );
       expect(equal.sanitizedChunks, [0.3, 0.6]);
 
       final empty = _task(
         threadCount: 2,
-        chunks: const [],
         fileSize: 100,
         downloadedBytes: 50,
       );
       expect(empty.sanitizedChunks, [0.5, 0.5]);
 
-      final fewer = _task(threadCount: 3, chunks: [0.2], fileSize: 100);
+      final fewer = _task(
+        threadCount: 3,
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 99, downloaded: 20, size: 100, ratio: 0.2),
+        ],
+        fileSize: 100,
+      );
       expect(fewer.sanitizedChunks, [0.2, 0.2, 0.2]);
 
-      final more = _task(threadCount: 2, chunks: [0.1, 0.2, 0.3, 0.4]);
+      final more = _task(
+        threadCount: 2,
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 99, downloaded: 10, size: 100, ratio: 0.1),
+          ChunkDetail(index: 1, start: 100, end: 199, downloaded: 20, size: 100, ratio: 0.2),
+          ChunkDetail(index: 2, start: 200, end: 299, downloaded: 30, size: 100, ratio: 0.3),
+          ChunkDetail(index: 3, start: 300, end: 399, downloaded: 40, size: 100, ratio: 0.4),
+        ],
+      );
       expect(more.sanitizedChunks, [0.5, 0.5]);
     });
 
@@ -883,7 +903,13 @@ void main() {
     });
 
     test('core and progressSnapshot mirror the task', () {
-      final t = _task(threadCount: 2, chunks: [0.5, 1.0]);
+      final t = _task(
+        threadCount: 2,
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 499, downloaded: 250, size: 500, ratio: 0.5),
+          ChunkDetail(index: 1, start: 500, end: 999, downloaded: 500, size: 500, ratio: 1.0),
+        ],
+      );
       expect(t.core.id, t.id);
       expect(t.progressRatio, closeTo(t.progress, 1e-9));
       expect(t.progressSnapshot.totalChunks, 2);

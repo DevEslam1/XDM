@@ -24,7 +24,6 @@ void main() {
         localFilePath: '/downloads/$id.zip',
         tempFilePath: '/downloads/$id.zip.tmp',
         threadCount: 2,
-        chunks: const [0.0, 0.0],
         createdAt: now,
         updatedAt: now,
       );

@@ -118,7 +118,6 @@ class FakeIDownloadEngine implements IDownloadEngine {
           speed: (totalBytes / (simulatedDownloadDelay.inMilliseconds / 1000))
               .clamp(0, 100000000),
           eta: (simulatedDownloadDelay.inMilliseconds / 1000).round(),
-          chunks: List.filled(simulatedChunkCount, i / steps),
         ));
       }
     } else if (simulateInstantCompletion) {
@@ -127,7 +126,6 @@ class FakeIDownloadEngine implements IDownloadEngine {
         fileSize: totalBytes,
         speed: 1024 * 1024 * 5,
         eta: 0,
-        chunks: List.filled(simulatedChunkCount, 1.0),
       ));
     }
 
@@ -142,16 +140,14 @@ class FakeIDownloadEngine implements IDownloadEngine {
     required int totalBytes,
     double speed = 1024 * 1024,
     int? eta,
-    List<double>? chunks,
+    List<ChunkDetail>? chunkDetails,
   }) {
-    final progressVal =
-        totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
     onProgress(DownloadProgress(
       downloadedBytes: downloadedBytes,
       fileSize: totalBytes,
       speed: speed,
       eta: eta,
-      chunks: chunks ?? List.filled(simulatedChunkCount, progressVal),
+      chunkDetails: chunkDetails,
     ));
   }
 

@@ -488,6 +488,7 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
     );
   }
 
+  @override
   void _showDetectedMediaSheet(BuildContext context, String tabId) {
     final settings = _settings;
     final isDark = settings.isDarkMode;
@@ -719,14 +720,18 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
           initialJs: _customJs,
           initialCss: _customCss,
           onSave: (js, css) async {
-            setState(() {
-              _customJs = js;
-              _customCss = css;
-            });
+            if (mounted) {
+              setState(() {
+                _customJs = js;
+                _customCss = css;
+              });
+            }
             final prefs = await SharedPreferences.getInstance();
             await prefs.setString('browser_custom_js', js);
             await prefs.setString('browser_custom_css', css);
-            if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
+            if (mounted &&
+                _currentTabIndex >= 0 &&
+                _currentTabIndex < _tabs.length) {
               _injectCustomJsCss(_tabs[_currentTabIndex]);
             }
           },
@@ -863,7 +868,6 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
         localFilePath: filePath,
         tempFilePath: '',
         threadCount: 1,
-        chunks: [1.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         completedAt: DateTime.now(),
@@ -926,7 +930,7 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
           title: Text(
             isRtl ? 'ماذا تريد تحميل؟' : 'What do you want to download?',
             style: TextStyle(
-                color: isDark ? Colors.white : Colors.black87,
+                color: AppTheme.textPrimaryOf(isDark),
                 fontSize: 16,
                 fontWeight: FontWeight.bold),
           ),
@@ -935,20 +939,23 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                 ? 'هذا الرابط يحتوي على فيديو وقائمة تشغيل.'
                 : 'This link contains both a single video and a playlist.',
             style: TextStyle(
-                color: isDark ? Colors.white70 : Colors.black54, fontSize: 13),
+                color: AppTheme.textSecondaryOf(isDark), fontSize: 13),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'video'),
               child: Text(isRtl ? 'فيديو واحد فقط' : 'Single video',
-                  style: const TextStyle(
-                      color: Colors.blue, fontWeight: FontWeight.bold)),
+                  style: TextStyle(
+                      color:
+                          isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+                      fontWeight: FontWeight.bold)),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'playlist'),
               child: Text(isRtl ? 'قائمة التشغيل كاملة' : 'Entire playlist',
-                  style: const TextStyle(
-                      color: Colors.red, fontWeight: FontWeight.bold)),
+                  style: TextStyle(
+                      color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
+                      fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -1035,7 +1042,7 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
     if (_mediaScanFailed[activeTab.id] == true) {
       return _SignalFab(
         heroTag: 'download_fab_${activeTab.id}',
-        color: Colors.orange,
+        color: isDark ? AppTheme.neonOrange : AppTheme.lightNeonOrange,
         icon: Icons.refresh_rounded,
         label: 'Scan failed (retry)',
         pulse: false,
@@ -1053,7 +1060,7 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
         detectedSources.isNotEmpty) {
       return _SignalFab(
         heroTag: 'download_fab_${activeTab.id}',
-        color: Colors.red,
+        color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
         icon: Icons.play_circle_filled,
         label: detectedSources.length > 1
             ? 'Media (${detectedSources.length})'

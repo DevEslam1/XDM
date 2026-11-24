@@ -61,7 +61,6 @@ DownloadTask _task(
     localFilePath: '',
     tempFilePath: '',
     threadCount: 1,
-    chunks: const [0.0],
     createdAt: now,
     updatedAt: now,
     pausedByUser: pausedByUser,

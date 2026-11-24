@@ -31,7 +31,6 @@ void main() {
         cycleState: CycleState.paused,
         seedingEnabled: true,
         threadCount: 1,
-        chunks: const [],
         createdAt: now,
         updatedAt: now,
       );
@@ -64,7 +63,6 @@ void main() {
         status: DownloadStatus.paused,
         seedingEnabled: true,
         threadCount: 1,
-        chunks: const [],
         createdAt: now,
         updatedAt: now,
       );
@@ -97,7 +95,6 @@ void main() {
         pausedByUser: true,
         seedingEnabled: true,
         threadCount: 1,
-        chunks: const [],
         createdAt: now,
         updatedAt: now,
       );

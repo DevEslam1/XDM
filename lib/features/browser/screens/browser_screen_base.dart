@@ -1,5 +1,12 @@
 part of 'browser_screen.dart';
 
+@visibleForTesting
+abstract interface class BrowserScreenDebugState {
+  List<String> get debugLruTabIds;
+  List<String> get debugTabIds;
+  void debugReplaceLruTabIds(List<String> ids);
+}
+
 /// Shared fields, simple getters, and small service instances used across
 /// every mixin that makes up [_BrowserScreenState]. Kept here so all the
 /// split-out mixins (tabs, webview, navigation, etc.) can see the same
@@ -7,7 +14,8 @@ part of 'browser_screen.dart';
 /// per-library, so this only works because everything below is a `part`
 /// of the same library as browser_screen.dart).
 abstract class _BrowserScreenStateBase extends State<BrowserScreen>
-    with HapticHelper, WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with HapticHelper, WidgetsBindingObserver, SingleTickerProviderStateMixin
+    implements BrowserScreenDebugState {
   Timer? _navStateDebounceTimer;
 
   SettingsProvider? _cachedSettings;
@@ -23,6 +31,23 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   final Set<String> _recentDownloadUrls = {};
   final Map<String, Timer> _downloadUrlTimers = {};
+
+  final Set<String> _recentPopupUrls = {};
+  final Map<String, Timer> _popupDedupTimers = {};
+  final Map<String, DateTime> _lastAutoPopupTimePerTab = {};
+  final Set<String> _sessionAllowedPopupHosts = {};
+
+  final Set<String> _sessionAllowedSslHosts = {};
+  final Map<String, Future<bool>> _pendingSslPrompts = {};
+
+  final Map<String, Timer> _backForwardResetTimers = {};
+
+  final Set<OverlayEntry> _activeOverlayEntries = {};
+
+  bool _isFullscreenVideo = false;
+  String? _fullscreenTabId;
+
+  bool _ensureTabsScheduled = false;
 
   HttpClient? _sharedHttpClient;
 
@@ -40,11 +65,29 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
     });
   }
 
+  void _markPopupUrlSeen(String key) {
+    _recentPopupUrls.add(key);
+    _popupDedupTimers[key]?.cancel();
+    _popupDedupTimers[key] = Timer(const Duration(milliseconds: 1500), () {
+      _recentPopupUrls.remove(key);
+      _popupDedupTimers.remove(key);
+    });
+  }
+
   void _disposeTimers() {
     for (final t in _downloadUrlTimers.values) {
       t.cancel();
     }
     _downloadUrlTimers.clear();
+    for (final t in _popupDedupTimers.values) {
+      t.cancel();
+    }
+    _popupDedupTimers.clear();
+    _recentPopupUrls.clear();
+    for (final t in _backForwardResetTimers.values) {
+      t.cancel();
+    }
+    _backForwardResetTimers.clear();
     for (final t in _loadingTimeoutTimers.values) {
       t.cancel();
     }
@@ -89,15 +132,18 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   // Fix #10: Per-tab blocked-ad and blocked-popup counters.
   // Using ValueNotifier per tab so increments in shouldInterceptRequest do NOT call setState.
-  final ValueNotifier<int> _zeroNotifier = ValueNotifier<int>(0);
-
-  String? _zeroNotifierTabId;
-
   final Map<String, ValueNotifier<int>> _blockedAdsNotifiers = {};
 
   final Map<String, int> _blockedAdsPerTab = {};
 
   final Map<String, int> _blockedPopupsPerTab = {};
+
+  ValueNotifier<int> _blockedAdsNotifierFor(String tabId) {
+    return _blockedAdsNotifiers.putIfAbsent(
+      tabId,
+      () => ValueNotifier<int>(_blockedAdsPerTab[tabId] ?? 0),
+    );
+  }
 
   // E13: Tab Suspension/Resume Visual Feedback
   String? _restoringTabId;
@@ -178,8 +224,6 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   bool _lastEffectiveForceDark = false;
 
-  String? _homeReturnUrl;
-
   String? _lastLongPressSheetUrl;
 
   DateTime? _lastLongPressSheetAt;
@@ -197,6 +241,7 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
   ReaderArticle? _readerArticle;
 
   String? _readerTabId;
+  String? _readerOriginalUrl;
   // Bug #16 fix: track the specific tab where reader mode was activated
   bool _readerControlsVisible = false;
 
@@ -358,7 +403,35 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   void _handlePopupMessageForTab(BrowserTab tab, BrowserJsMessage message);
 
+  void _handlePopupRequestForTab(
+    BrowserTab parentTab,
+    String url, {
+    required bool isUserGesture,
+  });
+
   void _handlePickerMessageForTab(BrowserTab tab, BrowserJsMessage message);
+
+  void _cancelElementPicker(BrowserTab? tab);
+
+  Future<void> _enterFullscreenVideo(BrowserTab tab);
+
+  Future<void> _exitFullscreenVideo({bool exitDomFullscreen = false});
+
+  Future<bool> _promptSslTrust(String host, String errorSummary);
+
+  Future<PermissionResponse> _handleWebPermissionRequest(
+    BrowserTab tab,
+    PermissionRequest request,
+  );
+
+  Future<GeolocationPermissionShowPromptResponse> _handleGeolocationPrompt(
+    BrowserTab tab,
+    String origin,
+  );
+
+  void _exitReaderMode();
+
+  void _showDetectedMediaSheet(BuildContext context, String tabId);
 
   void _notifyScriptsInjected();
 
@@ -412,6 +485,23 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
   Future<void> _saveTabs() => _tabManager.saveTabs();
 
   final List<String> _lruTabIds = [];
+
+  @override
+  @visibleForTesting
+  List<String> get debugLruTabIds => List.unmodifiable(_lruTabIds);
+
+  @override
+  @visibleForTesting
+  List<String> get debugTabIds =>
+      _tabs.map((t) => t.id).toList(growable: false);
+
+  @override
+  @visibleForTesting
+  void debugReplaceLruTabIds(List<String> ids) {
+    _lruTabIds
+      ..clear()
+      ..addAll(ids);
+  }
 
   final Map<String, Timer> _loadingTimeoutTimers = {};
   final Map<String, Timer> _stallCheckTimers = {};
@@ -724,6 +814,8 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
     bool isDark,
     bool isRtl,
   ) {
+    final tooltipBg = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
+    final tooltipInk = AppTheme.inkOn(tooltipBg);
     return Positioned(
       bottom: kBottomNavigationBarHeight + 12,
       right: isRtl ? null : 50,
@@ -733,26 +825,25 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
         child: Material(
           elevation: 10,
           borderRadius: BorderRadius.circular(14),
-          color: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+          color: tooltipBg,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.touch_app_rounded,
-                    color: Colors.white, size: 18),
+                Icon(Icons.touch_app_rounded, color: tooltipInk, size: 18),
                 const SizedBox(width: 8),
                 Text(
                   isRtl ? 'اضغط لرؤية جميع التبويبات' : 'Tap to see all tabs',
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: tooltipInk,
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Icon(Icons.close_rounded,
-                    color: Colors.white70, size: 14),
+                Icon(Icons.close_rounded,
+                    color: tooltipInk.withValues(alpha: 0.7), size: 14),
               ],
             ),
           ),

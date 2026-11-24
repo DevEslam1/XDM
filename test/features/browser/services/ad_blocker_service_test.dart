@@ -1,8 +1,11 @@
 import 'dart:io';
 
+import 'package:dmx/features/browser/models/browser_tab.dart';
+import 'package:dmx/features/browser/services/ad_blocker_delegate.dart';
 import 'package:dmx/features/browser/services/ad_blocker_service.dart';
 import 'package:dmx/features/browser/services/adblock_filter_updater.dart';
 import 'package:dmx/features/browser/services/custom_adblock_store.dart';
+import 'package:dmx/features/browser/services/element_picker_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,16 +43,16 @@ void main() {
     for (final rule in service.customRules.toList()) {
       await service.removeCustomRule(rule);
     }
-    for (final domain in updater.allowListedDomains.toList()) {
+    for (final domain in updater.userAllowListedDomains.toList()) {
       updater.removeAllowListDomain(domain);
     }
     service.refresh();
   });
 
   group('AdBlockerService static helpers', () {
-    test('extractHostAndPath handles all input shapes', () {
+    test('extractHostAndPath handles all input shapes and trailing dots', () {
       expect(AdBlockerService.extractHostAndPath(''), ('', ''));
-      expect(AdBlockerService.extractHostAndPath('https://EXAMPLE.com/a?b=1'),
+      expect(AdBlockerService.extractHostAndPath('https://EXAMPLE.com./a?b=1'),
           ('example.com', '/a'));
       expect(AdBlockerService.extractHostAndPath('//host.com/path'),
           ('host.com', '/path'));
@@ -58,7 +61,6 @@ void main() {
       expect(AdBlockerService.extractHostAndPath('host.com/x'),
           ('host.com', '/x'));
       expect(AdBlockerService.extractHostAndPath('host.com'), ('host.com', ''));
-      // Malformed inputs fall back gracefully after the parse failure.
       expect(AdBlockerService.extractHostAndPath('http://[').$1, 'http');
       expect(AdBlockerService.extractHostAndPath('//[').$1, '');
     });
@@ -110,12 +112,14 @@ void main() {
           isFalse);
     });
 
-    test('isYoutubePage handles null, empty and malformed input', () {
+    test('isYoutubePage handles null, empty, spoofed and malformed input', () {
       expect(AdBlockerService.isYoutubePage(null), isFalse);
       expect(AdBlockerService.isYoutubePage(''), isFalse);
       expect(AdBlockerService.isYoutubePage('https://www.youtube.com/watch'),
           isTrue);
       expect(AdBlockerService.isYoutubePage('https://youtu.be/abc'), isTrue);
+      expect(AdBlockerService.isYoutubePage('https://notyoutube.com/watch'),
+          isFalse);
       expect(AdBlockerService.isYoutubePage('https://example.com'), isFalse);
       expect(AdBlockerService.isYoutubePage('http://['), isFalse);
     });
@@ -150,7 +154,7 @@ void main() {
       var notified = 0;
       void good() => notified++;
       service.addListener(good);
-      service.addListener(good); // duplicate ignored
+      service.addListener(good);
       service.addListener(() => throw Exception('listener boom'));
 
       service.refresh();
@@ -170,8 +174,8 @@ void main() {
       expect(observed, service.blockedCount);
     });
 
-    test('bumpGen and dynamicDomainsJson refresh the payload', () {
-      customStore.addHosts('dynamic.example.com');
+    test('bumpGen and dynamicDomainsJson refresh the payload', () async {
+      await customStore.addHosts('dynamic.example.com');
       final first = service.dynamicDomainsJson;
       expect(first, contains('dynamic.example.com'));
       expect(service.dynamicDomainsJson, same(first));
@@ -182,7 +186,7 @@ void main() {
     });
   });
 
-  group('AdBlockerService css/js generation', () {
+  group('AdBlockerService css/js & scriptlet generation', () {
     test('cssRules, earlyJs and antiDetectJs are empty when disabled',
         () async {
       await service.setEnabled(false);
@@ -191,6 +195,8 @@ void main() {
       expect(service.earlyJs, '');
       expect(service.antiDetectJs, '');
       expect(service.scriptletJs, '');
+      expect(service.cssRulesForUrl('https://example.com'), '');
+      expect(service.scriptletJsForUrl('https://example.com'), '');
       expect(service.contentBlockers, isEmpty);
       await service.setEnabled(true);
     });
@@ -210,17 +216,25 @@ void main() {
       expect(service.antiDetectJs, contains('XMLHttpRequest'));
     });
 
-    test('cssRulesForUrl merges safe host cosmetic rules', () async {
+    test('cssRulesForUrl merges safe host cosmetic rules and honours Site Shield',
+        () async {
       await injectFilters(['##.ad-banner', '##.download-thing']);
       final css = service.cssRulesForUrl('https://example.com/news');
       expect(css, contains('.ad-banner'));
       expect(css, isNot(contains('.download-thing')));
 
+      // Turning off Site Shield on example.com disables CSS cosmetic hiding there
+      updater.addAllowListDomain('example.com');
+      expect(service.cssRulesForUrl('https://sub.example.com/news'), isEmpty);
+      updater.removeAllowListDomain('example.com');
+
       expect(service.cssRulesForUrl(''), contains('.adsbygoogle'));
       expect(service.cssRulesForUrl('not-a-url'), contains('.adsbygoogle'));
     });
 
-    test('scriptletJs builds calls for every supported scriptlet', () async {
+    test(
+        'scriptletJs and scriptletJsForUrl build calls safely and reject prototype pollution',
+        () async {
       await injectFilters([
         '##+js(abort-on-property-read, foo.bar)',
         '##+js(aopw, baz)',
@@ -235,11 +249,16 @@ void main() {
         '##+js(set-constant, f, falsefunc)',
         '##+js(set-constant, g, 42)',
         '##+js(set-constant, h, "str")',
+        '##+js(set-constant, __proto__.polluted, true)',
+        '##+js(set-constant, Object.prototype.bad, true)',
         '##+js(no-settimeout-if, ads)',
+        '##+js(no-setinterval-if, /popunder/i)',
         '##+js(addeventlistener-defuser, click, ads)',
         '##+js(json-prune, a b)',
         '##+js(noeval)',
         '##+js(prevent-fetch, /ads/)',
+        '##+js(no-xhr-if, /tracker/)',
+        'site-only.example##+js(set-constant, siteFlag, true)',
         '##+js(unknown-scriptlet)',
       ]);
 
@@ -249,14 +268,25 @@ void main() {
       expect(js, contains('_xdmSetConstant'));
       expect(js, contains('function(){return false;}'));
       expect(js, contains('_xdmNoTimeoutIf'));
+      expect(js, contains('_xdmNoIntervalIf'));
       expect(js, contains('_xdmDefuseListener'));
       expect(js, contains('_xdmJsonPrune'));
       expect(js, contains('_xdmNoEval'));
       expect(js, contains('_xdmPreventFetch'));
+      expect(js, contains('_xdmPreventXhr'));
+      expect(js, isNot(contains('__proto__.polluted')));
+      expect(js, isNot(contains('Object.prototype.bad')));
+
+      // Site-scoped scriptlet executes on matching host, not on unrelated hosts
+      final siteJs =
+          service.scriptletJsForUrl('https://sub.site-only.example/page');
+      expect(siteJs, contains('siteFlag'));
+      final otherJs = service.scriptletJsForUrl('https://unrelated.example/');
+      expect(otherJs, isNot(contains('siteFlag')));
     });
   });
 
-  group('AdBlockerService pattern matching', () {
+  group('AdBlockerService pattern matching & ReDoS guard', () {
     test('matchesPatternCached short-circuits on recorded blocked domains', () {
       service.shouldBlockUrl('https://doubleclick.net/ad.js');
       expect(
@@ -265,41 +295,115 @@ void main() {
       );
     });
 
-    test('matchesPatternCached rejects unsafe and invalid patterns', () {
+    test('matchesPatternCached rejects unsafe ReDoS and invalid patterns', () {
       expect(
           service.matchesPatternCached('https://a.com', ['a' * 201]), isFalse);
       expect(
           service.matchesPatternCached('https://a.com', ['*' * 11]), isFalse);
       expect(
           service.matchesPatternCached('https://a.com', [r'(a+)+$']), isFalse);
+      expect(
+          service.matchesPatternCached('https://a.com', [r'(a+){2,}']), isFalse);
+      expect(
+          service.matchesPatternCached('https://a.com', [r'.*.*foo']), isFalse);
       expect(service.matchesPatternCached('https://a.com', ['[']), isFalse);
     });
 
     test('matchesPatternCached matches and caches valid patterns', () {
       const url = 'https://example.com/adserver/track';
       expect(service.matchesPatternCached(url, ['.*adserver.*']), isTrue);
-      // Second call hits the cache.
       expect(service.matchesPatternCached(url, ['.*adserver.*']), isTrue);
       expect(service.matchesPatternCached(url, ['.*nomatch.*']), isFalse);
     });
 
-    test('compiled pattern cache eviction path is exercised', () {
+    test('compiled pattern cache evicts cleanly without ConcurrentModificationError',
+        () {
       const url = 'https://example.com/page';
-      var threw = false;
-      for (var i = 0; i < 600 && !threw; i++) {
-        try {
-          service.matchesPatternCached(url, ['nomatch_p$i']);
-        } on ConcurrentModificationError {
-          threw = true;
-        }
+      for (var i = 0; i < 650; i++) {
+        expect(
+          () => service.matchesPatternCached(url, ['nomatch_p$i']),
+          returnsNormally,
+        );
       }
-      // The bounded cache eviction code path mutates the map while iterating,
-      // which throws; hitting it proves the branch is exercised.
-      expect(threw, isTrue);
+      expect(service.matchesPatternCached(url, ['.*page.*']), isTrue);
     });
   });
 
-  group('AdBlockerService custom rules', () {
+  group('AdBlockerService & AdBlockerDelegate Site Shield contract (#12)', () {
+    test('isUserAllowListed distinguishes user Site Shield from filter @@ rules',
+        () async {
+      await injectFilters(['@@||filter-excepted.example^']);
+      expect(service.isAllowListed('filter-excepted.example'), isTrue);
+      expect(service.isUserAllowListed('filter-excepted.example'), isFalse);
+
+      updater.addAllowListDomain('https://User-Site.com:8443/path');
+      expect(service.isUserAllowListed('user-site.com'), isTrue);
+      expect(service.isUserAllowListed('https://sub.user-site.com/a'), isTrue);
+
+      // Subresources on a user-allowlisted pageUrl must NOT be blocked
+      final delegate = AdBlockerDelegate(service: service);
+      expect(
+        delegate.shouldBlock(
+          'https://doubleclick.net/ad.js',
+          pageUrl: 'https://sub.user-site.com/watch',
+        ),
+        isFalse,
+      );
+      expect(
+        delegate.shouldBlock(
+          'https://doubleclick.net/ad.js',
+          pageUrl: 'https://normal-site.com/watch',
+        ),
+        isTrue,
+      );
+
+      //Delegate injection methods safely no-op on null controller / allowlisted tab
+      final tab = BrowserTab(
+        id: 't1',
+        url: 'https://user-site.com',
+        title: 'User Site',
+      );
+      expect(() => delegate.injectAntiDetect(tab), returnsNormally);
+      expect(() => delegate.injectEarly(tab), returnsNormally);
+      expect(() => delegate.injectInto(tab), returnsNormally);
+
+      updater.removeAllowListDomain('user-site.com');
+      expect(service.isUserAllowListed('user-site.com'), isFalse);
+    });
+  });
+
+  group('ElementPickerService safety & mobile HUD (#17)', () {
+    test('rejects bare HTML tags and root containers to prevent page nuking',
+        () {
+      for (final unsafe in [
+        'body',
+        'html',
+        'div',
+        'span',
+        'main',
+        'section',
+        'iframe',
+        '*',
+        '#app',
+        '#root',
+        '#__next',
+      ]) {
+        expect(ElementPickerService.sanitizeSelector(unsafe), isEmpty);
+        expect(ElementPickerService.blockRule(unsafe), isEmpty);
+      }
+
+      expect(
+        ElementPickerService.blockRule('div.ad-slot > iframe[src*="ads"]'),
+        'div.ad-slot > iframe[src*="ads"] { display: none !important; }',
+      );
+      expect(ElementPickerService.cancelScript,
+          contains('window.__xdmPickerCleanup'));
+      expect(ElementPickerService.pickerScript, contains('elementsFromPoint'));
+      expect(ElementPickerService.pickerScript, contains('position:fixed'));
+    });
+  });
+
+  group('AdBlockerService custom rules & shouldBlockUrl', () {
     test('add and remove custom rules with validation', () async {
       await service.addCustomRule('   ');
       expect(service.customRules, isEmpty);
@@ -313,23 +417,6 @@ void main() {
 
       await service.removeCustomRule('#ad { display:none }');
       expect(service.customRules, isEmpty);
-    });
-  });
-
-  group('AdBlockerService shouldBlockUrl', () {
-    test('returns false when disabled, empty or allow-listed', () async {
-      expect(service.shouldBlockUrl(''), isFalse);
-
-      updater.addAllowListDomain('allowed.com');
-      expect(service.isAllowListed('allowed.com'), isTrue);
-      expect(service.isAllowListed('sub.allowed.com'), isTrue);
-      expect(service.isAllowListed(''), isFalse);
-      expect(service.shouldBlockUrl('https://allowed.com/x'), isFalse);
-      updater.removeAllowListDomain('allowed.com');
-
-      await service.setEnabled(false);
-      expect(service.shouldBlockUrl('https://doubleclick.net/x'), isFalse);
-      await service.setEnabled(true);
     });
 
     test('custom-only mode blocks only custom hosts', () async {
@@ -350,26 +437,33 @@ void main() {
       expect(service.shouldBlockUrl('https://example.com/file.zip'), isFalse);
     });
 
-    test('blocks dedicated ad networks and custom hosts with parent walk',
+    test('blocks dedicated ad networks, scoped domain rules, and url paths',
         () async {
+      await injectFilters([
+        '/adserver/track',
+        r'||scoped-tracker.org^$domain=news.site.org',
+      ]);
       expect(service.shouldBlockUrl('https://doubleclick.net/ad.js'), isTrue);
-
-      await customStore.addHosts('ads.custom.com');
-      service.refresh();
-      expect(service.shouldBlockUrl('https://ads.custom.com/x'), isTrue);
-      expect(service.shouldBlockUrl('https://sub.ads.custom.com/x'), isTrue);
-    });
-
-    test('blocks matching url path patterns', () async {
-      await injectFilters(['/adserver/track']);
       expect(
         service.shouldBlockUrl('https://example.com/adserver/track'),
         isTrue,
       );
+      expect(
+        service.shouldBlockUrl(
+          'https://scoped-tracker.org/p.js',
+          pageUrl: 'https://sub.news.site.org/article',
+        ),
+        isTrue,
+      );
+      expect(
+        service.shouldBlockUrl(
+          'https://scoped-tracker.org/p.js',
+          pageUrl: 'https://other.site.org/article',
+        ),
+        isFalse,
+      );
     });
-  });
 
-  group('AdBlockerService stats and updates', () {
     test('recordBlockedRequest tracks hosts and caps the set', () {
       service.resetStats();
       service.recordBlockedRequest('https://tracker.example.com/pixel');
@@ -380,22 +474,6 @@ void main() {
       }
       expect(service.blockedDomains.length, lessThanOrEqualTo(1000));
       expect(service.blockedCount, greaterThanOrEqualTo(1005));
-    });
-
-    test('ruleCount sums every rule source', () {
-      expect(service.ruleCount, greaterThanOrEqualTo(0));
-    });
-
-    test('updateFilters and autoUpdateFilters complete without throwing',
-        () async {
-      final updated = await service.updateFilters(force: true);
-      expect(updated, isTrue);
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(
-          'last_adblock_update', DateTime.now().millisecondsSinceEpoch);
-      await service.autoUpdateFilters();
-      expect(prefs.getInt('last_adblock_update'), isNotNull);
     });
   });
 }

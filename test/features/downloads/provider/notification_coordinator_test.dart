@@ -31,7 +31,6 @@ DownloadTask _task(
     localFilePath: localFilePath,
     tempFilePath: '/d/$id.dmxpart',
     threadCount: 1,
-    chunks: const [0.0],
     createdAt: now,
     updatedAt: now,
     isAppUpdate: isAppUpdate,

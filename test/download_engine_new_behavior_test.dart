@@ -257,14 +257,12 @@ void main() {
         fileSize: 1000,
         speed: 50000.0,
         eta: 18,
-        chunks: [0.1, 0.1],
         fileName: 'test.bin',
         supportsResume: true,
         statusMessage: 'Downloading...',
       );
       expect(progress.downloadedBytes, 100);
       expect(progress.fileSize, 1000);
-      expect(progress.chunks, [0.1, 0.1]);
       expect(progress.fileName, 'test.bin');
     });
   });

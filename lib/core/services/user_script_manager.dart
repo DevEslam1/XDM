@@ -9,6 +9,26 @@ import '../domain/repositories/script_repository.dart';
 
 export '../domain/models/user_script.dart';
 
+enum UserScriptRunAt {
+  documentStart,
+  documentEnd,
+  documentIdle,
+}
+
+class UserScriptMetadata {
+  final List<String> matches;
+  final List<String> includes;
+  final List<String> excludes;
+  final UserScriptRunAt runAt;
+
+  const UserScriptMetadata({
+    this.matches = const [],
+    this.includes = const [],
+    this.excludes = const [],
+    this.runAt = UserScriptRunAt.documentEnd,
+  });
+}
+
 class UserScriptManager extends ChangeNotifier implements ScriptRepository {
   static const _storeKey = 'browser_user_scripts';
   static final _log = LoggingService.logger('UserScriptManager');
@@ -57,17 +77,134 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
 
   static String _decodeUnicodeEscapes(String input) {
     return input.replaceAllMapped(
-      RegExp(r'\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]+)\}'),
+      RegExp(r'\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]+)\}|\\x([0-9a-fA-F]{2})'),
       (match) {
-        final hex = match.group(1) ?? match.group(2);
+        final hex = match.group(1) ?? match.group(2) ?? match.group(3);
         if (hex != null) {
           final code = int.tryParse(hex, radix: 16);
-          if (code != null) {
-            return String.fromCharCode(code);
+          if (code != null && code >= 0 && code <= 0x10FFFF) {
+            return String.fromCharCodes([code]);
           }
         }
         return match.group(0)!;
       },
+    );
+  }
+
+  /// Strips `//` and `/* ... */` comments WITHOUT corrupting `//` inside string
+  /// literals (`"https://..."`), preventing attackers from hiding forbidden
+  /// tokens after `"https://"` on the same line.
+  static String _stripJsCommentsPreservingStrings(String src) {
+    final out = StringBuffer();
+    final len = src.length;
+    var i = 0;
+    while (i < len) {
+      final c = src.codeUnitAt(i);
+      // String or template literal: '"', "'", '`'
+      if (c == 34 || c == 39 || c == 96) {
+        final quote = c;
+        out.writeCharCode(c);
+        i++;
+        while (i < len) {
+          final sc = src.codeUnitAt(i);
+          out.writeCharCode(sc);
+          if (sc == 92) {
+            // '\' escape
+            i++;
+            if (i < len) {
+              out.writeCharCode(src.codeUnitAt(i));
+            }
+          } else if (sc == quote) {
+            break;
+          }
+          i++;
+        }
+        i++;
+        continue;
+      }
+
+      // Check for '//' or '/*' comments
+      if (c == 47 && i + 1 < len) {
+        final next = src.codeUnitAt(i + 1);
+        if (next == 47) {
+          // Single-line comment
+          i += 2;
+          while (i < len && src.codeUnitAt(i) != 10 && src.codeUnitAt(i) != 13) {
+            i++;
+          }
+          continue;
+        }
+        if (next == 42) {
+          // Multi-line comment
+          i += 2;
+          while (i + 1 < len &&
+              !(src.codeUnitAt(i) == 42 && src.codeUnitAt(i + 1) == 47)) {
+            i++;
+          }
+          i += 2;
+          out.write(' ');
+          continue;
+        }
+      }
+
+      out.writeCharCode(c);
+      i++;
+    }
+    return out.toString();
+  }
+
+  /// Parses `// ==UserScript== ... // ==/UserScript==` headers (`@match`,
+  /// `@include`, `@exclude`, `@exclude-match`, `@run-at`).
+  static UserScriptMetadata parseMetadata(String code) {
+    final startIdx = code.indexOf('==UserScript==');
+    if (startIdx == -1) return const UserScriptMetadata();
+    final endIdx = code.indexOf('==/UserScript==', startIdx);
+    if (endIdx == -1) return const UserScriptMetadata();
+
+    final block = code.substring(startIdx, endIdx);
+    final matches = <String>[];
+    final includes = <String>[];
+    final excludes = <String>[];
+    var runAt = UserScriptRunAt.documentEnd;
+
+    final directiveRegex = RegExp(r'^\s*//\s*@([a-zA-Z0-9_-]+)\s+(.+?)\s*$');
+    for (final line in block.split(RegExp(r'\r?\n'))) {
+      final m = directiveRegex.firstMatch(line);
+      if (m == null) continue;
+      final key = m.group(1)!.toLowerCase();
+      final val = m.group(2)!.trim();
+      if (val.isEmpty) continue;
+      switch (key) {
+        case 'match':
+          matches.add(val);
+          break;
+        case 'include':
+          includes.add(val);
+          break;
+        case 'exclude':
+        case 'exclude-match':
+          excludes.add(val);
+          break;
+        case 'run-at':
+          switch (val.toLowerCase()) {
+            case 'document-start':
+              runAt = UserScriptRunAt.documentStart;
+              break;
+            case 'document-idle':
+              runAt = UserScriptRunAt.documentIdle;
+              break;
+            default:
+              runAt = UserScriptRunAt.documentEnd;
+          }
+          break;
+      }
+    }
+
+    return UserScriptMetadata(
+      matches: matches,
+      includes: includes,
+      excludes: excludes,
+      runAt: runAt,
     );
   }
 
@@ -81,11 +218,15 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
     }
 
     final decoded = _decodeUnicodeEscapes(code);
-    final stripped = decoded.replaceAll(RegExp(r'/\*[\s\S]*?\*/|//.*'), '');
+    final stripped = _stripJsCommentsPreservingStrings(decoded);
 
     if (stripped.contains('flutter_inappwebview') ||
         stripped.contains('callHandler') ||
-        stripped.contains('postMessage')) {
+        stripped.contains('postMessage') ||
+        stripped.contains('XDM_LongPress') ||
+        stripped.contains('XDM_Popups') ||
+        stripped.contains('XDM_Autofill') ||
+        stripped.contains('XdmPickerChannel')) {
       _log.warning(
           'Security Violation: Native bridge access detected in script "${script.name}"');
       throw Exception(
@@ -96,6 +237,7 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
         stripped.contains('eval(') ||
         stripped.contains('eval ') ||
         RegExp(r'\bnew\s+Function\b').hasMatch(stripped) ||
+        RegExp(r'\bFunction\s*\(').hasMatch(stripped) ||
         stripped.contains('importScripts(') ||
         stripped.contains('importScripts ') ||
         (stripped.contains('Function.prototype.bind') &&
@@ -106,9 +248,10 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
           'Dynamic code execution (eval, new Function) is prohibited for security.');
     }
 
-    if (stripped.contains('document.cookie') ||
-        RegExp(r'document\s*\[\s*["\x27]cookie["\x27]\s*\]')
-            .hasMatch(stripped)) {
+    if (!script.permissions.contains(ScriptPermission.cookies) &&
+        (stripped.contains('document.cookie') ||
+            RegExp(r'document\s*\[\s*["\x27`]cookie["\x27`]\s*\]')
+                .hasMatch(stripped))) {
       _log.warning(
           'Security Violation: Cookie access in script "${script.name}"');
       throw Exception('Cookie access is prohibited in UserScripts.');
@@ -135,7 +278,6 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
       throw Exception('"with" statement is prohibited.');
     }
 
-    // FIX-4.5: Block Object.defineProperty, defineProperties, and Object.create to prevent sandbox escape
     if (stripped.contains('__proto__') ||
         stripped.contains('constructor.prototype') ||
         stripped.contains('Object.prototype') ||
@@ -154,8 +296,8 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
       throw Exception('Beacon transmission is prohibited in UserScripts.');
     }
 
-    if (RegExp(r'\bimport\s*[\(\b]').hasMatch(stripped) ||
-        RegExp(r'\bimport\s+').hasMatch(stripped)) {
+    if (RegExp(r'\bimport\s*\(').hasMatch(stripped) ||
+        RegExp(r'(?:^|[;\r\n])\s*import\s+').hasMatch(stripped)) {
       _log.warning(
           'Security Violation: dynamic import in script "${script.name}"');
       throw Exception('Dynamic imports are prohibited in UserScripts.');
@@ -165,18 +307,17 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
             RegExp(r'window\s*\[').hasMatch(stripped)) &&
         (stripped.contains('eval') || stripped.contains('Function'));
     final hasObfuscatedEval = hasWindowComputed ||
-        RegExp(r'window\s*\[\s*["\x27]ev').hasMatch(stripped);
+        RegExp(r'window\s*\[\s*["\x27`]ev').hasMatch(stripped);
     final hasObfuscatedFunction =
-        RegExp(r'window\s*\[\s*["\x27]Function').hasMatch(stripped);
+        RegExp(r'window\s*\[\s*["\x27`]Function').hasMatch(stripped);
     final hasGlobalThis = stripped.contains('globalThis[') ||
         RegExp(r'globalThis\s*\[').hasMatch(stripped);
-    final hasConstructorCall = RegExp(r'constructor\s*\(').hasMatch(stripped);
+    final hasConstructorCall = RegExp(r'\.constructor\s*\(').hasMatch(stripped) ||
+        RegExp(r'\[\s*["\x27`]constructor["\x27`]\s*\]').hasMatch(stripped);
     final hasCharCode = stripped.contains('String.fromCharCode');
     final hasAtob = stripped.contains('atob(');
     final hasBtoa = stripped.contains('btoa(');
-    final hasReflect = stripped.contains('Reflect.get') ||
-        stripped.contains('Reflect.set') ||
-        stripped.contains('Reflect.') ||
+    final hasReflect = stripped.contains('Reflect.') ||
         stripped.contains('Reflect[');
     final hasProxy =
         stripped.contains('Proxy(') || stripped.contains('new Proxy');
@@ -243,24 +384,58 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
     notifyListeners();
   }
 
+  bool _scriptMatchesUrl(UserScript script, String url,
+      {UserScriptRunAt? runAt}) {
+    if (!script.enabled) return false;
+    final meta = parseMetadata(script.code);
+    if (runAt != null && meta.runAt != runAt) {
+      return false;
+    }
+
+    // Check `@exclude` / `@exclude-match` directives from metadata header first
+    for (final exc in meta.excludes) {
+      if (_matchesSinglePattern(exc, url)) return false;
+    }
+
+    // Check `urlPattern` (supports comma/newline lists and `!exclude` prefixes)
+    final primaryMatches = matchesPattern(script.urlPattern, url);
+    if (primaryMatches) return true;
+
+    // Also support `@match` / `@include` from `==UserScript==` block when present
+    for (final m in meta.matches) {
+      if (_matchesSinglePattern(m, url)) return true;
+    }
+    for (final inc in meta.includes) {
+      if (_matchesSinglePattern(inc, url)) return true;
+    }
+    return false;
+  }
+
   @override
-  List<UserScript> scriptsForUrl(String url) {
+  List<UserScript> scriptsForUrl(String url, {UserScriptRunAt? runAt}) {
     if (url.isEmpty) return const [];
     return _scripts
-        .where(
-          (s) => s.enabled && matchesPattern(s.urlPattern, url),
-        )
+        .where((s) => _scriptMatchesUrl(s, url, runAt: runAt))
         .toList();
   }
 
-  String _buildSandbox(UserScript script) {
-    final marker =
-        'xdm_user_script_${script.id.replaceAll(RegExp('[^A-Za-z0-9_]'), '_')}';
+  /// Builds an isolated IIFE + Proxy sandbox for [script] that enforces
+  /// `permissions` (`domWrite`, `cookies`, `network`, `storage`) ON THE PROXY
+  /// WITHOUT mutating host-page globals (`window.fetch`, `document.cookie`,
+  /// `Object.prototype`) so host SPAs never break!
+  String _buildSandbox(UserScript script, {UserScriptRunAt? runAt}) {
+    final safeId = script.id.replaceAll(RegExp('[^A-Za-z0-9_]'), '_');
+    final marker = 'xdm_user_script_$safeId';
+    final storagePrefix = jsonEncode('__dmx_gm_${safeId}_');
+    final scriptNameJson = jsonEncode(script.name);
     final perms = script.permissions;
 
     final hasNetwork = perms.contains(ScriptPermission.network);
     final hasCookies = perms.contains(ScriptPermission.cookies);
     final hasDomWrite = perms.contains(ScriptPermission.domWrite);
+    final hasStorage = perms.contains(ScriptPermission.storage);
+    final effectiveRunAt = runAt ?? parseMetadata(script.code).runAt;
+    final deferIdle = effectiveRunAt == UserScriptRunAt.documentIdle;
 
     return '''
 if (!window['$marker']) {
@@ -269,59 +444,72 @@ if (!window['$marker']) {
     'use strict';
     const _sandboxTimeoutMs = 5000;
     const _startTime = Date.now();
+    const _gmPrefix = $storagePrefix;
 
-    // Isolated scope wrappers
-    const _noop = function() {};
+    const _denyDomWrite = function() {
+      throw new Error('[DMX Sandbox] document.write denied by permission policy');
+    };
+    const _denyCookieSet = function() {
+      throw new Error('[DMX Sandbox] Cookie access denied');
+    };
+    const _denyFetch = function() {
+      throw new Error('[DMX Sandbox] Network fetch denied by permission policy');
+    };
+    const _denyXhr = function() {
+      throw new Error('[DMX Sandbox] XMLHttpRequest denied by permission policy');
+    };
+    const _denyWs = function() {
+      throw new Error('[DMX Sandbox] WebSocket denied by permission policy');
+    };
 
-    // FIX: Block Function.prototype.constructor access
-    try {
-      Object.defineProperty(Function.prototype, 'constructor', {
-        get: function() { throw new Error('[XDM Sandbox] Function constructor blocked'); },
-        configurable: false
-      });
-    } catch(e) {}
-
-    // DOM Write blocking
-    if (!$hasDomWrite) {
-      try {
-        document.write = function() {
-          throw new Error('[DMX Sandbox] document.write denied by permission policy');
-        };
-        document.writeln = function() {
-          throw new Error('[DMX Sandbox] document.writeln denied by permission policy');
-        };
-      } catch(e) {}
-    }
-    
-    // Cookie blocking
-    if (!$hasCookies) {
-      try {
-        Object.defineProperty(document, 'cookie', {
-          get: function() { return ''; },
-          set: function() { throw new Error('[DMX Sandbox] Cookie access denied'); },
-          configurable: false
-        });
-      } catch(e) {}
-    }
-
-    // Network blocking
-    if (!$hasNetwork) {
-      window['fetch'] = function() {
-        throw new Error('[DMX Sandbox] Network fetch denied by permission policy');
-      };
-      window['XMLHttpRequest'] = function() {
-        throw new Error('[DMX Sandbox] XMLHttpRequest denied by permission policy');
-      };
-      if (window['WebSocket']) {
-        window['WebSocket'] = function() {
-          throw new Error('[DMX Sandbox] WebSocket denied by permission policy');
-        };
+    // Isolated document proxy: enforces domWrite & cookies policies without
+    // breaking the host page's real document.cookie or document.write.
+    const _isolatedDocument = new Proxy(document, {
+      get(target, prop) {
+        if ((prop === 'write' || prop === 'writeln') && !$hasDomWrite) {
+          return _denyDomWrite;
+        }
+        if (prop === 'cookie' && !$hasCookies) {
+          return '';
+        }
+        if (prop === 'defaultView') {
+          return _isolatedWindow;
+        }
+        if (prop === '__proto__' || prop === 'constructor') {
+          return null;
+        }
+        const val = target[prop];
+        return typeof val === 'function' ? val.bind(target) : val;
+      },
+      set(target, prop, value) {
+        if (prop === 'cookie' && !$hasCookies) {
+          _denyCookieSet();
+        }
+        if ((prop === 'write' || prop === 'writeln') && !$hasDomWrite) {
+          _denyDomWrite();
+        }
+        if (prop === '__proto__' || prop === 'constructor') {
+          return false;
+        }
+        target[prop] = value;
+        return true;
       }
-    }
+    });
 
-    // FIX-S1: Sandbox scope proxy blocking parent, top, opener, eval, window.open/close/postMessage, and rate limiting timers
+    // Isolated window proxy: blocks native bridges, parent/top/opener, eval/Function,
+    // and enforces network/storage permissions without mutating global window['fetch'].
+    const _localScope = Object.create(null);
     const _isolatedWindow = new Proxy(window, {
       get(target, prop) {
+        if (prop in _localScope) {
+          return _localScope[prop];
+        }
+        if (prop === 'document') {
+          return _isolatedDocument;
+        }
+        if (prop === 'window' || prop === 'self' || prop === 'globalThis') {
+          return _isolatedWindow;
+        }
         if (prop === 'parent' || prop === 'top' || prop === 'opener') {
           return null;
         }
@@ -333,6 +521,14 @@ if (!window['$marker']) {
         if (prop === 'eval' || prop === 'Function' || prop === 'importScripts' || prop === 'Reflect' || prop === 'Proxy') {
           throw new Error('[DMX Sandbox] Dynamic execution / reflection prohibited: ' + String(prop));
         }
+        if (!$hasNetwork) {
+          if (prop === 'fetch') return _denyFetch;
+          if (prop === 'XMLHttpRequest') return _denyXhr;
+          if (prop === 'WebSocket' || prop === 'EventSource') return _denyWs;
+        }
+        if (!$hasStorage && (prop === 'localStorage' || prop === 'sessionStorage' || prop === 'indexedDB')) {
+          return undefined;
+        }
         if (typeof prop === 'symbol') {
           if (prop === Symbol.toPrimitive || prop === Symbol.iterator || prop === Symbol.hasInstance) {
             return undefined;
@@ -340,100 +536,189 @@ if (!window['$marker']) {
         }
         if (prop === 'setTimeout' || prop === 'setInterval') {
           return function(fn, delay, ...args) {
+            if (typeof fn !== 'function') {
+              throw new Error('[DMX Sandbox] String timer callbacks are prohibited');
+            }
             const safeDelay = Math.max(50, Number(delay) || 0);
             return target[prop](fn, safeDelay, ...args);
           };
         }
-        if (prop === 'crypto' && target.crypto) {
-          return { subtle: undefined };
-        }
-        if (prop === 'flutter_inappwebview' || prop === '_flutter_inappwebview' || prop === 'DmxBridge') {
+        if (prop === 'flutter_inappwebview' || prop === '_flutter_inappwebview' || prop === 'DmxBridge' ||
+            prop === 'XDM_LongPress' || prop === 'XDM_Popups' || prop === 'XDM_Autofill' || prop === 'XdmPickerChannel') {
           return undefined;
         }
         if (prop === '__proto__' || prop === 'prototype' || prop === 'constructor') {
           return null;
         }
-        let val = target[prop];
-        if (typeof val === 'function') return val.bind(target);
-        return val;
+        const val = target[prop];
+        return typeof val === 'function' ? val.bind(target) : val;
       },
       set(target, prop, value) {
         if (prop === 'parent' || prop === 'top' || prop === 'opener' || prop === '__proto__' ||
             prop === 'prototype' || prop === 'constructor' ||
-            prop === 'open' || prop === 'close' || prop === 'postMessage') {
+            prop === 'open' || prop === 'close' || prop === 'postMessage' ||
+            prop === 'flutter_inappwebview' || prop === 'XdmPickerChannel') {
           return false;
         }
-        target[prop] = value;
+        // Store script globals in isolated scope so user scripts never leak globals to host page
+        _localScope[prop] = value;
         return true;
       }
     });
 
-    try {
-      window.eval = function() { throw new Error('[DMX Sandbox] eval is disabled'); };
-      window.Function = function() { throw new Error('[DMX Sandbox] Function constructor is disabled'); };
-    } catch(e) {}
-
-    try {
-      if (typeof Object.freeze === 'function') {
-        try { Object.freeze(Object.prototype); } catch(e) {}
-        try { Object.freeze(Function.prototype); } catch(e) {}
-        try { Object.freeze(Array.prototype); } catch(e) {}
-        try { Object.freeze(String.prototype); } catch(e) {}
+    // Safe Greasemonkey / Tampermonkey GM_* API shims
+    const _GM_addStyle = function(cssText) {
+      const s = document.createElement('style');
+      s.textContent = String(cssText || '');
+      (document.head || document.documentElement).appendChild(s);
+      return s;
+    };
+    const _GM_getValue = function(key, defaultValue) {
+      try {
+        const raw = window.localStorage.getItem(_gmPrefix + String(key));
+        return raw === null ? defaultValue : JSON.parse(raw);
+      } catch (e) {
+        return defaultValue;
       }
-    } catch(e) {}
-
-    try {
-      (function(window, self, globalThis, parent, top, opener) {
-        if (Date.now() - _startTime > _sandboxTimeoutMs) {
-          throw new Error('[DMX Sandbox] Script execution timeout exceeded (5s)');
+    };
+    const _GM_setValue = function(key, value) {
+      try {
+        window.localStorage.setItem(_gmPrefix + String(key), JSON.stringify(value));
+      } catch (e) {}
+    };
+    const _GM_deleteValue = function(key) {
+      try {
+        window.localStorage.removeItem(_gmPrefix + String(key));
+      } catch (e) {}
+    };
+    const _GM_listValues = function() {
+      const keys = [];
+      try {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i);
+          if (k && k.indexOf(_gmPrefix) === 0) {
+            keys.push(k.slice(_gmPrefix.length));
+          }
         }
-        ${script.code}
-      })(_isolatedWindow, _isolatedWindow, _isolatedWindow, null, null, null);
-    } catch(e) {
-      console.error('[DMX UserScript Sandbox Error] ' + ${jsonEncode(script.name)} + ':', e);
+      } catch (e) {}
+      return keys;
+    };
+    const _GM_log = function(...args) {
+      console.log('[UserScript:' + $scriptNameJson + ']', ...args);
+    };
+    const _GM_info = Object.freeze({
+      script: Object.freeze({ name: $scriptNameJson }),
+      scriptHandler: 'DMX',
+      version: '1.0'
+    });
+
+    const _runUserScript = function() {
+      try {
+        (function(window, self, globalThis, document, parent, top, opener,
+                  GM_addStyle, GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, GM_log, GM_info, unsafeWindow) {
+          if (Date.now() - _startTime > _sandboxTimeoutMs) {
+            throw new Error('[DMX Sandbox] Script execution timeout exceeded (5s)');
+          }
+          ${script.code}
+        })(_isolatedWindow, _isolatedWindow, _isolatedWindow, _isolatedDocument, null, null, null,
+           _GM_addStyle, _GM_getValue, _GM_setValue, _GM_deleteValue, _GM_listValues, _GM_log, _GM_info, _isolatedWindow);
+      } catch(e) {
+        console.error('[DMX UserScript Sandbox Error] ' + $scriptNameJson + ':', e);
+      }
+    };
+
+    if ($deferIdle && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(_runUserScript, { timeout: 2000 });
+    } else if ($deferIdle) {
+      window.setTimeout(_runUserScript, 150);
+    } else {
+      _runUserScript();
     }
   })();
 }
 ''';
   }
 
-  Future<String> getJsForUrl(String url) async {
-    final matches = scriptsForUrl(url);
+  Future<String> getJsForUrl(String url, {UserScriptRunAt? runAt}) async {
+    final matches = scriptsForUrl(url, runAt: runAt);
     if (matches.isEmpty) return '';
     final sb = StringBuffer();
     for (final script in matches) {
       if (script.isCss) {
+        final safeId = script.id.replaceAll(RegExp('[^A-Za-z0-9_]'), '_');
+        final styleId = 'xdm-user-css-$safeId';
         final jsonCss = jsonEncode(script.code);
         sb.writeln('''
 (function() {
-  var style = document.getElementById('xdm-user-css');
+  var style = document.getElementById('$styleId');
   if (!style) {
     style = document.createElement('style');
-    style.id = 'xdm-user-css';
-    document.head.appendChild(style);
+    style.id = '$styleId';
+    var root = document.head || document.documentElement;
+    if (root) root.appendChild(style);
   }
   style.textContent = $jsonCss;
 })();
 ''');
       } else {
-        sb.writeln(_buildSandbox(script));
+        sb.writeln(_buildSandbox(script, runAt: runAt));
       }
     }
     return sb.toString();
   }
 
+  /// Matches [pattern] (supporting `<all_urls>`, comma/newline-separated
+  /// patterns, `!exclude` negations, and WebExtension `*://*.domain/*` root +
+  /// subdomain semantics) against [url].
   static bool matchesPattern(String pattern, String url) {
     final trimmed = pattern.trim();
-    if (trimmed.isEmpty) return false;
+    if (trimmed.isEmpty || url.trim().isEmpty) return false;
 
-    final normalizedUrl = url.toLowerCase();
+    final rawParts = trimmed
+        .split(RegExp(r'[,\r\n]+'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (rawParts.isEmpty) return false;
+
+    var matchedInclude = false;
+    for (final part in rawParts) {
+      if (part.startsWith('!')) {
+        final excludeGlob = part.substring(1).trim();
+        if (excludeGlob.isNotEmpty && _matchesSinglePattern(excludeGlob, url)) {
+          return false;
+        }
+      } else if (!matchedInclude && _matchesSinglePattern(part, url)) {
+        matchedInclude = true;
+      }
+    }
+    return matchedInclude;
+  }
+
+  static bool _matchesSinglePattern(String singlePattern, String url) {
+    final pat = singlePattern.trim().toLowerCase();
+    if (pat.isEmpty) return false;
+
+    final normalizedUrl = url.trim().toLowerCase();
+    if (pat == '<all_urls>' || pat == '*') {
+      return normalizedUrl.startsWith('http://') ||
+          normalizedUrl.startsWith('https://') ||
+          pat == '*';
+    }
+
     final candidates = <String>{normalizedUrl};
-
     try {
-      final host = Uri.parse(url).host.toLowerCase();
+      final uri = Uri.parse(url);
+      final host = uri.host.toLowerCase();
       if (host.isNotEmpty) {
         candidates.add(host);
         candidates.add('$host/*');
+        if (uri.path.isEmpty) {
+          candidates.add('$normalizedUrl/');
+          candidates.add('$host/');
+        } else {
+          candidates.add('$host${uri.path.toLowerCase()}');
+        }
       }
     } catch (e) {
       LoggingService.logger('UserScriptManager').info(
@@ -441,14 +726,30 @@ if (!window['$marker']) {
       );
     }
 
-    final regex = _globToRegex(trimmed.toLowerCase());
-    return candidates.any((candidate) => regex.hasMatch(candidate));
+    final regex = _globToRegex(pat);
+    return candidates.any(regex.hasMatch);
   }
 
   static RegExp _globToRegex(String glob) {
+    // Collapse consecutive '*' to prevent catastrophic backtracking on long URLs
+    final collapsed = glob.replaceAll(RegExp(r'\*+'), '*');
     final buffer = StringBuffer('^');
-    for (var i = 0; i < glob.length; i++) {
-      final char = glob[i];
+    var i = 0;
+    while (i < collapsed.length) {
+      // WebExtension `@match` semantics: `://*.example.com` matches BOTH
+      // `://example.com` AND `://sub.example.com`!
+      if (collapsed.startsWith('://*.', i)) {
+        buffer.write(r'://(?:[^/?#]+\.)?');
+        i += 5;
+        continue;
+      }
+      if (i == 0 && collapsed.startsWith('*.')) {
+        buffer.write(r'(?:[^/?#]+\.)?');
+        i += 2;
+        continue;
+      }
+
+      final char = collapsed[i];
       switch (char) {
         case '*':
           buffer.write('.*');
@@ -473,6 +774,7 @@ if (!window['$marker']) {
         default:
           buffer.write(char);
       }
+      i++;
     }
     buffer.write('\$');
     return RegExp(buffer.toString());

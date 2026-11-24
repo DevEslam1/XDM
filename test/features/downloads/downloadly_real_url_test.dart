@@ -382,7 +382,6 @@ void main() {
         localFilePath: '${tempDir.path}/Autodesk_Revit_2027.0.1_Multilanguage_x64.part1_Downloadly.ir.rar',
         tempFilePath: '${tempDir.path}/Autodesk_Revit_2027.0.1_Multilanguage_x64.part1_Downloadly.ir.rar.dmxpart',
         threadCount: 8,
-        chunks: const [0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -401,7 +400,7 @@ void main() {
       expect(updatedTask.downloadedBytes, equals(104857600));
       expect(updatedTask.tempFilePath, equals(originalTask.tempFilePath));
       expect(updatedTask.url, equals(rotatedUrl));
-      expect(updatedTask.chunks, equals(originalTask.chunks));
+      expect(updatedTask.chunkDetails, equals(originalTask.chunkDetails));
     });
   });
 

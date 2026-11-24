@@ -74,6 +74,18 @@ void main() {
             immediate: true),
         0,
       );
+      expect(
+        await repository.addBrowserHistory(
+            entry('data:text/html,<h1>x</h1>'),
+            immediate: true),
+        0,
+      );
+      expect(
+        await repository.addBrowserHistory(
+            {'url': 'https://secret.example', 'isIncognito': true},
+            immediate: true),
+        0,
+      );
       expect(await repository.loadBrowserHistory(), isEmpty);
     });
 

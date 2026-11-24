@@ -131,9 +131,10 @@ const Map<String, String> deTranslations = {
   'browser_force_dark_enabled': 'Dunkelmodus erzwingen aktiviert',
   'browser_force_dark_disabled': 'Dunkelmodus erzwingen deaktiviert',
   'settings_title': 'Einstellungen',
-  'browser_js_css_warning': 'WARNUNG: Code wird auf Webseiten ausgeführt.',
+  'browser_js_css_warning':
+      'WARNUNG: Code wird auf Webseiten ausgeführt. Geben Sie keine sensiblen Daten ein.',
   'browser_lazy_video': 'Verzögert geladenes Video',
-  'browser_max_tabs': 'Maximales Tab-Limit von 10 erreicht.',
+  'browser_max_tabs': 'Maximales Tab-Limit von {max} erreicht.',
   'browser_media_detector_off': 'Mediendetektor deaktiviert',
   'browser_media_detector_on': 'Mediendetektor aktiviert',
   'browser_media_stream': 'Medienstream',
@@ -568,7 +569,7 @@ const Map<String, String> deTranslations = {
   'stop_loading': 'Stopp',
   'storage_analytics': 'SPEICHERANALYSE',
   'storage_label': 'Speicher: ',
-  'tab_limit_reached': 'Tab-Limit erreicht (Max. 10)',
+  'tab_limit_reached': 'Tab-Limit erreicht (Max. {max})',
   'tap_element_block':
       'Tippen Sie auf ein Element der Seite, um es zu blockieren',
   'tap_to_copy': 'Tippen zum Kopieren',

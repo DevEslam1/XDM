@@ -14,7 +14,20 @@ mixin _BuildMixin on _BrowserScreenStateBase {
     if (_tabs.isEmpty ||
         _currentTabIndex < 0 ||
         _currentTabIndex >= _tabs.length) {
-      _ensureTabsExist();
+      if (!_hasRestoredTabsOnStartup && !_isRestoring) {
+        _ensureTabsExist();
+      } else if (!_ensureTabsScheduled) {
+        _ensureTabsScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _ensureTabsScheduled = false;
+          if (mounted &&
+              (_tabs.isEmpty ||
+                  _currentTabIndex < 0 ||
+                  _currentTabIndex >= _tabs.length)) {
+            _ensureTabsExist();
+          }
+        });
+      }
       return Scaffold(
         backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
         body: Center(
@@ -139,7 +152,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                               height: kToolbarHeight + statusBarHeight,
                               decoration: BoxDecoration(
                                 color: settings.isAmoledMode
-                                    ? Colors.black
+                                    ? AppTheme.amoledBackground
                                     : (settings.classicUi
                                         ? (isDark
                                             ? AppTheme.surface
@@ -152,7 +165,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                   bottom: BorderSide(
                                     color: settings.isAmoledMode
                                         ? (isDark
-                                            ? const Color(0xFF222222)
+                                            ? AppTheme.amoledBorder
                                             : AppTheme.lightBorder)
                                         : (settings.classicUi
                                             ? (isDark
@@ -176,371 +189,666 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                     _switchToTabRelative(1);
                                   }
                                 },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8.0),
-                                  child: Row(
-                                    children: [
-                                      IconButton(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
-                                        icon: Icon(Icons.close,
-                                            size: 20, color: textClr),
-                                        tooltip: isRtl
-                                            ? 'إغلاق المتصفح'
-                                            : 'Close browser',
-                                        onPressed: _handleCloseOrQuit,
-                                      ),
-                                      const SizedBox(width: 8),
+                                child: LayoutBuilder(
+                                  builder: (context, barConstraints) {
+                                    final barW = barConstraints.maxWidth;
+                                    final isWideBar = barW >= 460;
+                                    final isUltraNarrow = barW < 360;
+                                    final navBtnWidth = isWideBar
+                                        ? 48.0
+                                        : (isUltraNarrow ? 32.0 : 40.0);
+                                    final trailingBtnWidth = isWideBar
+                                        ? 48.0
+                                        : (isUltraNarrow ? 36.0 : 44.0);
+                                    final isReaderActiveOnTab =
+                                        _readerControlsVisible &&
+                                            _readerTabId == activeTab.id;
 
-                                      // Incognito Mode Visual Indicator
-                                      if (activeTab.isIncognito ||
-                                          settings.incognitoEnabled)
-                                        const Tooltip(
-                                          message:
-                                              'Incognito mode — cookies isolated, history not saved',
-                                          child: Padding(
-                                            padding: EdgeInsets.symmetric(
-                                                horizontal: 4.0),
-                                            child: Icon(
-                                                Icons.visibility_off_rounded,
-                                                size: 16,
-                                                color: AppTheme.neonViolet),
+                                    return Padding(
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: isUltraNarrow ? 4.0 : 8.0),
+                                      child: Row(
+                                        children: [
+                                          IconButton(
+                                            padding: EdgeInsets.zero,
+                                            constraints: BoxConstraints(
+                                              minWidth: navBtnWidth,
+                                              minHeight: 48,
+                                            ),
+                                            icon: Icon(Icons.close,
+                                                size: 20, color: textClr),
+                                            tooltip: isRtl
+                                                ? 'إغلاق المتصفح'
+                                                : 'Close browser',
+                                            onPressed: _handleCloseOrQuit,
                                           ),
-                                        ),
+                                          if (!isUltraNarrow)
+                                            const SizedBox(width: 2),
 
-                                      // Desktop Mode Indicator
-                                      if (settings.desktopMode)
-                                        const Tooltip(
-                                          message: 'Desktop mode active',
-                                          child: Padding(
-                                            padding: EdgeInsets.symmetric(
-                                                horizontal: 4.0),
-                                            child: Icon(
-                                                Icons.desktop_windows_rounded,
-                                                size: 16,
-                                                color: AppTheme.neonBlue),
+                                          // Incognito Mode Visual Indicator
+                                          if (activeTab.isIncognito ||
+                                              settings.incognitoEnabled)
+                                            Semantics(
+                                              label: isRtl
+                                                  ? 'الوضع المتخفي نشط'
+                                                  : 'Incognito mode active',
+                                              child: const Tooltip(
+                                                message:
+                                                    'Incognito mode — cookies isolated, history not saved',
+                                                child: Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                      horizontal: 4.0),
+                                                  child: Icon(
+                                                      Icons
+                                                          .visibility_off_rounded,
+                                                      size: 16,
+                                                      color:
+                                                          AppTheme.neonViolet),
+                                                ),
+                                              ),
+                                            ),
+
+                                          // Desktop Mode Indicator
+                                          if (settings.desktopMode)
+                                            Semantics(
+                                              label: isRtl
+                                                  ? 'وضع سطح المكتب نشط'
+                                                  : 'Desktop mode active',
+                                              child: const Tooltip(
+                                                message: 'Desktop mode active',
+                                                child: Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                      horizontal: 4.0),
+                                                  child: Icon(
+                                                      Icons
+                                                          .desktop_windows_rounded,
+                                                      size: 16,
+                                                      color: AppTheme.neonBlue),
+                                                ),
+                                              ),
+                                            ),
+
+                                          // Single unified SmartUrlBar capsule
+                                          Expanded(
+                                            child: SmartUrlBar(
+                                              controller: _urlController,
+                                              focusNode: _focusNode,
+                                              isDark: isDark,
+                                              isLoading: activeTab.isLoading,
+                                              progress: activeTab.progress,
+                                              onNavigate: _navigateToUrl,
+                                              onReload: () {
+                                                if (!activeTab.isHome) {
+                                                  _safeReloadTab(activeTab);
+                                                }
+                                              },
+                                              onStopLoading: () {
+                                                activeTab.controller
+                                                    ?.stopLoading();
+                                                activeTab.controller
+                                                    ?.evaluateJavascript(
+                                                        source: 'window.stop();')
+                                                    .catchError((_) => null);
+                                                _loadingTimeoutTimers[
+                                                        activeTab.id]
+                                                    ?.cancel();
+                                                _stallCheckTimers[activeTab.id]
+                                                    ?.cancel();
+                                                setState(() {
+                                                  activeTab.isLoading = false;
+                                                  activeTab.isTimedOut = false;
+                                                });
+                                              },
+                                              onShieldPressed: () {
+                                                if (activeTab.isHome) {
+                                                  return;
+                                                }
+                                                final blockedAds =
+                                                    _blockedAdsPerTab[
+                                                            activeTab.id] ??
+                                                        0;
+                                                final blockedPopups =
+                                                    _blockedPopupsPerTab[
+                                                            activeTab.id] ??
+                                                        0;
+                                                BrowserShieldSheet.show(
+                                                  context: context,
+                                                  currentUrl: activeTab.url,
+                                                  blockedAdsCount: blockedAds,
+                                                  blockedPopupsCount:
+                                                      blockedPopups,
+                                                  onStartElementPicker: () =>
+                                                      _startElementPicker(
+                                                          activeTab),
+                                                  onReloadTab: () =>
+                                                      _safeReloadTab(activeTab),
+                                                );
+                                              },
+                                              isHttps: activeTab.url
+                                                  .toLowerCase()
+                                                  .startsWith('https://'),
+                                            ),
                                           ),
-                                        ),
 
-                                      // Single unified SmartUrlBar capsule
-                                      Expanded(
-                                        child: SmartUrlBar(
-                                          controller: _urlController,
-                                          focusNode: _focusNode,
-                                          isDark: isDark,
-                                          isLoading: activeTab.isLoading,
-                                          progress: activeTab.progress,
-                                          onNavigate: _navigateToUrl,
-                                          onReload: () {
-                                            if (!activeTab.isHome) {
-                                              _safeReloadTab(activeTab);
-                                            }
-                                          },
-                                          onStopLoading: () {
-                                            activeTab.controller
-                                                ?.evaluateJavascript(
-                                                    source: 'window.stop();');
-                                            setState(() {
-                                              activeTab.isLoading = false;
-                                            });
-                                          },
-                                          onShieldPressed: () {
-                                            if (activeTab.isHome) {
-                                              return;
-                                            }
-                                            final blockedAds =
-                                                _blockedAdsPerTab[
-                                                        activeTab.id] ??
-                                                    0;
-                                            final blockedPopups =
-                                                _blockedPopupsPerTab[
-                                                        activeTab.id] ??
-                                                    0;
-                                            BrowserShieldSheet.show(
-                                              context: context,
-                                              currentUrl: activeTab.url,
-                                              blockedAdsCount: blockedAds,
-                                              blockedPopupsCount:
-                                                  blockedPopups,
-                                              onStartElementPicker: () =>
-                                                  _startElementPicker(
-                                                      activeTab),
-                                              onReloadTab: () =>
-                                                  _safeReloadTab(activeTab),
-                                            );
-                                          },
-                                          isHttps: activeTab.url
-                                              .toLowerCase()
-                                              .startsWith('https://'),
-                                        ),
-                                      ),
-                                      
-                                      const SizedBox(width: 4),
-                                      if (!activeTab.isHome &&
-                                          (YoutubeService.isYoutubeVideoUrl(
-                                                  activeTab.url) ||
-                                              YoutubeService.isPlaylistUrl(
-                                                  activeTab.url))) ...[
-                                        _YouTubeGrabButton(
-                                          isPlaylist:
-                                              YoutubeService.isPlaylistUrl(
-                                                  activeTab.url),
-                                          isRtl: isRtl,
-                                          isDark: isDark,
-                                          enableGlow: settings.enableGlow,
-                                          onPressed: () => _handleYouTubeGrab(
-                                              activeTab, settings),
-                                        ),
-                                        const SizedBox(width: 4),
-                                      ],
-                                      IconButton(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
-                                        icon: Transform.flip(
-                                          flipX: isRtl,
-                                          child: Icon(
-                                            Icons.arrow_back_ios_new,
-                                            size: 15,
-                                            color: (activeTab.canGoBack ||
+                                          // Live Shield blocked-count indicator pill
+                                          if (!activeTab.isHome &&
+                                              !isUltraNarrow)
+                                            ValueListenableBuilder<int>(
+                                              valueListenable:
+                                                  _blockedAdsNotifierFor(
+                                                      activeTab.id),
+                                              builder:
+                                                  (context, adsBlocked, _) {
+                                                final popupsBlocked =
+                                                    _blockedPopupsPerTab[
+                                                            activeTab.id] ??
+                                                        0;
+                                                final totalBlocked =
+                                                    adsBlocked + popupsBlocked;
+                                                if (totalBlocked <= 0) {
+                                                  return const SizedBox
+                                                      .shrink();
+                                                }
+                                                final green = isDark
+                                                    ? AppTheme.neonGreen
+                                                    : AppTheme.lightNeonGreen;
+                                                return Semantics(
+                                                  button: true,
+                                                  label:
+                                                      '$totalBlocked ads and popups blocked, tap for shield settings',
+                                                  child: Tooltip(
+                                                    message:
+                                                        '$totalBlocked blocked (Shield)',
+                                                    child: InkWell(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              10),
+                                                      onTap: () {
+                                                        BrowserShieldSheet.show(
+                                                          context: context,
+                                                          currentUrl:
+                                                              activeTab.url,
+                                                          blockedAdsCount:
+                                                              adsBlocked,
+                                                          blockedPopupsCount:
+                                                              popupsBlocked,
+                                                          onStartElementPicker:
+                                                              () =>
+                                                                  _startElementPicker(
+                                                                      activeTab),
+                                                          onReloadTab: () =>
+                                                              _safeReloadTab(
+                                                                  activeTab),
+                                                        );
+                                                      },
+                                                      child: ConstrainedBox(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                          minHeight: 36,
+                                                        ),
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal: 4),
+                                                          child: Center(
+                                                            child: Container(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                horizontal: 6,
+                                                                vertical: 2,
+                                                              ),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: green
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.14),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            8),
+                                                                border:
+                                                                    Border.all(
+                                                                  color: green
+                                                                      .withValues(
+                                                                          alpha:
+                                                                              0.35),
+                                                                  width: 0.8,
+                                                                ),
+                                                              ),
+                                                              child: Row(
+                                                                mainAxisSize:
+                                                                    MainAxisSize
+                                                                        .min,
+                                                                children: [
+                                                                  Icon(
+                                                                    Icons
+                                                                        .shield_rounded,
+                                                                    size: 11,
+                                                                    color:
+                                                                        green,
+                                                                  ),
+                                                                  const SizedBox(
+                                                                      width: 3),
+                                                                  Text(
+                                                                    totalBlocked >
+                                                                            99
+                                                                        ? '99+'
+                                                                        : '$totalBlocked',
+                                                                    style:
+                                                                        TextStyle(
+                                                                      color:
+                                                                          green,
+                                                                      fontSize:
+                                                                          11,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w800,
+                                                                      fontFamily:
+                                                                          'Space Grotesk',
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                );
+                                              },
+                                            ),
+
+                                          const SizedBox(width: 2),
+                                          if (!activeTab.isHome &&
+                                              (YoutubeService.isYoutubeVideoUrl(
+                                                      activeTab.url) ||
+                                                  YoutubeService.isPlaylistUrl(
+                                                      activeTab.url))) ...[
+                                            _YouTubeGrabButton(
+                                              isPlaylist:
+                                                  YoutubeService.isPlaylistUrl(
+                                                      activeTab.url),
+                                              isRtl: isRtl,
+                                              isDark: isDark,
+                                              enableGlow: settings.enableGlow,
+                                              onPressed: () =>
+                                                  _handleYouTubeGrab(
+                                                      activeTab, settings),
+                                            ),
+                                          ],
+                                          IconButton(
+                                            padding: EdgeInsets.zero,
+                                            constraints: BoxConstraints(
+                                              minWidth: navBtnWidth,
+                                              minHeight: 48,
+                                            ),
+                                            icon: Transform.flip(
+                                              flipX: isRtl,
+                                              child: Icon(
+                                                Icons.arrow_back_ios_new,
+                                                size: 15,
+                                                color: (activeTab.canGoBack ||
+                                                        (!activeTab.isHome &&
+                                                            activeTab.origin !=
+                                                                TabOrigin
+                                                                    .userDirect))
+                                                    ? textClr
+                                                    : (isDark
+                                                        ? AppTheme.textMuted
+                                                        : AppTheme
+                                                            .lightTextMuted),
+                                              ),
+                                            ),
+                                            tooltip:
+                                                isRtl ? 'رجوع' : 'Go back',
+                                            onPressed: (activeTab.canGoBack ||
                                                     (!activeTab.isHome &&
                                                         activeTab.origin !=
                                                             TabOrigin
                                                                 .userDirect))
-                                                ? textClr
-                                                : (isDark
-                                                    ? AppTheme.textMuted
-                                                    : AppTheme.lightTextMuted),
+                                                ? () async {
+                                                    triggerHaptic(settings);
+                                                    await _goBack();
+                                                  }
+                                                : null,
                                           ),
-                                        ),
-                                        tooltip: isRtl ? 'رجوع' : 'Go back',
-                                        onPressed: (activeTab.canGoBack ||
-                                                (!activeTab.isHome &&
-                                                    activeTab.origin !=
-                                                        TabOrigin.userDirect))
-                                            ? () async {
-                                                triggerHaptic(settings);
-                                                await _goBack();
-                                              }
-                                            : null,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      IconButton(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
-                                        icon: Transform.flip(
-                                          flipX: isRtl,
-                                          child: Icon(
-                                            Icons.arrow_forward_ios,
-                                            size: 15,
-                                            color: activeTab.canGoForward
-                                                ? textClr
-                                                : (isDark
-                                                    ? AppTheme.textMuted
-                                                    : AppTheme.lightTextMuted),
-                                          ),
-                                        ),
-                                        tooltip: isRtl ? 'تقدّم' : 'Go forward',
-                                        onPressed: activeTab.canGoForward
-                                            ? () async {
-                                                triggerHaptic(settings);
-                                                await _goForward();
-                                              }
-                                            : null,
-                                      ),
-                                      // E15: Tab Limit Visual Feedback
-                                      GestureDetector(
-                                        onTap: () {
-                                          triggerHaptic(settings);
-                                          _showTabSwitcher(context);
-                                        },
-                                        child: Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            AnimatedContainer(
-                                              duration: const Duration(
-                                                  milliseconds: 200),
-                                              margin:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 2),
-                                              width: 24,
-                                              height: 24,
-                                              decoration: BoxDecoration(
-                                                border: Border.all(
-                                                    color: textClr, width: 1.8),
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                                color: _tabs.length > 1
-                                                    ? (isDark
-                                                            ? AppTheme.neonBlue
-                                                            : AppTheme
-                                                                .lightNeonBlue)
-                                                        .withValues(alpha: 0.1)
-                                                    : Colors.transparent,
+                                          if (!isUltraNarrow ||
+                                              activeTab.canGoForward)
+                                            IconButton(
+                                              padding: EdgeInsets.zero,
+                                              constraints: BoxConstraints(
+                                                minWidth: navBtnWidth,
+                                                minHeight: 48,
                                               ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                '${_tabs.length}',
-                                                style: TextStyle(
-                                                  color: textClr,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w800,
-                                                  fontFamily: 'Space Grotesk',
+                                              icon: Transform.flip(
+                                                flipX: isRtl,
+                                                child: Icon(
+                                                  Icons.arrow_forward_ios,
+                                                  size: 15,
+                                                  color: activeTab.canGoForward
+                                                      ? textClr
+                                                      : (isDark
+                                                          ? AppTheme.textMuted
+                                                          : AppTheme
+                                                              .lightTextMuted),
+                                                ),
+                                              ),
+                                              tooltip: isRtl
+                                                  ? 'تقدّم'
+                                                  : 'Go forward',
+                                              onPressed: activeTab.canGoForward
+                                                  ? () async {
+                                                      triggerHaptic(settings);
+                                                      await _goForward();
+                                                    }
+                                                  : null,
+                                            ),
+                                          // E15: Tab Limit Visual Feedback (accessible 48px touch target)
+                                          Semantics(
+                                            button: true,
+                                            label: isRtl
+                                                ? 'التبويبات المفتوحة: ${_tabs.length}'
+                                                : '${_tabs.length} open tabs',
+                                            child: Tooltip(
+                                              message: _tabs.length >=
+                                                      settings.maxTabs
+                                                  ? (isRtl
+                                                      ? 'تم الوصول للحد الأقصى للتبويبات (${_tabs.length})'
+                                                      : 'Tab limit reached (${_tabs.length})')
+                                                  : (isRtl
+                                                      ? 'التبويبات المفتوحة (${_tabs.length})'
+                                                      : 'Open tabs (${_tabs.length})'),
+                                              child: InkResponse(
+                                                key: const Key(
+                                                    'browser_tab_counter_button'),
+                                                radius: 22,
+                                                onTap: () {
+                                                  triggerHaptic(settings);
+                                                  _showTabSwitcher(context);
+                                                },
+                                                child: ConstrainedBox(
+                                                  constraints: BoxConstraints(
+                                                    minWidth: trailingBtnWidth,
+                                                    minHeight: 48,
+                                                  ),
+                                                  child: Center(
+                                                    child: Stack(
+                                                      clipBehavior: Clip.none,
+                                                      children: [
+                                                        AnimatedContainer(
+                                                          duration:
+                                                              const Duration(
+                                                                  milliseconds:
+                                                                      200),
+                                                          width: 24,
+                                                          height: 24,
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            border: Border.all(
+                                                                color: textClr,
+                                                                width: 1.8),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        6),
+                                                            color: _tabs
+                                                                        .length >
+                                                                    1
+                                                                ? (isDark
+                                                                        ? AppTheme
+                                                                            .neonBlue
+                                                                        : AppTheme
+                                                                            .lightNeonBlue)
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.1)
+                                                                : Colors
+                                                                    .transparent,
+                                                          ),
+                                                          alignment:
+                                                              Alignment.center,
+                                                          child: Text(
+                                                            '${_tabs.length}',
+                                                            style: TextStyle(
+                                                              color: textClr,
+                                                              fontSize: 11,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              fontFamily:
+                                                                  'Space Grotesk',
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        if (_tabs.length >=
+                                                            settings.maxTabs)
+                                                          Positioned(
+                                                            right: -4,
+                                                            top: -4,
+                                                            child: Icon(
+                                                                Icons
+                                                                    .warning_amber_rounded,
+                                                                size: 12,
+                                                                color: isDark
+                                                                    ? AppTheme
+                                                                        .neonAmber
+                                                                    : AppTheme
+                                                                        .lightNeonAmber),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
                                             ),
-                                            if (_tabs.length >=
-                                                settings.maxTabs)
-                                              const Positioned(
-                                                right: -4,
-                                                top: -4,
-                                                child: Tooltip(
-                                                  message: 'Tab limit reached',
-                                                  child: Icon(
-                                                      Icons
-                                                          .warning_amber_rounded,
-                                                      size: 12,
-                                                      color:
-                                                          Colors.orangeAccent),
-                                                ),
+                                          ),
+                                          PopupMenuButton<String>(
+                                            padding: EdgeInsets.zero,
+                                            constraints: BoxConstraints(
+                                              minWidth: trailingBtnWidth,
+                                              minHeight: 48,
+                                            ),
+                                            tooltip: isRtl
+                                                ? 'قائمة المتصفح'
+                                                : 'Browser menu',
+                                            icon: Icon(Icons.more_vert,
+                                                size: 18, color: textClr),
+                                            color: (isDark
+                                                ? AppTheme.surface
+                                                : AppTheme.lightSurface),
+                                            onSelected: (value) async {
+                                              triggerHaptic(settings);
+                                              await _handleMenuAction(value);
+                                            },
+                                            itemBuilder: (_) => [
+                                              // Section A: Page actions
+                                              _menuItem(Icons.refresh, 'Reload',
+                                                  'reload', textClr),
+                                              _menuItem(
+                                                  Icons.bookmark_add_outlined,
+                                                  'Bookmark this page',
+                                                  'bookmark',
+                                                  textClr),
+                                              _menuItem(Icons.copy, 'Copy URL',
+                                                  'copy', textClr),
+                                              _menuItem(Icons.share,
+                                                  'Share URL', 'share', textClr),
+                                              const PopupMenuDivider(),
+
+                                              // Section B: Library
+                                              _menuItem(
+                                                  Icons.bookmarks_outlined,
+                                                  'Bookmarks Manager',
+                                                  'show_bookmarks',
+                                                  textClr),
+                                              _menuItem(
+                                                  Icons.history,
+                                                  L10n.of(context,
+                                                      'browser_history_title'),
+                                                  'show_history',
+                                                  textClr),
+                                              _menuItem(
+                                                  Icons.restore_rounded,
+                                                  L10n.of(context,
+                                                      'browser_recently_closed'),
+                                                  'recently_closed',
+                                                  textClr),
+                                              const PopupMenuDivider(),
+
+                                              // Section C: Page tools
+                                              _menuItem(
+                                                  isReaderActiveOnTab
+                                                      ? Icons.menu_book_rounded
+                                                      : Icons
+                                                          .menu_book_outlined,
+                                                  isReaderActiveOnTab
+                                                      ? 'Exit Reader Mode'
+                                                      : 'Reader Mode',
+                                                  'reader',
+                                                  isReaderActiveOnTab
+                                                      ? (isDark
+                                                          ? AppTheme.neonBlue
+                                                          : AppTheme
+                                                              .lightNeonBlue)
+                                                      : textClr),
+                                              _menuItem(
+                                                  Icons.search_rounded,
+                                                  'Find in page',
+                                                  'find',
+                                                  textClr),
+                                              _menuItem(
+                                                  Icons.zoom_in_rounded,
+                                                  'Page zoom',
+                                                  'zoom',
+                                                  textClr),
+                                              _menuItem(
+                                                  Icons
+                                                      .download_for_offline_outlined,
+                                                  'Save page offline',
+                                                  'offline',
+                                                  textClr),
+                                              _menuItem(
+                                                  Icons.camera_alt_outlined,
+                                                  'Capture page',
+                                                  'capture',
+                                                  textClr),
+                                              _menuItem(
+                                                  Icons.translate_rounded,
+                                                  'Translate page',
+                                                  'translate',
+                                                  textClr),
+                                              _menuItem(
+                                                  Icons.print_outlined,
+                                                  'Print / PDF',
+                                                  'print',
+                                                  textClr),
+                                              _menuItem(
+                                                  Icons.code_rounded,
+                                                  'Custom JS / CSS',
+                                                  'injector',
+                                                  textClr),
+                                              const PopupMenuDivider(),
+
+                                              // Section D: Quick toggles
+                                              _menuItem(
+                                                settings.desktopMode
+                                                    ? Icons
+                                                        .desktop_windows_rounded
+                                                    : Icons.smartphone_rounded,
+                                                settings.desktopMode
+                                                    ? 'Desktop site: ON'
+                                                    : 'Desktop site: OFF',
+                                                'desktop',
+                                                settings.desktopMode
+                                                    ? (isDark
+                                                        ? AppTheme.neonBlue
+                                                        : AppTheme
+                                                            .lightNeonBlue)
+                                                    : textClr,
                                               ),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuButton<String>(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
-                                        icon: Icon(Icons.more_vert,
-                                            size: 18, color: textClr),
-                                        color: (isDark
-                                            ? AppTheme.surface
-                                            : AppTheme.lightSurface),
-                                        onSelected: (value) async {
-                                          triggerHaptic(settings);
-                                          await _handleMenuAction(value);
-                                        },
-                                        itemBuilder: (_) => [
-                                          // Section A: Page actions
-                                          _menuItem(Icons.refresh, 'Reload',
-                                              'reload', textClr),
-                                          _menuItem(
-                                              Icons.bookmark_add_outlined,
-                                              'Bookmark this page',
-                                              'bookmark',
-                                              textClr),
-                                          _menuItem(Icons.copy, 'Copy URL',
-                                              'copy', textClr),
-                                          _menuItem(Icons.share, 'Share URL',
-                                              'share', textClr),
-                                          const PopupMenuDivider(),
+                                              _menuItem(
+                                                _isSnifferEnabled
+                                                    ? Icons.radar_rounded
+                                                    : Icons.radar_outlined,
+                                                _isSnifferEnabled
+                                                    ? 'Stream sniffer: ON'
+                                                    : 'Stream sniffer: OFF',
+                                                'sniffer',
+                                                _isSnifferEnabled
+                                                    ? (isDark
+                                                        ? AppTheme.neonAmber
+                                                        : AppTheme
+                                                            .lightNeonAmber)
+                                                    : textClr,
+                                              ),
+                                              _menuItem(
+                                                settings.blockImages
+                                                    ? Icons
+                                                        .image_not_supported_rounded
+                                                    : Icons.image_rounded,
+                                                settings.blockImages
+                                                    ? 'Images: BLOCKED'
+                                                    : 'Images: VISIBLE',
+                                                'block_images',
+                                                settings.blockImages
+                                                    ? (isDark
+                                                        ? AppTheme.neonViolet
+                                                        : AppTheme
+                                                            .lightNeonViolet)
+                                                    : textClr,
+                                              ),
+                                              _menuItem(
+                                                _effectiveForceDark(settings)
+                                                    ? Icons.dark_mode_rounded
+                                                    : Icons.light_mode_outlined,
+                                                _effectiveForceDark(settings)
+                                                    ? 'Dark mode: ON'
+                                                    : 'Dark mode: OFF',
+                                                'force_dark_mode',
+                                                _effectiveForceDark(settings)
+                                                    ? (isDark
+                                                        ? AppTheme.neonBlue
+                                                        : AppTheme
+                                                            .lightNeonBlue)
+                                                    : textClr,
+                                              ),
+                                              const PopupMenuDivider(),
 
-                                          // Section B: Library
-                                          _menuItem(
-                                              Icons.bookmarks_outlined,
-                                              'Bookmarks Manager',
-                                              'show_bookmarks',
-                                              textClr),
-                                          _menuItem(
-                                              Icons.history,
-                                              L10n.of(
-                                                  context, 'browser_history_title'),
-                                              'show_history',
-                                              textClr),
-                                          _menuItem(
-                                              Icons.restore_rounded,
-                                              L10n.of(context,
-                                                  'browser_recently_closed'),
-                                              'recently_closed',
-                                              textClr),
-                                          const PopupMenuDivider(),
-
-                                          // Section C: Page tools
-                                          _menuItem(Icons.menu_book_outlined,
-                                              'Reader Mode', 'reader', textClr),
-                                          _menuItem(Icons.search_rounded,
-                                              'Find in page', 'find', textClr),
-                                          _menuItem(
-                                              Icons.camera_alt_outlined,
-                                              'Capture page',
-                                              'capture',
-                                              textClr),
-                                          _menuItem(
-                                              Icons.translate_rounded,
-                                              'Translate page',
-                                              'translate',
-                                              textClr),
-                                          _menuItem(Icons.print_outlined,
-                                              'Print / PDF', 'print', textClr),
-                                          const PopupMenuDivider(),
-
-                                          // Section D: Quick toggles
-                                          _menuItem(
-                                            _isSnifferEnabled
-                                                ? Icons.radar_rounded
-                                                : Icons.radar_outlined,
-                                            _isSnifferEnabled
-                                                ? 'Stream sniffer: ON'
-                                                : 'Stream sniffer: OFF',
-                                            'sniffer',
-                                            _isSnifferEnabled
-                                                ? (isDark
-                                                    ? AppTheme.neonAmber
-                                                    : AppTheme.lightNeonAmber)
-                                                : textClr,
-                                          ),
-                                          _menuItem(
-                                            settings.blockImages
-                                                ? Icons
-                                                    .image_not_supported_rounded
-                                                : Icons.image_rounded,
-                                            settings.blockImages
-                                                ? 'Images: BLOCKED'
-                                                : 'Images: VISIBLE',
-                                            'block_images',
-                                            settings.blockImages
-                                                ? (isDark
-                                                    ? AppTheme.neonViolet
-                                                    : AppTheme.lightNeonViolet)
-                                                : textClr,
-                                          ),
-                                          _menuItem(
-                                            _effectiveForceDark(settings)
-                                                ? Icons.dark_mode_rounded
-                                                : Icons.light_mode_outlined,
-                                            _effectiveForceDark(settings)
-                                                ? 'Dark mode: ON'
-                                                : 'Dark mode: OFF',
-                                            'force_dark_mode',
-                                            _effectiveForceDark(settings)
-                                                ? (isDark
-                                                    ? AppTheme.neonBlue
-                                                    : AppTheme.lightNeonBlue)
-                                                : textClr,
-                                          ),
-                                          const PopupMenuDivider(),
-
-                                          // Section F: Session
-                                          _menuItem(
-                                            settings.incognitoEnabled
-                                                ? Icons.visibility_off
-                                                : Icons.visibility,
-                                            settings.incognitoEnabled
-                                                ? 'Exit incognito'
-                                                : 'New incognito tab',
-                                            'incognito',
-                                            textClr,
-                                          ),
-                                          const PopupMenuDivider(),
-                                          _menuItem(
-                                            Icons.settings_outlined,
-                                            'Browser settings',
-                                            'browser_settings',
-                                            textClr,
+                                              // Section F: Session
+                                              _menuItem(
+                                                settings.incognitoEnabled
+                                                    ? Icons.visibility_off
+                                                    : Icons.visibility,
+                                                settings.incognitoEnabled
+                                                    ? 'Exit incognito'
+                                                    : 'New incognito tab',
+                                                'incognito',
+                                                textClr,
+                                              ),
+                                              _menuItem(
+                                                Icons
+                                                    .cleaning_services_outlined,
+                                                'Clear browsing data',
+                                                'clear_data',
+                                                textClr,
+                                              ),
+                                              const PopupMenuDivider(),
+                                              _menuItem(
+                                                Icons.settings_outlined,
+                                                'Browser settings',
+                                                'browser_settings',
+                                                textClr,
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ],
-                                  ),
+                                    );
+                                  },
                                 ),
                               ),
                             ),
@@ -552,12 +860,15 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                               settings.incognitoEnabled) &&
                           !_incognitoBannerDismissed)
                         Material(
-                          color: const Color(0xFF1A1A2E),
+                          color: isDark
+                              ? AppTheme.surfaceRaised
+                              : AppTheme.lightSurfaceRaised,
                           child: SafeArea(
                             top: false,
+                            bottom: false,
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 6),
+                              padding: const EdgeInsets.only(
+                                  left: 12, right: 4, top: 2, bottom: 2),
                               child: Row(
                                 children: [
                                   const Icon(Icons.visibility_off_rounded,
@@ -565,22 +876,29 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      'Incognito — history and cookies are not saved',
+                                      isRtl
+                                          ? 'الوضع المتخفي — لا يتم حفظ السجل أو ملفات تعريف الارتباط'
+                                          : 'Incognito — history and cookies are not saved',
                                       style: TextStyle(
-                                        color: Colors.white
+                                        color: AppTheme.textPrimaryOf(isDark)
                                             .withValues(alpha: 0.85),
                                         fontSize: 12,
                                       ),
                                     ),
                                   ),
-                                  GestureDetector(
-                                    onTap: () => setState(
-                                        () => _incognitoBannerDismissed = true),
-                                    child: const Padding(
-                                      padding: EdgeInsets.all(2),
-                                      child: Icon(Icons.close_rounded,
-                                          size: 16, color: AppTheme.neonViolet),
+                                  IconButton(
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 38,
                                     ),
+                                    tooltip: isRtl
+                                        ? 'إخفاء التنبيه'
+                                        : 'Dismiss incognito notice',
+                                    icon: const Icon(Icons.close_rounded,
+                                        size: 16, color: AppTheme.neonViolet),
+                                    onPressed: () => setState(
+                                        () => _incognitoBannerDismissed = true),
                                   ),
                                 ],
                               ),
@@ -616,7 +934,10 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                   ? const SizedBox.shrink()
                                   : Builder(
                                       builder: (context) {
-                                        _updateLruOrder();
+                                        final tabIndexById = <String, int>{
+                                          for (var i = 0; i < _tabs.length; i++)
+                                            _tabs[i].id: i,
+                                        };
                                         // E16: Tab Switch Animation
                                         return AnimatedSwitcher(
                                           duration: AppTheme.motionBase,
@@ -635,7 +956,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                 : 0,
                                             children: _tabs.map((tab) {
                                               final tabIndex =
-                                                  _tabs.indexOf(tab);
+                                                  tabIndexById[tab.id] ?? -1;
                                               final isActiveTab =
                                                   tabIndex == _currentTabIndex;
 
@@ -692,11 +1013,9 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                                   fontWeight:
                                                                       FontWeight
                                                                           .w600,
-                                                                  color: isDark
-                                                                      ? Colors
-                                                                          .white
-                                                                      : Colors
-                                                                          .black87),
+                                                                  color: AppTheme
+                                                                      .textPrimaryOf(
+                                                                          isDark)),
                                                               textAlign:
                                                                   TextAlign
                                                                       .center,
@@ -719,11 +1038,9 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                                   style: TextStyle(
                                                                       fontSize:
                                                                           12,
-                                                                      color: isDark
-                                                                          ? Colors
-                                                                              .white54
-                                                                          : Colors
-                                                                              .black54),
+                                                                      color: AppTheme
+                                                                          .textSecondaryOf(
+                                                                              isDark)),
                                                                   maxLines: 1,
                                                                   overflow:
                                                                       TextOverflow
@@ -749,12 +1066,12 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                       },
                                     ),
                             ),
-                            if (!activeTab.isHome)
+                            if (!activeTab.isHome && !_isPickerModeActive)
                               Positioned(
                                 left: 0,
                                 top: 0,
                                 bottom: 0,
-                                width: 28,
+                                width: 20,
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.translucent,
                                   onHorizontalDragEnd: (details) {
@@ -762,18 +1079,22 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                         details.primaryVelocity! > 300) {
                                       if (mounted) {
                                         triggerHaptic(settings);
-                                        _goBack();
+                                        if (isRtl) {
+                                          _goForward();
+                                        } else {
+                                          _goBack();
+                                        }
                                       }
                                     }
                                   },
                                 ),
                               ),
-                            if (!activeTab.isHome)
+                            if (!activeTab.isHome && !_isPickerModeActive)
                               Positioned(
                                 right: 0,
                                 top: 0,
                                 bottom: 0,
-                                width: 28,
+                                width: 20,
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.translucent,
                                   onHorizontalDragEnd: (details) {
@@ -781,18 +1102,22 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                         details.primaryVelocity! < -300) {
                                       if (mounted) {
                                         triggerHaptic(settings);
-                                        _goForward();
+                                        if (isRtl) {
+                                          _goBack();
+                                        } else {
+                                          _goForward();
+                                        }
                                       }
                                     }
                                   },
                                 ),
                               ),
-                            // UX 3.1: Find-in-page bottom panel
-                            if (_findPanelVisible)
+                            // UX 3.1: Find-in-page bottom panel (offset above soft keyboard)
+                            if (_findPanelVisible && !activeTab.isHome)
                               Positioned(
                                 left: 0,
                                 right: 0,
-                                bottom: 0,
+                                bottom: MediaQuery.viewInsetsOf(context).bottom,
                                 child: SafeArea(
                                   top: false,
                                   child: Container(
@@ -812,7 +1137,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                       ),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: Colors.black
+                                          color: AppTheme.amoledBackground
                                               .withValues(alpha: 0.2),
                                           blurRadius: 12,
                                           offset: const Offset(0, -2),
@@ -835,7 +1160,9 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                 : AppTheme.lightNeonBlue,
                                             decoration: InputDecoration(
                                               isDense: true,
-                                              hintText: 'Find in page',
+                                              hintText: isRtl
+                                                  ? 'البحث في الصفحة'
+                                                  : 'Find in page',
                                               hintStyle: TextStyle(
                                                 color: isDark
                                                     ? AppTheme.textMuted
@@ -859,7 +1186,9 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                               _findMatchCount == 0 &&
                                                       _findTextController
                                                           .text.isNotEmpty
-                                                  ? 'No matches'
+                                                  ? (isRtl
+                                                      ? 'لا نتائج'
+                                                      : 'No matches')
                                                   : '$_findActiveMatch/$_findMatchCount',
                                               style: TextStyle(
                                                 color: _findMatchCount == 0 &&
@@ -882,7 +1211,9 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                               Icons.arrow_upward_rounded,
                                               size: 18),
                                           color: textClr,
-                                          tooltip: 'Previous match',
+                                          tooltip: isRtl
+                                              ? 'النتيجة السابقة'
+                                              : 'Previous match',
                                           onPressed: () => _findNext(false),
                                         ),
                                         IconButton(
@@ -890,14 +1221,18 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                               Icons.arrow_downward_rounded,
                                               size: 18),
                                           color: textClr,
-                                          tooltip: 'Next match',
+                                          tooltip: isRtl
+                                              ? 'النتيجة التالية'
+                                              : 'Next match',
                                           onPressed: () => _findNext(true),
                                         ),
                                         IconButton(
                                           icon: const Icon(Icons.close_rounded,
                                               size: 18),
                                           color: textClr,
-                                          tooltip: 'Close find',
+                                          tooltip: isRtl
+                                              ? 'إغلاق البحث'
+                                              : 'Close find',
                                           onPressed: _closeFindPanel,
                                         ),
                                       ],
@@ -905,9 +1240,11 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                   ),
                                 ),
                               ),
-                            // UX 3.2: Reader-mode controls toolbar
+                            // UX 3.2: Reader-mode controls toolbar (scoped to the originating tab)
                             if (_readerControlsVisible &&
-                                _readerArticle != null)
+                                _readerArticle != null &&
+                                _readerTabId == activeTab.id &&
+                                !activeTab.isHome)
                               Positioned(
                                 left: 0,
                                 right: 0,
@@ -931,7 +1268,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                       ),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: Colors.black
+                                          color: AppTheme.amoledBackground
                                               .withValues(alpha: 0.2),
                                           blurRadius: 12,
                                           offset: const Offset(0, -2),
@@ -943,74 +1280,109 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                         const Icon(Icons.format_size_rounded,
                                             size: 16, color: AppTheme.neonBlue),
                                         Expanded(
-                                          child: Slider(
-                                            min: 12,
-                                            max: 32,
-                                            divisions: 20,
-                                            value: _readerFontSize,
-                                            activeColor: isDark
-                                                ? AppTheme.neonBlue
-                                                : AppTheme.lightNeonBlue,
-                                            onChanged: (v) => setState(
-                                                () => _readerFontSize = v),
-                                            onChangeEnd: (_) =>
-                                                _updateReaderConfig(),
+                                          child: Semantics(
+                                            label: 'Reader font size',
+                                            child: Slider(
+                                              min: 12,
+                                              max: 32,
+                                              divisions: 20,
+                                              value: _readerFontSize,
+                                              activeColor: isDark
+                                                  ? AppTheme.neonBlue
+                                                  : AppTheme.lightNeonBlue,
+                                              onChanged: (v) => setState(
+                                                  () => _readerFontSize = v),
+                                              onChangeEnd: (_) =>
+                                                  _updateReaderConfig(),
+                                            ),
                                           ),
                                         ),
                                         // Theme toggle: light / dark / sepia
-                                        for (final (label, theme) in [
-                                          ('L', 'light'),
-                                          ('D', 'dark'),
-                                          ('S', 'sepia'),
+                                        for (final (label, theme, tip) in [
+                                          ('L', 'light', 'Light theme'),
+                                          ('D', 'dark', 'Dark theme'),
+                                          ('S', 'sepia', 'Sepia theme'),
                                         ])
-                                          GestureDetector(
-                                            onTap: () {
-                                              if (_readerTheme == theme) return;
-                                              setState(
-                                                  () => _readerTheme = theme);
-                                              _updateReaderConfig();
-                                            },
-                                            child: Container(
-                                              margin:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 3),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 5),
-                                              decoration: BoxDecoration(
-                                                color: _readerTheme == theme
-                                                    ? (isDark
-                                                            ? AppTheme.neonBlue
-                                                            : AppTheme
-                                                                .lightNeonBlue)
-                                                        .withValues(alpha: 0.18)
-                                                    : Colors.transparent,
+                                          Semantics(
+                                            button: true,
+                                            selected: _readerTheme == theme,
+                                            label: tip,
+                                            child: Tooltip(
+                                              message: tip,
+                                              child: InkWell(
                                                 borderRadius:
                                                     BorderRadius.circular(6),
-                                                border: Border.all(
-                                                  color: _readerTheme == theme
-                                                      ? (isDark
-                                                              ? AppTheme
-                                                                  .neonBlue
-                                                              : AppTheme
-                                                                  .lightNeonBlue)
-                                                          .withValues(
-                                                              alpha: 0.6)
-                                                      : Colors.transparent,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                label,
-                                                style: TextStyle(
-                                                  color: _readerTheme == theme
-                                                      ? (isDark
-                                                          ? AppTheme.neonBlue
-                                                          : AppTheme
-                                                              .lightNeonBlue)
-                                                      : textClr,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
+                                                onTap: () {
+                                                  if (_readerTheme == theme) {
+                                                    return;
+                                                  }
+                                                  setState(() =>
+                                                      _readerTheme = theme);
+                                                  _updateReaderConfig();
+                                                },
+                                                child: ConstrainedBox(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    minWidth: 38,
+                                                    minHeight: 44,
+                                                  ),
+                                                  child: Center(
+                                                    child: Container(
+                                                      margin: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 2),
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 5),
+                                                      decoration: BoxDecoration(
+                                                        color: _readerTheme ==
+                                                                theme
+                                                            ? (isDark
+                                                                    ? AppTheme
+                                                                        .neonBlue
+                                                                    : AppTheme
+                                                                        .lightNeonBlue)
+                                                                .withValues(
+                                                                    alpha: 0.18)
+                                                            : Colors
+                                                                .transparent,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(6),
+                                                        border: Border.all(
+                                                          color: _readerTheme ==
+                                                                  theme
+                                                              ? (isDark
+                                                                      ? AppTheme
+                                                                          .neonBlue
+                                                                      : AppTheme
+                                                                          .lightNeonBlue)
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.6)
+                                                              : Colors
+                                                                  .transparent,
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        label,
+                                                        style: TextStyle(
+                                                          color: _readerTheme ==
+                                                                  theme
+                                                              ? (isDark
+                                                                  ? AppTheme
+                                                                      .neonBlue
+                                                                  : AppTheme
+                                                                      .lightNeonBlue)
+                                                              : textClr,
+                                                          fontSize: 12,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1050,13 +1422,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                               size: 18),
                                           color: textClr,
                                           tooltip: 'Exit reader mode',
-                                          onPressed: () {
-                                            setState(() {
-                                              _readerControlsVisible = false;
-                                              _readerArticle = null;
-                                            });
-                                            _goBack();
-                                          },
+                                          onPressed: _exitReaderMode,
                                         ),
                                       ],
                                     ),

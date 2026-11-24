@@ -127,9 +127,13 @@ mixin _TabsMixin on _BrowserScreenStateBase {
   void _switchTab(int newIndex) {
     if (newIndex == _currentTabIndex && _tabs.isNotEmpty) return;
     final oldIndex = _currentTabIndex;
+    if (_isPickerModeActive &&
+        oldIndex >= 0 &&
+        oldIndex < _tabs.length) {
+      _cancelElementPicker(_tabs[oldIndex]);
+    }
     setState(() {
       _currentTabIndex = newIndex;
-      _homeReturnUrl = null; // Clear stale URL from previous tab's back-to-home
       _updateLruOrder();
       if (_tabs.isNotEmpty &&
           _currentTabIndex >= 0 &&
@@ -137,6 +141,11 @@ mixin _TabsMixin on _BrowserScreenStateBase {
         final tab = _tabs[_currentTabIndex];
         _urlController.text = tab.isHome ? '' : tab.url;
         _showBarsNotifier.value = true;
+        if (tab.isHome && _findPanelVisible) {
+          _findPanelVisible = false;
+          _findMatchCount = 0;
+          _findActiveMatch = 0;
+        }
       }
     });
     _onTabSwitched(oldIndex, newIndex);
@@ -155,6 +164,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
       if (mounted) {
         setState(() {
           _isRestoring = false;
+          _updateLruOrder();
         });
       } else {
         _isRestoring = false;
@@ -189,13 +199,24 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     final endOffset = Offset(size.width * 0.5, size.height - 80.0);
 
     late OverlayEntry entry;
+    void removeEntry() {
+      if (_activeOverlayEntries.remove(entry)) {
+        try {
+          if (entry.mounted) {
+            entry.remove();
+          }
+          entry.dispose();
+        } catch (_) {}
+      }
+    }
+
     entry = OverlayEntry(
       builder: (context) {
         return TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0.0, end: 1.0),
           duration: const Duration(milliseconds: 650),
           curve: Curves.easeInOutCubic,
-          onEnd: () => entry.remove(),
+          onEnd: removeEntry,
           builder: (context, val, child) {
             final currentX =
                 startOffset.dx + (endOffset.dx - startOffset.dx) * val;
@@ -216,11 +237,11 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: const BoxDecoration(
-                        color: Colors.amber,
+                        color: AppTheme.neonAmber,
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.amberAccent,
+                            color: AppTheme.neonYellow,
                             blurRadius: 16,
                             spreadRadius: 4,
                           ),
@@ -228,7 +249,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                       ),
                       child: const Icon(
                         Icons.star_rounded,
-                        color: Colors.white,
+                        color: AppTheme.lightSurface,
                         size: 24,
                       ),
                     ),
@@ -241,6 +262,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
       },
     );
 
+    _activeOverlayEntries.add(entry);
     overlayState.insert(entry);
   }
 
@@ -300,7 +322,19 @@ mixin _TabsMixin on _BrowserScreenStateBase {
   void _cleanupTabState(String tabId) {
     _mediaScanDebouncePerTab[tabId]?.cancel();
     _mediaScanDebouncePerTab.remove(tabId);
+    _backForwardResetTimers[tabId]?.cancel();
+    _backForwardResetTimers.remove(tabId);
+    _lastAutoPopupTimePerTab.remove(tabId);
     _navigatingBackForwardTabIds.remove(tabId);
+    if (_fullscreenTabId == tabId) {
+      unawaited(_exitFullscreenVideo());
+    }
+    if (_readerTabId == tabId) {
+      _readerControlsVisible = false;
+      _readerArticle = null;
+      _readerTabId = null;
+      _readerOriginalUrl = null;
+    }
     _sniffer.cleanupTab(tabId);
     _detectedDownloadUrls.remove(tabId);
     _detectedMediaSources.remove(tabId);
@@ -324,27 +358,19 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     if (tabIndex != -1) {
       final tab = _tabs[tabIndex];
       if (tab.isIncognito) {
-        // Defer cleanup to the next frame so the WebView widget is still alive
-        // when the platform-channel calls are made. Calling clearAllCache() or
-        // evaluateJavascript() synchronously while the InAppWebView widget is
-        // being removed from the tree causes MissingPluginException.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          try {
-            InAppWebViewController.clearAllCache();
-          } catch (_) {}
-          try {
-            tab.controller
-                ?.evaluateJavascript(
-                    source:
-                        'window.localStorage.clear(); window.sessionStorage.clear();')
-                .catchError((_) => null);
-          } catch (_) {}
-          if (tab.url.isNotEmpty && tab.url != 'about:blank') {
+        final tabUrl = tab.url;
+        final tabHost = tab.host;
+        final sharedWithNormal = tabHost.isNotEmpty &&
+            _tabs.any((t) => !t.isIncognito && t.id != tabId && t.host == tabHost);
+        // Only delete cookies for this incognito URL if no open normal tab
+        // shares the same host — never wipe normal session cookies or cache!
+        if (tabUrl.isNotEmpty && tabUrl != 'about:blank' && !sharedWithNormal) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
             try {
-              CookieManager.instance().deleteCookies(url: WebUri(tab.url));
+              CookieManager.instance().deleteCookies(url: WebUri(tabUrl));
             } catch (_) {}
-          }
-        });
+          });
+        }
       }
     }
   }
@@ -572,6 +598,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                     _tabManager.closeTab(oldTab.id);
                     final tab = _createNewTab(isIncognito: isIncognito);
                     _tabManager.addTab(tab, switchToTab: true);
+                    _updateLruOrder();
                     _urlController.text = '';
                     _showBarsNotifier.value = true;
                   });
@@ -597,6 +624,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                   _currentTabIndex = 0;
                   final newTab = _createNewTab(isIncognito: isIncognito);
                   _tabManager.addTab(newTab, switchToTab: true);
+                  _updateLruOrder();
                   _urlController.text = '';
                   _showBarsNotifier.value = true;
                 });
@@ -669,8 +697,10 @@ mixin _TabsMixin on _BrowserScreenStateBase {
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: Text(
                 isRtl ? 'إغلاق الكل' : 'Close All',
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                    color: AppTheme.inkOn(
+                        isDark ? AppTheme.neonRed : AppTheme.lightNeonRed),
+                    fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -748,8 +778,8 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                           children: [
                             Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 24.0,
-                                vertical: 16.0,
+                                horizontal: 16.0,
+                                vertical: 14.0,
                               ),
                               child: Row(
                                 children: [
@@ -765,18 +795,22 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                       size: 18,
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    L10n.of(context, 'active_tabs'),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(
-                                          color: accent,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 0.3,
-                                          fontSize: 14,
-                                        ),
+                                  const SizedBox(width: 10),
+                                  Flexible(
+                                    child: Text(
+                                      L10n.of(context, 'active_tabs'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            color: accent,
+                                            fontWeight: FontWeight.bold,
+                                            letterSpacing: 0.3,
+                                            fontSize: 14,
+                                          ),
+                                    ),
                                   ),
                                   const SizedBox(width: 8),
                                   Container(
@@ -810,7 +844,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                     onPressed: () => _confirmCloseAllTabs(
                                         context, setModalState),
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: 6),
                                   _TabSwitcherAction(
                                     icon: Icons.visibility_off_rounded,
                                     color: violet,
@@ -843,7 +877,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                       Navigator.pop(context);
                                     },
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: 6),
                                   _TabSwitcherAction(
                                     icon: Icons.add_rounded,
                                     color: accent,
@@ -880,236 +914,290 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                               ),
                             ),
                             Expanded(
-                              child: GridView.builder(
-                                controller: controller,
-                                padding: const EdgeInsets.all(16),
-                                gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  crossAxisSpacing: 12,
-                                  mainAxisSpacing: 12,
-                                  childAspectRatio: 0.9,
-                                ),
-                                itemCount: _tabs.length,
-                                itemBuilder: (context, index) {
-                                  final tab = _tabs[index];
-                                  final isActive = index == _currentTabIndex;
-                                  final tabClr =
-                                      tab.isIncognito ? violet : accent;
+                              child: LayoutBuilder(
+                                builder: (context, gridConstraints) {
+                                  final w = gridConstraints.maxWidth;
+                                  final cols =
+                                      w >= 900 ? 4 : (w >= 600 ? 3 : 2);
+                                  return GridView.builder(
+                                    controller: controller,
+                                    padding: const EdgeInsets.all(16),
+                                    gridDelegate:
+                                        SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: cols,
+                                      crossAxisSpacing: 12,
+                                      mainAxisSpacing: 12,
+                                      childAspectRatio: w >= 600 ? 1.1 : 0.9,
+                                    ),
+                                    itemCount: _tabs.length,
+                                    itemBuilder: (context, index) {
+                                      final tab = _tabs[index];
+                                      final isActive =
+                                          index == _currentTabIndex;
+                                      final tabClr =
+                                          tab.isIncognito ? violet : accent;
 
-                                  // E21: Tab Switcher Tab Select/Deselect Animation & Swipe to Close
-                                  return Dismissible(
-                                      key: ValueKey(tab.id),
-                                      direction: DismissDirection.horizontal,
-                                      background: Container(
-                                        margin: const EdgeInsets.symmetric(
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: (isDark
-                                                  ? AppTheme.neonRed
-                                                  : AppTheme.lightNeonRed)
-                                              .withValues(alpha: 0.25),
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                          border: Border.all(
+                                      // E21: Tab Switcher Tab Select/Deselect Animation & Swipe to Close
+                                      return Dismissible(
+                                        key: ValueKey(tab.id),
+                                        direction: DismissDirection.horizontal,
+                                        background: Container(
+                                          margin: const EdgeInsets.symmetric(
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
                                             color: (isDark
                                                     ? AppTheme.neonRed
                                                     : AppTheme.lightNeonRed)
-                                                .withValues(alpha: 0.5),
-                                            width: 1,
+                                                .withValues(alpha: 0.25),
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            border: Border.all(
+                                              color: (isDark
+                                                      ? AppTheme.neonRed
+                                                      : AppTheme.lightNeonRed)
+                                                  .withValues(alpha: 0.5),
+                                              width: 1,
+                                            ),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Icon(
+                                            Icons.delete_outline_rounded,
+                                            color: isDark
+                                                ? AppTheme.neonRed
+                                                : AppTheme.lightNeonRed,
+                                            size: 26,
                                           ),
                                         ),
-                                        alignment: Alignment.center,
-                                        child: Icon(
-                                          Icons.delete_outline_rounded,
-                                          color: isDark
-                                              ? AppTheme.neonRed
-                                              : AppTheme.lightNeonRed,
-                                          size: 26,
-                                        ),
-                                      ),
-                                      onDismissed: (direction) {
-                                        triggerHaptic(settings);
-                                        setModalState(() {
-                                          _recordClosedTab(tab);
-                                          _tabManager.closeTab(tab.id);
-                                        });
-                                      },
-                                      child: AnimatedScale(
-                                        scale: isActive ? 1.05 : 1.0,
-                                        duration: AppTheme.motionFast,
-                                        child: Semantics(
-                                          button: true,
-                                          selected: isActive,
-                                          label:
-                                              'Tab: ${tab.title.isEmpty ? 'New Tab' : tab.title}',
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              triggerHaptic(settings);
-                                              _switchTab(index);
-                                              Navigator.pop(context);
-                                            },
-                                            child: AnimatedContainer(
-                                              duration: const Duration(
-                                                milliseconds: 200,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: tab.isIncognito
-                                                    ? (isDark
-                                                        ? (settings.isAmoledMode
-                                                            ? AppTheme
-                                                                .amoledSurfaceRaised
-                                                            : const Color(
-                                                                0xFF16121F))
-                                                        : const Color(
-                                                            0xFFF3EEFA))
-                                                    : (isDark
-                                                        ? (settings.isAmoledMode
-                                                            ? AppTheme
-                                                                .amoledCardBg
-                                                            : AppTheme.cardBg)
-                                                        : AppTheme.lightCardBg),
-                                                borderRadius:
-                                                    BorderRadius.circular(16),
-                                                border: Border.all(
-                                                  color: isActive
-                                                      ? tabClr.withValues(
-                                                          alpha: 0.8)
-                                                      : tabClr.withValues(
-                                                          alpha: 0.15),
-                                                  width: isActive ? 1.5 : 0.8,
+                                        onDismissed: (direction) {
+                                          triggerHaptic(settings);
+                                          setModalState(() {
+                                            _recordClosedTab(tab);
+                                            _tabManager.closeTab(tab.id);
+                                            _updateLruOrder();
+                                          });
+                                        },
+                                        child: AnimatedScale(
+                                          scale: isActive ? 1.03 : 1.0,
+                                          duration: AppTheme.motionFast,
+                                          child: Semantics(
+                                            button: true,
+                                            selected: isActive,
+                                            label:
+                                                'Tab: ${tab.title.isEmpty ? 'New Tab' : tab.title}',
+                                            child: GestureDetector(
+                                              onTap: () {
+                                                triggerHaptic(settings);
+                                                _switchTab(index);
+                                                Navigator.pop(context);
+                                              },
+                                              child: AnimatedContainer(
+                                                duration: const Duration(
+                                                  milliseconds: 200,
                                                 ),
-                                                boxShadow: isActive
-                                                    ? [
-                                                        BoxShadow(
-                                                          color:
-                                                              tabClr.withValues(
-                                                            alpha: 0.15,
+                                                decoration: BoxDecoration(
+                                                  color: tab.isIncognito
+                                                      ? (isDark
+                                                          ? (settings
+                                                                  .isAmoledMode
+                                                              ? AppTheme
+                                                                  .amoledSurfaceRaised
+                                                              : AppTheme
+                                                                  .surfaceRaised)
+                                                          : AppTheme
+                                                              .lightBgSunken)
+                                                      : (isDark
+                                                          ? (settings
+                                                                  .isAmoledMode
+                                                              ? AppTheme
+                                                                  .amoledCardBg
+                                                              : AppTheme.cardBg)
+                                                          : AppTheme
+                                                              .lightCardBg),
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                  border: Border.all(
+                                                    color: isActive
+                                                        ? tabClr.withValues(
+                                                            alpha: 0.8)
+                                                        : tabClr.withValues(
+                                                            alpha: 0.15),
+                                                    width: isActive ? 1.5 : 0.8,
+                                                  ),
+                                                  boxShadow: isActive
+                                                      ? [
+                                                          BoxShadow(
+                                                            color: tabClr
+                                                                .withValues(
+                                                              alpha: 0.15,
+                                                            ),
+                                                            blurRadius: 12,
+                                                            spreadRadius: -2,
                                                           ),
-                                                          blurRadius: 12,
-                                                          spreadRadius: -2,
-                                                        ),
-                                                      ]
-                                                    : null,
-                                              ),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 8,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color: tabClr.withValues(
-                                                        alpha: isActive
-                                                            ? 0.12
-                                                            : 0.05,
+                                                        ]
+                                                      : null,
+                                                ),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .only(
+                                                        left: 10,
+                                                        right: 4,
+                                                        top: 4,
+                                                        bottom: 4,
                                                       ),
-                                                      borderRadius:
-                                                          const BorderRadius
-                                                              .vertical(
-                                                        top:
-                                                            Radius.circular(15),
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            tabClr.withValues(
+                                                          alpha: isActive
+                                                              ? 0.12
+                                                              : 0.05,
+                                                        ),
+                                                        borderRadius:
+                                                            const BorderRadius
+                                                                .vertical(
+                                                          top: Radius.circular(
+                                                              15),
+                                                        ),
+                                                      ),
+                                                      child: Row(
+                                                        children: [
+                                                          if (tab.faviconBytes !=
+                                                                  null &&
+                                                              !tab.isIncognito)
+                                                            Image.memory(
+                                                              tab.faviconBytes!,
+                                                              width: 14,
+                                                              height: 14,
+                                                              fit: BoxFit.cover,
+                                                              errorBuilder: (_,
+                                                                      __,
+                                                                      ___) =>
+                                                                  Icon(
+                                                                Icons
+                                                                    .language_rounded,
+                                                                size: 13,
+                                                                color: tabClr,
+                                                              ),
+                                                            )
+                                                          else
+                                                            Icon(
+                                                              tab.isIncognito
+                                                                  ? Icons
+                                                                      .visibility_off_rounded
+                                                                  : Icons
+                                                                      .language_rounded,
+                                                              size: 13,
+                                                              color: tabClr,
+                                                            ),
+                                                          const Spacer(),
+                                                          Semantics(
+                                                            button: true,
+                                                            label: 'Close tab',
+                                                            child: Tooltip(
+                                                              message:
+                                                                  'Close tab',
+                                                              child: InkWell(
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            12),
+                                                                onTap: () {
+                                                                  triggerHaptic(
+                                                                      settings);
+                                                                  setModalState(
+                                                                      () {
+                                                                    _recordClosedTab(
+                                                                        tab);
+                                                                    _tabManager
+                                                                        .closeTab(
+                                                                            tab.id);
+                                                                  });
+                                                                },
+                                                                child:
+                                                                    const Padding(
+                                                                  padding:
+                                                                      EdgeInsets
+                                                                          .all(
+                                                                              6),
+                                                                  child: Icon(
+                                                                    Icons
+                                                                        .close_rounded,
+                                                                    size: 15,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
                                                       ),
                                                     ),
-                                                    child: Row(
-                                                      children: [
-                                                        Icon(
-                                                          tab.isIncognito
-                                                              ? Icons
-                                                                  .visibility_off_rounded
-                                                              : Icons
-                                                                  .language_rounded,
-                                                          size: 13,
-                                                          color: tabClr,
+                                                    const SizedBox(height: 10),
+                                                    Expanded(
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 10,
                                                         ),
-                                                        const Spacer(),
-                                                        GestureDetector(
-                                                          onTap: () {
-                                                            triggerHaptic(
-                                                                settings);
-                                                            setModalState(() {
-                                                              _recordClosedTab(
-                                                                  tab);
-                                                              _tabManager
-                                                                  .closeTab(
-                                                                      tab.id);
-                                                            });
-                                                          },
-                                                          child: Icon(
-                                                            Icons.close_rounded,
-                                                            size: 15,
+                                                        child: Text(
+                                                          tab.title.isEmpty
+                                                              ? 'New Tab'
+                                                              : tab.title,
+                                                          maxLines: 2,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
                                                             color: isDark
                                                                 ? AppTheme
-                                                                    .textMuted
+                                                                    .textPrimary
                                                                 : AppTheme
-                                                                    .lightTextMuted,
+                                                                    .lightTextPrimary,
+                                                            fontSize: 12,
+                                                            fontWeight:
+                                                                FontWeight.bold,
                                                           ),
                                                         ),
-                                                      ],
+                                                      ),
                                                     ),
-                                                  ),
-                                                  const SizedBox(height: 10),
-                                                  Expanded(
-                                                    child: Padding(
+                                                    const SizedBox(height: 6),
+                                                    Padding(
                                                       padding: const EdgeInsets
                                                           .symmetric(
                                                         horizontal: 10,
                                                       ),
                                                       child: Text(
-                                                        tab.title.isEmpty
-                                                            ? 'New Tab'
-                                                            : tab.title,
-                                                        maxLines: 2,
+                                                        tab.isHome
+                                                            ? 'Dashboard'
+                                                            : tab.url,
+                                                        maxLines: 1,
                                                         overflow: TextOverflow
                                                             .ellipsis,
                                                         style: TextStyle(
                                                           color: isDark
                                                               ? AppTheme
-                                                                  .textPrimary
+                                                                  .textMuted
                                                               : AppTheme
-                                                                  .lightTextPrimary,
+                                                                  .lightTextMuted,
                                                           fontSize: 12,
-                                                          fontWeight:
-                                                              FontWeight.bold,
+                                                          fontFamily:
+                                                              'monospace',
                                                         ),
                                                       ),
                                                     ),
-                                                  ),
-                                                  const SizedBox(height: 6),
-                                                  Padding(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 10,
-                                                    ),
-                                                    child: Text(
-                                                      tab.isHome
-                                                          ? 'Dashboard'
-                                                          : tab.url,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        color: isDark
-                                                            ? AppTheme.textMuted
-                                                            : AppTheme
-                                                                .lightTextMuted,
-                                                        fontSize: 12,
-                                                        fontFamily: 'monospace',
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 10),
-                                                ],
+                                                    const SizedBox(height: 10),
+                                                  ],
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
-                                      ));
+                                      );
+                                    },
+                                  );
                                 },
                               ),
                             ),
@@ -1133,7 +1221,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     final isDark = settings.isDarkMode;
     final isAmoled = settings.isAmoledMode;
     final bgClr = isAmoled
-        ? Colors.black
+        ? AppTheme.amoledBackground
         : (isDark ? AppTheme.surface : AppTheme.lightSurface);
     final textClr = isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary;
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
@@ -1169,20 +1257,35 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                 children: [
                   Icon(Icons.tab_rounded, color: accent, size: 20),
                   const SizedBox(width: 8),
-                  Text(
-                    isRtl ? 'التبويبات' : 'Tabs',
-                    style: TextStyle(
-                      color: textClr,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
+                  Expanded(
+                    child: Text(
+                      isRtl ? 'التبويبات' : 'Tabs',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: textClr,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
-                  const Spacer(),
                   IconButton(
                     icon: Icon(Icons.add, color: accent, size: 20),
                     tooltip: isRtl ? 'تبويب جديد' : 'New Tab',
                     onPressed: () {
                       lightPulse(settings);
+                      if (_tabs.length >= settings.maxTabs) {
+                        ThemedSnackbar.show(
+                          context,
+                          message: L10n.of(context, 'tab_limit_reached'),
+                          color: isDark
+                              ? AppTheme.neonAmber
+                              : AppTheme.lightNeonAmber,
+                          icon: Icons.warning_amber_rounded,
+                          isDarkMode: isDark,
+                        );
+                        return;
+                      }
                       _openInNewTab(
                         'about:blank',
                         isIncognito: settings.incognitoEnabled,
@@ -1204,93 +1307,114 @@ mixin _TabsMixin on _BrowserScreenStateBase {
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 6),
-                    child: Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        onTap: () {
-                          lightPulse(settings);
-                          _switchTab(index);
-                        },
+                    child: Semantics(
+                      button: true,
+                      selected: isActive,
+                      label: 'Tab: ${tab.stripLabel}',
+                      child: Material(
+                        color: Colors.transparent,
                         borderRadius: BorderRadius.circular(12),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: isActive
-                                ? accent.withValues(alpha: 0.15)
-                                : (isDark
-                                    ? Colors.white.withValues(alpha: 0.03)
-                                    : Colors.black.withValues(alpha: 0.03)),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
+                        child: InkWell(
+                          onTap: () {
+                            lightPulse(settings);
+                            _switchTab(index);
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
                               color: isActive
-                                  ? accent.withValues(alpha: 0.5)
-                                  : Colors.transparent,
-                              width: 1,
+                                  ? accent.withValues(alpha: 0.15)
+                                  : (isDark
+                                      ? AppTheme.glassSurface
+                                      : AppTheme.lightGlassBg),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isActive
+                                    ? accent.withValues(alpha: 0.5)
+                                    : Colors.transparent,
+                                width: 1,
+                              ),
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 18,
-                                height: 18,
-                                alignment: Alignment.center,
-                                child: tab.faviconUrl != null
-                                    ? Image.network(
-                                        tab.faviconUrl!,
-                                        width: 16,
-                                        height: 16,
-                                        errorBuilder: (_, __, ___) => Icon(
-                                          Icons.public_rounded,
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 18,
+                                  height: 18,
+                                  alignment: Alignment.center,
+                                  child: tab.isIncognito
+                                      ? const Icon(
+                                          Icons.visibility_off_rounded,
                                           size: 14,
-                                          color: textClr,
-                                        ),
-                                      )
-                                    : Icon(
-                                        Icons.public_rounded,
-                                        size: 14,
-                                        color: textClr,
-                                      ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  tab.stripLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: isActive
-                                        ? textClr
-                                        : (isDark
-                                            ? AppTheme.textSecondary
-                                            : AppTheme.lightTextSecondary),
-                                    fontSize: 12,
-                                    fontWeight: isActive
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                  ),
+                                          color: AppTheme.neonViolet,
+                                        )
+                                      : (tab.faviconBytes != null
+                                          ? Image.memory(
+                                              tab.faviconBytes!,
+                                              width: 16,
+                                              height: 16,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) =>
+                                                  Icon(
+                                                Icons.public_rounded,
+                                                size: 14,
+                                                color: textClr,
+                                              ),
+                                            )
+                                          : Icon(
+                                              Icons.public_rounded,
+                                              size: 14,
+                                              color: textClr,
+                                            )),
                                 ),
-                              ),
-                              if (_tabs.length > 1)
-                                GestureDetector(
-                                  onTap: () {
-                                    lightPulse(settings);
-                                    _closeTabAtIndex(index);
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(2.0),
-                                    child: Icon(
-                                      Icons.close_rounded,
-                                      size: 14,
-                                      color: isDark
-                                          ? AppTheme.textMuted
-                                          : AppTheme.lightTextMuted,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    tab.stripLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: isActive
+                                          ? textClr
+                                          : (isDark
+                                              ? AppTheme.textSecondary
+                                              : AppTheme.lightTextSecondary),
+                                      fontSize: 12,
+                                      fontWeight: isActive
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
                                     ),
                                   ),
                                 ),
-                            ],
+                                if (_tabs.length > 1)
+                                  Semantics(
+                                    button: true,
+                                    label: 'Close tab',
+                                    child: Tooltip(
+                                      message: 'Close tab',
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () {
+                                          lightPulse(settings);
+                                          _closeTabAtIndex(index);
+                                        },
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(6.0),
+                                          child: Icon(
+                                            Icons.close_rounded,
+                                            size: 14,
+                                            color: isDark
+                                                ? AppTheme.textMuted
+                                                : AppTheme.lightTextMuted,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -1314,9 +1438,9 @@ mixin _TabsMixin on _BrowserScreenStateBase {
   ) {
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
     return Container(
-      height: 40,
+      height: 44,
       color: settings.isAmoledMode
-          ? Colors.black
+          ? AppTheme.amoledBackground
           : (isDark ? AppTheme.surface : AppTheme.lightSurface),
       child: ListView.builder(
         controller: _tabStripScrollController,
@@ -1339,13 +1463,11 @@ mixin _TabsMixin on _BrowserScreenStateBase {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 margin: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.only(left: 10, right: 4),
                 decoration: BoxDecoration(
                   color: isActive
                       ? accent.withValues(alpha: 0.12)
-                      : (isDark
-                          ? const Color(0x0DFFFFFF)
-                          : const Color(0x0D000000)),
+                      : (isDark ? AppTheme.glassSurface : AppTheme.lightGlassBg),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color: isActive
@@ -1357,9 +1479,18 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (tab.faviconBytes != null)
-                      Image.memory(tab.faviconBytes!,
-                          width: 14, height: 14, fit: BoxFit.cover)
+                    if (tab.faviconBytes != null && !tab.isIncognito)
+                      Image.memory(
+                        tab.faviconBytes!,
+                        width: 14,
+                        height: 14,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Icon(
+                          Icons.public_rounded,
+                          size: 13,
+                          color: textClr,
+                        ),
+                      )
                     else
                       Icon(
                         tab.isIncognito
@@ -1370,7 +1501,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                       ),
                     const SizedBox(width: 6),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 96),
+                      constraints: const BoxConstraints(maxWidth: 108),
                       child: Text(
                         tab.stripLabel,
                         maxLines: 1,
@@ -1387,16 +1518,26 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    GestureDetector(
-                      onTap: () => _closeTabAtIndex(index),
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: Icon(Icons.close_rounded,
-                            size: 13,
-                            color: isDark
-                                ? AppTheme.textMuted
-                                : AppTheme.lightTextMuted),
+                    const SizedBox(width: 2),
+                    Semantics(
+                      button: true,
+                      label: 'Close tab',
+                      child: Tooltip(
+                        message: 'Close tab',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _closeTabAtIndex(index),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 13,
+                              color: isDark
+                                  ? AppTheme.textMuted
+                                  : AppTheme.lightTextMuted,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -1473,6 +1614,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
       // Do NOT manually write to _tabs (it is unmodifiable) or re-adjust
       // _currentTabIndex here — that would double-shift the index.
       _tabManager.closeTab(tab.id);
+      _updateLruOrder();
     });
     // Ensure address bars are visible after closing, especially the last tab.
     _showBarsNotifier.value = true;
@@ -1489,6 +1631,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
         _recordClosedTab(t);
         _tabManager.closeTab(t.id);
       }
+      _updateLruOrder();
     });
   }
 
@@ -1500,6 +1643,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
         // TabManager handles removal, index recalculation, disposal, and saving.
         _tabManager.closeTab(t.id);
       }
+      _updateLruOrder();
     });
     // Ensure bars are shown so the user can start a new URL on the blank tab
     // that TabManager automatically creates when all tabs are closed.

@@ -24,7 +24,6 @@ void main() {
         status: DownloadStatus.downloading,
         category: 'Torrent',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         torrentFiles: [
@@ -59,7 +58,6 @@ void main() {
         status: DownloadStatus.downloading,
         category: 'Video',
         threadCount: 1,
-        chunks: const [0.0],
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

@@ -257,15 +257,6 @@ class _DmxBackdropFilterState extends State<DmxBackdropFilter> {
       _lastSigmaY = effectiveSigmaY;
     }
 
-    if (effectiveSigmaX > 10.0 || effectiveSigmaY > 10.0) {
-      return RepaintBoundary(
-        child: ImageFiltered(
-          imageFilter: _cachedFilter!,
-          child: RepaintBoundary(child: widget.child),
-        ),
-      );
-    }
-
     return RepaintBoundary(
       child: BackdropFilter(
         filter: _cachedFilter!,

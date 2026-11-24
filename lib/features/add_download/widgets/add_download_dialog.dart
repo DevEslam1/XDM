@@ -26,6 +26,7 @@ import '../../../core/utils/localization.dart';
 import '../../../core/utils/url_utils.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/mixins/pausable_loop_animation.dart';
+import '../../../shared/widgets/dmx_bottom_sheet.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
@@ -52,9 +53,9 @@ class AddDownloadDialog extends StatefulWidget {
     String? downloadPageUrl,
     bool isShareLaunch = false,
   }) {
-    return showDialog<T>(
+    return showDmxModalBottomSheet<T>(
       context: context,
-      barrierDismissible: true,
+      isDismissible: true,
       builder: (context) => AddDownloadDialog(
         prefilledUrl: prefilledUrl,
         prefilledName: prefilledName,
@@ -537,7 +538,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                   isRtl ? 'إضافة' : 'ADD',
                   style: TextStyle(
                     color: blueClr,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.8,
                   ),
@@ -724,7 +725,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
               title: Text(
                 isRtl ? 'ماذا تريد تحميل؟' : 'What do you want to download?',
                 style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black87,
+                  color: AppTheme.textPrimaryOf(isDark),
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
@@ -734,7 +735,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                     ? 'هذا الرابط يحتوي على فيديو وقائمة تشغيل.'
                     : 'This link contains both a single video and a playlist.',
                 style: TextStyle(
-                  color: isDark ? Colors.white70 : Colors.black54,
+                  color: AppTheme.textSecondaryOf(isDark),
                   fontSize: 13,
                 ),
               ),
@@ -743,8 +744,9 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                   onPressed: () => Navigator.pop(ctx, 'video'),
                   child: Text(
                     isRtl ? 'فيديو واحد فقط' : 'Single Video',
-                    style: const TextStyle(
-                      color: Colors.blue,
+                    style: TextStyle(
+                      color:
+                          isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -753,8 +755,8 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                   onPressed: () => Navigator.pop(ctx, 'playlist'),
                   child: Text(
                     isRtl ? 'قائمة التشغيل كاملة' : 'Entire Playlist',
-                    style: const TextStyle(
-                      color: Colors.red,
+                    style: TextStyle(
+                      color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -996,7 +998,8 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
   Future<void> _handleDuplicateOrSubmit() async {
     if (_isSubmitting) return;
     setState(() => _isSubmitting = true);
-    final settings = context.read<SettingsProvider>();
+    try {
+      final settings = context.read<SettingsProvider>();
     final isDark = settings.isDarkMode;
     final isRtl = L10n.isRtl(context);
     final provider = context.read<DownloadProvider>();
@@ -1254,12 +1257,12 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
       }
     }
     if (duplicateTask != null) {
-      showDialog(
+      await showDialog(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) {
           return AlertDialog(
-            backgroundColor: isDark ? AppTheme.surface : Colors.white,
+            backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(24),
               side: BorderSide(
@@ -1574,7 +1577,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
         AddDownloadDialog.recordAddedUrl(singleUrl);
         ThemedSnackbar.show(
           context,
-          message: isRtl ? 'تم إنشاء الاتصال' : 'TRANSMISSION ESTABLISHED',
+          message: isRtl ? 'تمت إضافة التحميل' : 'Download added',
           color: blueClr,
           icon: Icons.rocket_launch_outlined,
           isDarkMode: isDark,
@@ -1596,6 +1599,9 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
         if (mounted) setState(() => _isSubmitting = false);
       }
     }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   bool get _urlValid {
@@ -1612,6 +1618,74 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
     final next = (idx + delta).clamp(0, _threadsList.length - 1);
     setState(() => _selectedThreads = _threadsList[next]);
     triggerHaptic(context.read<SettingsProvider>());
+  }
+
+  int get _advancedActiveCount {
+    var count = 0;
+    if (_referrerController.text.trim().isNotEmpty) count++;
+    if (_authUsernameController.text.trim().isNotEmpty) count++;
+    if (_customHeaderRows.any((r) => r.keyController.text.trim().isNotEmpty)) {
+      count++;
+    }
+    if (_isScheduled) count++;
+    return count;
+  }
+
+  String _cleanLabel(String raw) =>
+      raw.replaceAll(':', '').trim().toUpperCase();
+
+  InputDecoration _fieldDecoration({
+    required Color panelBg,
+    required Color borderClr,
+    required Color blueClr,
+    required Color redClr,
+    required Color mutedClr,
+    String? hintText,
+    bool monospaceHint = false,
+    EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(
+      horizontal: 13,
+      vertical: 12,
+    ),
+    bool hideCounter = false,
+    bool borderless = false,
+  }) {
+    final radius = BorderRadius.circular(DmxTokens.radiusMd);
+    final idleBorder = borderless
+        ? BorderSide.none
+        : BorderSide(color: borderClr, width: DmxTokens.borderThin);
+    return InputDecoration(
+      hintText: hintText,
+      counterText: hideCounter ? '' : null,
+      isDense: true,
+      hintStyle: TextStyle(
+        color: mutedClr.withValues(alpha: 0.65),
+        fontSize: 12,
+        fontFamily: monospaceHint ? 'monospace' : AppTheme.fontBody,
+      ),
+      filled: true,
+      fillColor: panelBg,
+      errorStyle: const TextStyle(fontSize: 11, height: 1.0),
+      contentPadding: contentPadding,
+      border: OutlineInputBorder(borderRadius: radius, borderSide: idleBorder),
+      enabledBorder:
+          OutlineInputBorder(borderRadius: radius, borderSide: idleBorder),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: borderless
+            ? BorderSide.none
+            : BorderSide(color: blueClr.withValues(alpha: 0.75), width: 1.3),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide:
+            BorderSide(color: redClr.withValues(alpha: 0.7), width: 1.0),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide:
+            BorderSide(color: redClr.withValues(alpha: 0.9), width: 1.2),
+      ),
+    );
   }
 
   @override
@@ -1631,895 +1705,911 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
     final panelBg = AppTheme.panelBg(isDark, isAmoled: isAmoled);
     final sheetSurface = AppTheme.sheetSurface(isDark, isAmoled: isAmoled);
+    final isBusy = (_isResolvingLink && !_isTorrentOrMagnet) || _isSubmitting;
+    final advCount = _advancedActiveCount;
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: DmxTokens.sheetMaxWidth),
-        child: Container(
-          decoration: AppTheme.sheetDecoration(
-            isDark: isDark,
-            isAmoled: isAmoled,
-            radius: DmxTokens.sheetRadius,
-            roundedAll: true,
-            backgroundColor: sheetSurface,
-            accentColor: blueClr,
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(DmxTokens.sheetRadius),
-            child: Material(
-              color: Colors.transparent,
-              child: AbsorbPointer(
-                absorbing:
-                    (_isResolvingLink && !_isTorrentOrMagnet) || _isSubmitting,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Unified Sheet Header
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        20,
-                        16,
-                        12,
-                        14,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: blueClr.withValues(
-                                alpha: isDark ? 0.14 : 0.10,
-                              ),
-                              borderRadius: BorderRadius.circular(
-                                DmxTokens.badgeRadius,
-                              ),
-                              border: Border.all(
-                                color: blueClr.withValues(
-                                  alpha: isDark ? 0.24 : 0.20,
-                                ),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: Icon(
-                              Icons.download_rounded,
-                              color: blueClr,
-                              size: 19,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  L10n.of(context, 'download_file_title'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: textClr,
-                                    fontFamily: AppTheme.fontDisplay,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.1,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isRtl
-                                      ? 'إشارة تنزيل جديدة'
-                                      : 'NEW TRANSMISSION SIGNAL',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTheme.microLabel(
-                                    isDark: isDark,
-                                    color: mutedClr,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          _HeaderAction(
-                            icon: Icons.content_paste_rounded,
-                            tooltip: isRtl ? 'لصق' : 'Paste',
-                            color: secClr,
-                            isDark: isDark,
-                            onTap: _pasteFromClipboard,
-                          ),
-                          const SizedBox(width: 4),
-                          _HeaderAction(
-                            icon: Icons.language_rounded,
-                            tooltip:
-                                isRtl ? 'فتح في المتصفح' : 'Open in browser',
-                            color: secClr,
-                            isDark: isDark,
-                            onTap: () => _openUrlInBrowser(isRtl),
-                          ),
-                          const SizedBox(width: 4),
-                          _HeaderAction(
-                            icon: Icons.close_rounded,
-                            tooltip: isRtl ? 'إغلاق' : 'Close',
-                            color: mutedClr,
-                            isDark: isDark,
-                            filled: true,
-                            onTap: () => Navigator.pop(context),
-                          ),
-                        ],
+    final String headerSubtitle;
+    if (_isMetadataResolved && _resolvedFileSize > 0) {
+      headerSubtitle =
+          '${formatBytes(_resolvedFileSize.toDouble())} • ${L10n.translateCategory(context, _resolvedCategory)}';
+    } else if (_isTorrentOrMagnet) {
+      headerSubtitle =
+          isRtl ? 'رابط تورنت / مغناطيسي' : 'Torrent or magnet link';
+    } else {
+      headerSubtitle = isRtl
+          ? 'رابط مباشر أو مغناطيسي أو ملف تورنت'
+          : 'Direct URL, magnet, or .torrent';
+    }
+
+    return DmxSheetContainer(
+      scrollable: true,
+      showDragHandle: true,
+      isDark: isDark,
+      isAmoled: isAmoled,
+      backgroundColor: sheetSurface,
+      accentColor: blueClr,
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      header: DmxSheetHeader(
+        title: L10n.of(context, 'download_file_title'),
+        subtitle: headerSubtitle,
+        icon: Icons.download_rounded,
+        accentColor: blueClr,
+        isDark: isDark,
+        onClose: () => Navigator.pop(context),
+      ),
+      footer: DmxSheetActionBar(
+        isDark: isDark,
+        isAmoled: isAmoled,
+        children: [
+          Expanded(
+            flex: 2,
+            child: _isResolvingLink
+                ? Container(
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: blueClr.withValues(alpha: isDark ? 0.10 : 0.08),
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                      border: Border.all(
+                        color: blueClr.withValues(alpha: 0.35),
+                        width: 1,
                       ),
                     ),
-                    Divider(height: 1, thickness: 0.8, color: borderClr),
-                    // Scrollable Form Body
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-                        child: Form(
-                          key: _formKey,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _SectionLabel(
-                                text: L10n.of(context, 'link_label'),
-                                color: mutedClr,
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    GestureDetector(
-                                      onTap: _pickTorrentFile,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color:
-                                              violetClr.withValues(alpha: 0.10),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                          border: Border.all(
-                                            color: violetClr.withValues(
-                                                alpha: 0.3),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.folder_open_rounded,
-                                              size: 12,
-                                              color: violetClr,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              isRtl ? 'ملف تورنت' : '.TORRENT',
-                                              style: TextStyle(
-                                                color: violetClr,
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.bold,
-                                                letterSpacing: 0.8,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              RepaintBoundary(
-                                child: AnimatedContainer(
-                                  duration: AppTheme.motionFast,
-                                  decoration: BoxDecoration(
-                                    color: panelBg,
-                                    borderRadius: BorderRadius.circular(
-                                        DmxTokens.radiusMd),
-                                    border: Border.all(
-                                      color: _urlController.text.trim().isEmpty
-                                          ? (_urlFocus.hasFocus
-                                              ? blueClr
-                                              : borderClr)
-                                          : (_urlValid ? greenClr : redClr),
-                                      width: _urlFocus.hasFocus ||
-                                              _urlController.text
-                                                  .trim()
-                                                  .isNotEmpty
-                                          ? 1.2
-                                          : 0.8,
-                                    ),
-                                  ),
-                                  child: Stack(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: blueClr,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            isRtl ? 'جارٍ الاتصال…' : 'ACQUIRING…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontDisplay,
+                              color: blueClr,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : OutlinedButton.icon(
+                    onPressed: _isSubmitting ? null : _resolveLinkMetadata,
+                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                    label: Text(
+                      L10n.of(context, 'connect_btn'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: AppTheme.fontDisplay,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: textClr,
+                      side: BorderSide(
+                        color: AppTheme.hairlineBorder(
+                          isDark,
+                          isAmoled: isAmoled,
+                          strong: true,
+                        ),
+                        width: 1.0,
+                      ),
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                      ),
+                    ),
+                  ),
+          ),
+          Expanded(
+            flex: 3,
+            child: FilledButton.icon(
+              onPressed: isBusy
+                  ? null
+                  : () {
+                      if (_formKey.currentState!.validate()) {
+                        _handleDuplicateOrSubmit();
+                      }
+                    },
+              icon: isBusy
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppTheme.inkOn(blueClr),
+                      ),
+                    )
+                  : const Icon(Icons.download_rounded, size: 18),
+              label: Text(
+                (_isResolvingLink && !_isTorrentOrMagnet)
+                    ? (isRtl ? 'انتظار الاتصال...' : 'Connecting...')
+                    : _isSubmitting
+                        ? (isRtl ? 'جاري الإضافة...' : 'Adding...')
+                        : L10n.of(context, 'add_btn'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: AppTheme.fontDisplay,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 48),
+                backgroundColor: blueClr,
+                foregroundColor: AppTheme.inkOn(blueClr),
+                disabledBackgroundColor: blueClr.withValues(alpha: 0.42),
+                disabledForegroundColor:
+                    AppTheme.inkOn(blueClr).withValues(alpha: 0.8),
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      child: AbsorbPointer(
+        absorbing: isBusy,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ── 1. Link Source ────────────────────────────────────────────
+              _SectionLabel(
+                text: _cleanLabel(L10n.of(context, 'link_label')),
+                color: secClr,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _QuickActionPill(
+                      icon: Icons.content_paste_rounded,
+                      tooltip: isRtl ? 'لصق' : 'Paste',
+                      color: blueClr,
+                      isDark: isDark,
+                      onTap: _pasteFromClipboard,
+                    ),
+                    const SizedBox(width: 6),
+                    _QuickActionPill(
+                      icon: Icons.language_rounded,
+                      tooltip: isRtl ? 'فتح في المتصفح' : 'Open in browser',
+                      color: secClr,
+                      isDark: isDark,
+                      onTap: () => _openUrlInBrowser(isRtl),
+                    ),
+                    const SizedBox(width: 6),
+                    _QuickActionPill(
+                      icon: Icons.folder_open_rounded,
+                      label: isRtl ? 'تورنت' : '.TORRENT',
+                      tooltip: isRtl ? 'اختر ملف تورنت' : 'Pick .torrent file',
+                      color: violetClr,
+                      isDark: isDark,
+                      tinted: true,
+                      onTap: _pickTorrentFile,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              RepaintBoundary(
+                child: AnimatedContainer(
+                  duration: AppTheme.motionFast,
+                  decoration: BoxDecoration(
+                    color: panelBg,
+                    borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                    border: Border.all(
+                      color: _urlController.text.trim().isEmpty
+                          ? (_urlFocus.hasFocus ? blueClr : borderClr)
+                          : (_urlValid ? greenClr : redClr),
+                      width: _urlFocus.hasFocus ||
+                              _urlController.text.trim().isNotEmpty
+                          ? 1.25
+                          : 0.8,
+                    ),
+                  ),
+                  child: Stack(
+                    children: [
+                      if (_urlFocus.hasFocus && isDark)
+                        Positioned.fill(
+                          child: ClipRRect(
+                            borderRadius:
+                                BorderRadius.circular(DmxTokens.radiusMd),
+                            child: AnimatedBuilder(
+                              animation: _scanController,
+                              builder: (context, child) => LayoutBuilder(
+                                builder: (context, c) {
+                                  final x = (c.maxWidth + 60) *
+                                          _scanController.value -
+                                      60;
+                                  return Stack(
                                     children: [
-                                      if (_urlFocus.hasFocus && isDark)
-                                        Positioned.fill(
-                                          child: ClipRRect(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                            child: AnimatedBuilder(
-                                              animation: _scanController,
-                                              builder: (context, child) =>
-                                                  LayoutBuilder(
-                                                builder: (context, c) {
-                                                  final x = (c.maxWidth + 60) *
-                                                          _scanController
-                                                              .value -
-                                                      60;
-                                                  return Stack(
-                                                    children: [
-                                                      Positioned(
-                                                        left: x,
-                                                        top: 0,
-                                                        bottom: 0,
-                                                        child: Container(
-                                                          width: 40,
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            gradient:
-                                                                LinearGradient(
-                                                              colors: [
-                                                                blueClr
-                                                                    .withValues(
-                                                                  alpha: 0,
-                                                                ),
-                                                                blueClr
-                                                                    .withValues(
-                                                                  alpha: 0.06,
-                                                                ),
-                                                                blueClr
-                                                                    .withValues(
-                                                                  alpha: 0,
-                                                                ),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  );
-                                                },
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxHeight: 120,
-                                        ),
-                                        child: TextFormField(
-                                          controller: _urlController,
-                                          focusNode: _urlFocus,
-                                          autocorrect: false,
-                                          enableSuggestions: false,
-                                          keyboardType: TextInputType.url,
-                                          maxLines: null,
-                                          minLines: 1,
-                                          maxLength: 2048,
-                                          style: TextStyle(
-                                            color: textClr,
-                                            fontSize: 12,
-                                            fontFamily: 'monospace',
-                                            height: 1.4,
-                                          ),
-                                          validator: (val) {
-                                            if (val == null ||
-                                                val.trim().isEmpty) {
-                                              return L10n.of(
-                                                context,
-                                                'url_empty_error',
-                                              );
-                                            }
-                                            final lines = val
-                                                .split(RegExp(r'[\r\n]+'))
-                                                .map((l) => l.trim())
-                                                .where((l) => l.isNotEmpty)
-                                                .toList();
-                                            if (lines.isEmpty) {
-                                              return L10n.of(
-                                                context,
-                                                'url_empty_error',
-                                              );
-                                            }
-                                            for (final line in lines) {
-                                              if (line.startsWith('magnet:') &&
-                                                  !isMagnetUrl(line)) {
-                                                return 'Invalid magnet link format';
-                                              }
-                                              if (!isValidTransmissionUrl(
-                                                  line)) {
-                                                return L10n.of(
-                                                  context,
-                                                  'url_invalid_error',
-                                                );
-                                              }
-                                            }
-                                            return null;
-                                          },
-                                          decoration: InputDecoration(
-                                            hintText:
-                                                'https:// …  |  magnet:?xt= …',
-                                            hintStyle: TextStyle(
-                                              color: mutedClr.withValues(
-                                                alpha: 0.6,
-                                              ),
-                                              fontSize: 12,
-                                              fontFamily: 'monospace',
-                                            ),
-                                            filled: true,
-                                            fillColor: panelBg,
-                                            contentPadding:
-                                                const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 12,
-                                            ),
-                                            border: OutlineInputBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                12,
-                                              ),
-                                              borderSide: BorderSide.none,
-                                            ),
-                                            enabledBorder: OutlineInputBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                12,
-                                              ),
-                                              borderSide: BorderSide.none,
-                                            ),
-                                            focusedBorder: OutlineInputBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                12,
-                                              ),
-                                              borderSide: BorderSide(
-                                                color: blueClr.withValues(
-                                                  alpha: 0.5,
-                                                ),
-                                                width: 1.2,
-                                              ),
-                                            ),
-                                            errorBorder: OutlineInputBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                12,
-                                              ),
-                                              borderSide: BorderSide(
-                                                color: (isDark
-                                                        ? AppTheme.neonRed
-                                                        : AppTheme.lightNeonRed)
-                                                    .withValues(alpha: 0.6),
-                                                width: 1.0,
-                                              ),
-                                            ),
-                                            focusedErrorBorder:
-                                                OutlineInputBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                12,
-                                              ),
-                                              borderSide: BorderSide(
-                                                color: (isDark
-                                                        ? AppTheme.neonRed
-                                                        : AppTheme.lightNeonRed)
-                                                    .withValues(alpha: 0.8),
-                                                width: 1.2,
-                                              ),
-                                            ),
-                                            errorStyle: const TextStyle(
-                                              fontSize: 10,
-                                              height: 0.8,
+                                      Positioned(
+                                        left: x,
+                                        top: 0,
+                                        bottom: 0,
+                                        child: Container(
+                                          width: 44,
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [
+                                                blueClr.withValues(alpha: 0),
+                                                blueClr.withValues(alpha: 0.06),
+                                                blueClr.withValues(alpha: 0),
+                                              ],
                                             ),
                                           ),
                                         ),
                                       ),
                                     ],
-                                  ),
-                                ),
-                              ),
-                              if (_urlAnalysis != null &&
-                                  _urlController.text.isNotEmpty)
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.only(top: 6, bottom: 2),
-                                  child: _IntelligenceChip(
-                                      analysis: _urlAnalysis!, isDark: isDark),
-                                ),
-                              AnimatedBuilder(
-                                animation: _urlController,
-                                builder: (context, child) {
-                                  if (_urlController.text.trim().isEmpty) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  final valid = _urlValid;
-                                  final lineCount = _urlController.text
-                                      .split(RegExp(r'[\r\n]+'))
-                                      .where((l) => l.trim().isNotEmpty)
-                                      .length;
-                                  return Padding(
-                                    padding: const EdgeInsets.only(top: 6),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          valid
-                                              ? Icons.check_circle_rounded
-                                              : Icons.cancel_rounded,
-                                          size: 13,
-                                          color: valid
-                                              ? greenClr
-                                              : (isDark
-                                                  ? AppTheme.neonRed
-                                                  : AppTheme.lightNeonRed),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          valid
-                                              ? (lineCount > 1
-                                                  ? (isRtl
-                                                      ? '$lineCount روابط صالحة'
-                                                      : '$lineCount VALID SIGNALS')
-                                                  : (isRtl
-                                                      ? 'إشارة صالحة'
-                                                      : 'SIGNAL VALID'))
-                                              : (isRtl
-                                                  ? 'إشارة غير صالحة'
-                                                  : 'INVALID SIGNAL'),
-                                          style: TextStyle(
-                                            color: valid
-                                                ? greenClr
-                                                : (isDark
-                                                    ? AppTheme.neonRed
-                                                    : AppTheme.lightNeonRed),
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.bold,
-                                            letterSpacing: 1,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
                                   );
                                 },
                               ),
-                              const SizedBox(height: 14),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    flex: 3,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        _SectionLabel(
-                                          text: L10n.of(
-                                              context, 'file_name_label'),
-                                          color: mutedClr,
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: TextFormField(
-                                                controller: _nameController,
-                                                style: TextStyle(
-                                                  color: textClr,
-                                                  fontSize: 12,
-                                                ),
-                                                onChanged: (v) =>
-                                                    _userEditedName =
-                                                        v.trim().isNotEmpty,
-                                                validator: (val) {
-                                                  if (val == null ||
-                                                      val.trim().isEmpty) {
-                                                    return L10n.of(
-                                                      context,
-                                                      'filename_empty_error',
-                                                    );
-                                                  }
-                                                  return null;
-                                                },
-                                                decoration: InputDecoration(
-                                                  hintText: 'filename',
-                                                  hintStyle: TextStyle(
-                                                    color: mutedClr.withValues(
-                                                      alpha: 0.6,
-                                                    ),
-                                                    fontSize: 11,
-                                                  ),
-                                                  filled: true,
-                                                  fillColor: panelBg,
-                                                  errorStyle: const TextStyle(
-                                                    fontSize: 10,
-                                                    height: 0.8,
-                                                  ),
-                                                  contentPadding:
-                                                      const EdgeInsets
-                                                          .symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 11,
-                                                  ),
-                                                  border: OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12),
-                                                    borderSide: BorderSide(
-                                                      color:
-                                                          borderClr.withValues(
-                                                        alpha: 0.5,
-                                                      ),
-                                                      width: 0.8,
-                                                    ),
-                                                  ),
-                                                  enabledBorder:
-                                                      OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12),
-                                                    borderSide: BorderSide(
-                                                      color:
-                                                          borderClr.withValues(
-                                                        alpha: 0.5,
-                                                      ),
-                                                      width: 0.8,
-                                                    ),
-                                                  ),
-                                                  focusedBorder:
-                                                      OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12),
-                                                    borderSide: BorderSide(
-                                                      color: blueClr.withValues(
-                                                        alpha: 0.5,
-                                                      ),
-                                                      width: 1.2,
-                                                    ),
-                                                  ),
-                                                  errorBorder:
-                                                      OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12),
-                                                    borderSide: BorderSide(
-                                                      color: (isDark
-                                                              ? AppTheme.neonRed
-                                                              : AppTheme
-                                                                  .lightNeonRed)
-                                                          .withValues(
-                                                        alpha: 0.6,
-                                                      ),
-                                                      width: 1.0,
-                                                    ),
-                                                  ),
-                                                  focusedErrorBorder:
-                                                      OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                      12,
-                                                    ),
-                                                    borderSide: BorderSide(
-                                                      color: (isDark
-                                                              ? AppTheme.neonRed
-                                                              : AppTheme
-                                                                  .lightNeonRed)
-                                                          .withValues(
-                                                        alpha: 0.8,
-                                                      ),
-                                                      width: 1.2,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 6,
-                                              ),
-                                              child: Text(
-                                                '.',
-                                                style: TextStyle(
-                                                  color: secClr,
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 16,
-                                                ),
-                                              ),
-                                            ),
-                                            SizedBox(
-                                              width: 62,
-                                              child: TextFormField(
-                                                controller: _extController,
-                                                style: TextStyle(
-                                                  color: textClr,
-                                                  fontSize: 12,
-                                                  fontFamily: 'monospace',
-                                                ),
-                                                decoration: InputDecoration(
-                                                  hintText: 'ext',
-                                                  hintStyle: TextStyle(
-                                                    color: mutedClr.withValues(
-                                                      alpha: 0.6,
-                                                    ),
-                                                    fontSize: 11,
-                                                    fontFamily: 'monospace',
-                                                  ),
-                                                  filled: true,
-                                                  fillColor: panelBg,
-                                                  contentPadding:
-                                                      const EdgeInsets
-                                                          .symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 11,
-                                                  ),
-                                                  border: OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12),
-                                                    borderSide: BorderSide(
-                                                      color:
-                                                          borderClr.withValues(
-                                                        alpha: 0.5,
-                                                      ),
-                                                      width: 0.8,
-                                                    ),
-                                                  ),
-                                                  enabledBorder:
-                                                      OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12),
-                                                    borderSide: BorderSide(
-                                                      color:
-                                                          borderClr.withValues(
-                                                        alpha: 0.5,
-                                                      ),
-                                                      width: 0.8,
-                                                    ),
-                                                  ),
-                                                  focusedBorder:
-                                                      OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12),
-                                                    borderSide: BorderSide(
-                                                      color: blueClr.withValues(
-                                                        alpha: 0.5,
-                                                      ),
-                                                      width: 1.2,
-                                                    ),
-                                                  ),
-                                                  errorBorder:
-                                                      OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            12),
-                                                    borderSide: BorderSide(
-                                                      color: (isDark
-                                                              ? AppTheme.neonRed
-                                                              : AppTheme
-                                                                  .lightNeonRed)
-                                                          .withValues(
-                                                        alpha: 0.6,
-                                                      ),
-                                                      width: 1.0,
-                                                    ),
-                                                  ),
-                                                  focusedErrorBorder:
-                                                      OutlineInputBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                      12,
-                                                    ),
-                                                    borderSide: BorderSide(
-                                                      color: (isDark
-                                                              ? AppTheme.neonRed
-                                                              : AppTheme
-                                                                  .lightNeonRed)
-                                                          .withValues(
-                                                        alpha: 0.8,
-                                                      ),
-                                                      width: 1.2,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        _SectionLabel(
-                                          text: L10n.of(
-                                              context, 'category_label'),
-                                          color: mutedClr,
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Container(
-                                          decoration: BoxDecoration(
-                                            color: panelBg,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            border: Border.all(
-                                              color: borderClr.withValues(
-                                                alpha: 0.5,
-                                              ),
-                                              width: 0.8,
-                                            ),
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                          ),
-                                          child: DropdownButtonHideUnderline(
-                                            child: DropdownButton<String>(
-                                              dropdownColor: isDark
-                                                  ? AppTheme.surface
-                                                  : AppTheme.lightSurface,
-                                              value: _selectedCategory,
-                                              isExpanded: true,
-                                              icon: Icon(
-                                                Icons.arrow_drop_down,
-                                                color: secClr,
-                                                size: 18,
-                                              ),
-                                              style: TextStyle(
-                                                color: textClr,
-                                                fontSize: 12,
-                                              ),
-                                              items: _categories.map((cat) {
-                                                return DropdownMenuItem<String>(
-                                                  value: cat,
-                                                  child: Text(
-                                                    L10n.translateCategory(
-                                                      context,
-                                                      cat,
-                                                    ),
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                );
-                                              }).toList(),
-                                              onChanged: (val) {
-                                                if (val != null) {
-                                                  runHaptic(settings);
-                                                  setState(
-                                                    () =>
-                                                        _selectedCategory = val,
-                                                  );
-                                                }
-                                              },
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                            ),
+                          ),
+                        ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 112),
+                        child: TextFormField(
+                          controller: _urlController,
+                          focusNode: _urlFocus,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          keyboardType: TextInputType.url,
+                          maxLines: null,
+                          minLines: 2,
+                          maxLength: 2048,
+                          style: TextStyle(
+                            color: textClr,
+                            fontSize: 12.5,
+                            fontFamily: 'monospace',
+                            height: 1.45,
+                          ),
+                          validator: (val) {
+                            if (val == null || val.trim().isEmpty) {
+                              return L10n.of(context, 'url_empty_error');
+                            }
+                            final lines = val
+                                .split(RegExp(r'[\r\n]+'))
+                                .map((l) => l.trim())
+                                .where((l) => l.isNotEmpty)
+                                .toList();
+                            if (lines.isEmpty) {
+                              return L10n.of(context, 'url_empty_error');
+                            }
+                            for (final line in lines) {
+                              if (line.startsWith('magnet:') &&
+                                  !isMagnetUrl(line)) {
+                                return 'Invalid magnet link format';
+                              }
+                              if (!isValidTransmissionUrl(line)) {
+                                return L10n.of(context, 'url_invalid_error');
+                              }
+                            }
+                            return null;
+                          },
+                          decoration: _fieldDecoration(
+                            panelBg: Colors.transparent,
+                            borderClr: borderClr,
+                            blueClr: blueClr,
+                            redClr: redClr,
+                            mutedClr: mutedClr,
+                            hintText: 'https:// …  |  magnet:?xt= …',
+                            monospaceHint: true,
+                            hideCounter: true,
+                            borderless: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_urlAnalysis != null && _urlController.text.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: _IntelligenceChip(
+                    analysis: _urlAnalysis!,
+                    isDark: isDark,
+                  ),
+                ),
+              AnimatedBuilder(
+                animation: _urlController,
+                builder: (context, child) {
+                  if (_urlController.text.trim().isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  final valid = _urlValid;
+                  final lineCount = _urlController.text
+                      .split(RegExp(r'[\r\n]+'))
+                      .where((l) => l.trim().isNotEmpty)
+                      .length;
+                  final statusClr = valid ? greenClr : redClr;
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color:
+                            statusClr.withValues(alpha: isDark ? 0.12 : 0.08),
+                        borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                        border: Border.all(
+                          color: statusClr.withValues(alpha: 0.30),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            valid
+                                ? Icons.check_circle_rounded
+                                : Icons.cancel_rounded,
+                            size: 13,
+                            color: statusClr,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            valid
+                                ? (lineCount > 1
+                                    ? (isRtl
+                                        ? '$lineCount روابط صالحة'
+                                        : '$lineCount valid links')
+                                    : (isRtl ? 'رابط صالح' : 'Valid link'))
+                                : (isRtl ? 'رابط غير صالح' : 'Invalid link'),
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontDisplay,
+                              color: statusClr,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.7,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+
+              // ── 2. File Name (Full Width) ─────────────────────────────────
+              const SizedBox(height: 16),
+              _SectionLabel(
+                text: _cleanLabel(L10n.of(context, 'file_name_label')),
+                color: secClr,
+              ),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _nameController,
+                      style: TextStyle(
+                        color: textClr,
+                        fontFamily: AppTheme.fontBody,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      onChanged: (v) => _userEditedName = v.trim().isNotEmpty,
+                      validator: (val) {
+                        if (val == null || val.trim().isEmpty) {
+                          return L10n.of(context, 'filename_empty_error');
+                        }
+                        return null;
+                      },
+                      decoration: _fieldDecoration(
+                        panelBg: panelBg,
+                        borderClr: borderClr,
+                        blueClr: blueClr,
+                        redClr: redClr,
+                        mutedClr: mutedClr,
+                        hintText: isRtl ? 'اسم الملف' : 'filename',
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
+                    child: Text(
+                      '.',
+                      style: TextStyle(
+                        color: mutedClr,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                        height: 1.0,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 78,
+                    child: TextFormField(
+                      controller: _extController,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: textClr,
+                        fontSize: 12.5,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w600,
+                      ),
+                      decoration: _fieldDecoration(
+                        panelBg: panelBg,
+                        borderClr: borderClr,
+                        blueClr: blueClr,
+                        redClr: redClr,
+                        mutedClr: mutedClr,
+                        hintText: 'ext',
+                        monospaceHint: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              // ── 3. Category & Threads (Balanced 2-Column Row) ─────────────
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SectionLabel(
+                          text: _cleanLabel(
+                            L10n.of(context, 'category_label'),
+                          ),
+                          color: secClr,
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: panelBg,
+                            borderRadius:
+                                BorderRadius.circular(DmxTokens.radiusMd),
+                            border: Border.all(
+                              color: borderClr,
+                              width: DmxTokens.borderThin,
+                            ),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              dropdownColor: isDark
+                                  ? AppTheme.surface
+                                  : AppTheme.lightSurface,
+                              value: _selectedCategory,
+                              isExpanded: true,
+                              icon: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                color: secClr,
+                                size: 20,
                               ),
-                              const SizedBox(height: 16),
-                              Row(
-                                children: [
-                                  if (!_isTorrentOrMagnet) ...[
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              _SectionLabel(
-                                                text: L10n.of(
-                                                    context, 'threads_label'),
-                                                color: mutedClr,
-                                              ),
-                                              const SizedBox.shrink(),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Container(
-                                            height: 40,
-                                            decoration: BoxDecoration(
-                                              color: panelBg,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                              border:
-                                                  Border.all(color: borderClr),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                _StepBtn(
-                                                  icon: Icons.remove_rounded,
-                                                  onTap: isBatterySaver
-                                                      ? null
-                                                      : () => _stepThread(-1),
-                                                  color: secClr,
-                                                ),
-                                                Expanded(
-                                                  child: Center(
-                                                    child: Text(
-                                                      '$_selectedThreads',
-                                                      style: TextStyle(
-                                                        color: blueClr,
-                                                        fontFamily:
-                                                            'Space Grotesk',
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        fontSize: 15,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                _StepBtn(
-                                                  icon: Icons.add_rounded,
-                                                  onTap: isBatterySaver
-                                                      ? null
-                                                      : () => _stepThread(1),
-                                                  color: secClr,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontBody,
+                                color: textClr,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              items: _categories.map((cat) {
+                                return DropdownMenuItem<String>(
+                                  value: cat,
+                                  child: Text(
+                                    L10n.translateCategory(context, cat),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              }).toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  runHaptic(settings);
+                                  setState(() => _selectedCategory = val);
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!_isTorrentOrMagnet) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _SectionLabel(
+                            text: _cleanLabel(
+                              L10n.of(context, 'threads_label'),
+                            ),
+                            color: secClr,
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: panelBg,
+                              borderRadius:
+                                  BorderRadius.circular(DmxTokens.radiusMd),
+                              border: Border.all(
+                                color: borderClr,
+                                width: DmxTokens.borderThin,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                _StepBtn(
+                                  icon: Icons.remove_rounded,
+                                  onTap: isBatterySaver
+                                      ? null
+                                      : () => _stepThread(-1),
+                                  color: secClr,
+                                ),
+                                Container(
+                                  width: 0.8,
+                                  height: 20,
+                                  color: borderClr,
+                                ),
+                                Expanded(
+                                  child: Center(
+                                    child: Text(
+                                      '$_selectedThreads',
+                                      style: AppTheme.dataStyle(
+                                        isDark: isDark,
+                                        color: blueClr,
+                                        size: 15,
+                                        weight: FontWeight.w800,
                                       ),
                                     ),
-                                    const SizedBox(width: 12),
-                                  ],
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        _SectionLabel(
-                                          text: isRtl ? 'خيارات' : 'OPTIONS',
-                                          color: mutedClr,
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Row(
-                                          children: [
-                                            _ToggleChip(
-                                              icon: Icons.wifi_rounded,
-                                              label:
-                                                  isRtl ? 'واي فاي' : 'WI-FI',
-                                              active: _wifiOnly,
-                                              color: blueClr,
-                                              isDark: isDark,
-                                              onTap: () => setState(
-                                                () => _wifiOnly = !_wifiOnly,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            _ToggleChip(
-                                              icon: Icons.refresh_rounded,
-                                              label: isRtl ? 'إعادة' : 'RETRY',
-                                              active: _retry,
-                                              color: greenClr,
-                                              isDark: isDark,
-                                              onTap: () => setState(
-                                                  () => _retry = !_retry),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
+                                  ),
+                                ),
+                                Container(
+                                  width: 0.8,
+                                  height: 20,
+                                  color: borderClr,
+                                ),
+                                _StepBtn(
+                                  icon: Icons.add_rounded,
+                                  onTap: isBatterySaver
+                                      ? null
+                                      : () => _stepThread(1),
+                                  color: secClr,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+
+              // ── 4. Transfer Options ───────────────────────────────────────
+              const SizedBox(height: 16),
+              _SectionLabel(
+                text: isRtl ? 'خيارات النقل' : 'TRANSFER OPTIONS',
+                color: secClr,
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ToggleChip(
+                      icon: Icons.wifi_rounded,
+                      label: isRtl ? 'واي فاي' : 'WI-FI',
+                      active: _wifiOnly,
+                      color: blueClr,
+                      isDark: isDark,
+                      onTap: () {
+                        triggerHaptic(settings);
+                        setState(() => _wifiOnly = !_wifiOnly);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _ToggleChip(
+                      icon: Icons.refresh_rounded,
+                      label: isRtl ? 'إعادة' : 'RETRY',
+                      active: _retry,
+                      color: greenClr,
+                      isDark: isDark,
+                      onTap: () {
+                        triggerHaptic(settings);
+                        setState(() => _retry = !_retry);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+
+              // ── 5. Advanced Options Accordion ─────────────────────────────
+              const SizedBox(height: 16),
+              Material(
+                color: panelBg,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                  side: BorderSide(
+                    color: _showAdvanced
+                        ? blueClr.withValues(alpha: 0.35)
+                        : borderClr,
+                    width: DmxTokens.borderThin,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: () {
+                        triggerHaptic(settings);
+                        setState(() => _showAdvanced = !_showAdvanced);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.tune_rounded,
+                              size: 16,
+                              color: _showAdvanced || advCount > 0
+                                  ? blueClr
+                                  : secClr,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                isRtl ? 'خيارات متقدمة' : 'ADVANCED OPTIONS',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.fontDisplay,
+                                  color: _showAdvanced ? textClr : secClr,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ),
+                            if (advCount > 0) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: blueClr.withValues(
+                                    alpha: isDark ? 0.18 : 0.12,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    DmxTokens.radiusFull,
+                                  ),
+                                ),
+                                child: Text(
+                                  '$advCount',
+                                  style: AppTheme.dataStyle(
+                                    isDark: isDark,
+                                    color: blueClr,
+                                    size: 10.5,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            AnimatedRotation(
+                              turns: _showAdvanced ? 0.5 : 0,
+                              duration: AppTheme.motionFast,
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 20,
+                                color: secClr,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    AnimatedCrossFade(
+                      firstChild: const SizedBox(width: double.infinity),
+                      secondChild: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Divider(
+                              height: 1,
+                              thickness: 0.8,
+                              color: borderClr,
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _referrerController,
+                              style: TextStyle(
+                                color: textClr,
+                                fontSize: 12,
+                                fontFamily: 'monospace',
+                              ),
+                              decoration: _fieldDecoration(
+                                panelBg: sheetSurface,
+                                borderClr: borderClr,
+                                blueClr: blueClr,
+                                redClr: redClr,
+                                mutedClr: mutedClr,
+                                hintText: isRtl
+                                    ? 'رابط صفحة التنزيل (اختياري)'
+                                    : 'Download / referrer page link (optional)',
+                              ),
+                            ),
+                            _buildCredentialsSection(
+                              isRtl: isRtl,
+                              isDark: isDark,
+                              textClr: textClr,
+                              mutedClr: mutedClr,
+                              panelBg: sheetSurface,
+                              borderClr: borderClr,
+                              blueClr: blueClr,
+                            ),
+                            const SizedBox(height: 12),
+                            _SectionLabel(
+                              text: _cleanLabel(
+                                L10n.of(context, 'save_path_label'),
+                              ),
+                              color: secClr,
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _pathController,
+                                    style: TextStyle(
+                                      color: textClr,
+                                      fontSize: 11.5,
+                                      fontFamily: 'monospace',
+                                    ),
+                                    validator: (val) {
+                                      if (val == null || val.trim().isEmpty) {
+                                        return 'Save path cannot be empty';
+                                      }
+                                      return null;
+                                    },
+                                    decoration: _fieldDecoration(
+                                      panelBg: sheetSurface,
+                                      borderClr: borderClr,
+                                      blueClr: blueClr,
+                                      redClr: redClr,
+                                      mutedClr: mutedClr,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 11,
+                                      ),
                                     ),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
+                                ),
+                                const SizedBox(width: 8),
+                                _SquareButton(
+                                  icon: Icons.folder_open_rounded,
+                                  color: blueClr,
+                                  onTap: () async {
+                                    runHaptic(settings);
+                                    try {
+                                      final uri =
+                                          await FilePicker.pickDirectory()
+                                              .timeout(
+                                        const Duration(seconds: 30),
+                                      );
+                                      if (uri != null) {
+                                        final result = uri.scheme == 'file'
+                                            ? uri.toFilePath()
+                                            : uri.toString();
+                                        setState(
+                                          () => _pathController.text = result,
+                                        );
+                                      }
+                                    } on TimeoutException {
+                                      if (context.mounted) {
+                                        ThemedSnackbar.show(
+                                          context,
+                                          message: L10n.isRtl(context)
+                                              ? 'انتهت مهلة تحديد المجلد'
+                                              : 'File picker timed out',
+                                          color: AppTheme.neonRed,
+                                          icon: Icons.error_outline,
+                                          isDarkMode: settings.isDarkMode,
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            _ToggleRow(
+                              icon: Icons.schedule_rounded,
+                              label: isRtl ? 'جدولة' : 'Schedule',
+                              value: _isScheduled,
+                              color: violetClr,
+                              isDark: isDark,
+                              onChanged: (v) {
+                                setState(() {
+                                  _isScheduled = v;
+                                  if (_isScheduled &&
+                                      _scheduledDateTime == null) {
+                                    _scheduledDateTime = DateTime.now().add(
+                                      const Duration(hours: 1),
+                                    );
+                                  }
+                                });
+                              },
+                            ),
+                            if (_isScheduled) ...[
+                              const SizedBox(height: 8),
                               GestureDetector(
-                                onTap: () {
-                                  triggerHaptic(settings);
-                                  setState(
-                                      () => _showAdvanced = !_showAdvanced);
+                                onTap: () async {
+                                  final now = DateTime.now();
+                                  final date = await showDatePicker(
+                                    context: context,
+                                    initialDate: _scheduledDateTime ??
+                                        now.add(const Duration(hours: 1)),
+                                    firstDate: now,
+                                    lastDate: now.add(
+                                      const Duration(days: 365),
+                                    ),
+                                  );
+                                  if (date != null && mounted) {
+                                    if (!context.mounted) return;
+                                    final time = await showTimePicker(
+                                      context: context,
+                                      initialTime: TimeOfDay.fromDateTime(
+                                        _scheduledDateTime ??
+                                            now.add(const Duration(hours: 1)),
+                                      ),
+                                    );
+                                    if (time != null && mounted) {
+                                      setState(() {
+                                        _scheduledDateTime = DateTime(
+                                          date.year,
+                                          date.month,
+                                          date.day,
+                                          time.hour,
+                                          time.minute,
+                                        );
+                                      });
+                                    }
+                                  }
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
@@ -2527,550 +2617,74 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                                     vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: panelBg,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: borderClr),
+                                    color: violetClr.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: violetClr.withValues(alpha: 0.4),
+                                    ),
                                   ),
                                   child: Row(
                                     children: [
                                       Icon(
-                                        Icons.tune_rounded,
+                                        Icons.schedule_rounded,
                                         size: 15,
-                                        color: secClr,
+                                        color: violetClr,
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
-                                          isRtl
-                                              ? 'خيارات متقدمة'
-                                              : 'ADVANCED OPTIONS',
+                                          _scheduledDateTime != null
+                                              ? '${_scheduledDateTime!.day}/${_scheduledDateTime!.month}/${_scheduledDateTime!.year}  ${_scheduledDateTime!.hour.toString().padLeft(2, '0')}:${_scheduledDateTime!.minute.toString().padLeft(2, '0')}'
+                                              : (isRtl
+                                                  ? 'اختر الوقت'
+                                                  : 'Tap to set date & time'),
                                           style: TextStyle(
-                                            color: secClr,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            letterSpacing: 1,
+                                            color: textClr,
+                                            fontSize: 12,
+                                            fontFamily: 'monospace',
                                           ),
-                                        ),
-                                      ),
-                                      AnimatedRotation(
-                                        turns: _showAdvanced ? 0.5 : 0,
-                                        duration:
-                                            const Duration(milliseconds: 200),
-                                        child: Icon(
-                                          Icons.keyboard_arrow_up_rounded,
-                                          size: 16,
-                                          color: secClr,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
                               ),
-                              AnimatedCrossFade(
-                                firstChild:
-                                    const SizedBox(width: double.infinity),
-                                secondChild: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const SizedBox(height: 10),
-                                    TextFormField(
-                                      controller: _referrerController,
-                                      style: TextStyle(
-                                        color: textClr,
-                                        fontSize: 12,
-                                        fontFamily: 'monospace',
-                                      ),
-                                      decoration: InputDecoration(
-                                        hintText: isRtl
-                                            ? 'رابط صفحة التنزيل (اختياري)'
-                                            : 'Download / referrer page link (optional)',
-                                        hintStyle: TextStyle(
-                                          color:
-                                              mutedClr.withValues(alpha: 0.6),
-                                          fontSize: 11,
-                                        ),
-                                        filled: true,
-                                        fillColor: panelBg,
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 11,
-                                        ),
-                                        border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          borderSide: BorderSide(
-                                            color: borderClr.withValues(
-                                                alpha: 0.5),
-                                            width: 0.8,
-                                          ),
-                                        ),
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          borderSide: BorderSide(
-                                            color: borderClr.withValues(
-                                                alpha: 0.5),
-                                            width: 0.8,
-                                          ),
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          borderSide: BorderSide(
-                                            color:
-                                                blueClr.withValues(alpha: 0.5),
-                                            width: 1.2,
-                                          ),
-                                        ),
-                                        errorBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          borderSide: BorderSide(
-                                            color: (isDark
-                                                    ? AppTheme.neonRed
-                                                    : AppTheme.lightNeonRed)
-                                                .withValues(alpha: 0.6),
-                                            width: 1.0,
-                                          ),
-                                        ),
-                                        focusedErrorBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          borderSide: BorderSide(
-                                            color: (isDark
-                                                    ? AppTheme.neonRed
-                                                    : AppTheme.lightNeonRed)
-                                                .withValues(alpha: 0.8),
-                                            width: 1.2,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    _buildCredentialsSection(
-                                      isRtl: isRtl,
-                                      isDark: isDark,
-                                      textClr: textClr,
-                                      mutedClr: mutedClr,
-                                      panelBg: panelBg,
-                                      borderClr: borderClr,
-                                      blueClr: blueClr,
-                                    ),
-                                    const SizedBox(height: 12),
-                                    _SectionLabel(
-                                      text: L10n.of(context, 'save_path_label'),
-                                      color: mutedClr,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextFormField(
-                                            controller: _pathController,
-                                            style: TextStyle(
-                                              color: textClr,
-                                              fontSize: 11,
-                                              fontFamily: 'monospace',
-                                            ),
-                                            validator: (val) {
-                                              if (val == null ||
-                                                  val.trim().isEmpty) {
-                                                return 'Save path cannot be empty';
-                                              }
-                                              return null;
-                                            },
-                                            decoration: InputDecoration(
-                                              filled: true,
-                                              fillColor: panelBg,
-                                              errorStyle: const TextStyle(
-                                                fontSize: 10,
-                                                height: 0.8,
-                                              ),
-                                              contentPadding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 12,
-                                                vertical: 11,
-                                              ),
-                                              border: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                                borderSide: BorderSide(
-                                                  color: borderClr.withValues(
-                                                      alpha: 0.5),
-                                                  width: 0.8,
-                                                ),
-                                              ),
-                                              enabledBorder: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                                borderSide: BorderSide(
-                                                  color: borderClr.withValues(
-                                                      alpha: 0.5),
-                                                  width: 0.8,
-                                                ),
-                                              ),
-                                              focusedBorder: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                                borderSide: BorderSide(
-                                                  color: blueClr.withValues(
-                                                      alpha: 0.5),
-                                                  width: 1.2,
-                                                ),
-                                              ),
-                                              errorBorder: OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                                borderSide: BorderSide(
-                                                  color: (isDark
-                                                          ? AppTheme.neonRed
-                                                          : AppTheme
-                                                              .lightNeonRed)
-                                                      .withValues(alpha: 0.6),
-                                                  width: 1.0,
-                                                ),
-                                              ),
-                                              focusedErrorBorder:
-                                                  OutlineInputBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                                borderSide: BorderSide(
-                                                  color: (isDark
-                                                          ? AppTheme.neonRed
-                                                          : AppTheme
-                                                              .lightNeonRed)
-                                                      .withValues(alpha: 0.8),
-                                                  width: 1.2,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _SquareButton(
-                                          icon: Icons.folder_open_rounded,
-                                          color: blueClr,
-                                          onTap: () async {
-                                            runHaptic(settings);
-                                            try {
-                                              final uri = await FilePicker
-                                                      .pickDirectory()
-                                                  .timeout(
-                                                const Duration(seconds: 30),
-                                              );
-                                              if (uri != null) {
-                                                final result =
-                                                    uri.scheme == 'file'
-                                                        ? uri.toFilePath()
-                                                        : uri.toString();
-                                                setState(
-                                                  () => _pathController.text =
-                                                      result,
-                                                );
-                                              }
-                                            } on TimeoutException {
-                                              if (context.mounted) {
-                                                ThemedSnackbar.show(
-                                                  context,
-                                                  message: L10n.isRtl(context)
-                                                      ? 'انتهت مهلة تحديد المجلد'
-                                                      : 'File picker timed out',
-                                                  color: AppTheme.neonRed,
-                                                  icon: Icons.error_outline,
-                                                  isDarkMode:
-                                                      settings.isDarkMode,
-                                                );
-                                              }
-                                            }
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                    _ToggleRow(
-                                      icon: Icons.schedule_rounded,
-                                      label: isRtl ? 'جدولة' : 'Schedule',
-                                      value: _isScheduled,
-                                      color: violetClr,
-                                      isDark: isDark,
-                                      onChanged: (v) {
-                                        setState(() {
-                                          _isScheduled = v;
-                                          if (_isScheduled &&
-                                              _scheduledDateTime == null) {
-                                            _scheduledDateTime =
-                                                DateTime.now().add(
-                                              const Duration(hours: 1),
-                                            );
-                                          }
-                                        });
-                                      },
-                                    ),
-                                    if (_isScheduled) ...[
-                                      const SizedBox(height: 8),
-                                      GestureDetector(
-                                        onTap: () async {
-                                          final now = DateTime.now();
-                                          final date = await showDatePicker(
-                                            context: context,
-                                            initialDate: _scheduledDateTime ??
-                                                now.add(
-                                                    const Duration(hours: 1)),
-                                            firstDate: now,
-                                            lastDate: now.add(
-                                              const Duration(days: 365),
-                                            ),
-                                          );
-                                          if (date != null && mounted) {
-                                            if (!context.mounted) return;
-                                            final time = await showTimePicker(
-                                              context: context,
-                                              initialTime:
-                                                  TimeOfDay.fromDateTime(
-                                                _scheduledDateTime ??
-                                                    now.add(
-                                                      const Duration(hours: 1),
-                                                    ),
-                                              ),
-                                            );
-                                            if (time != null && mounted) {
-                                              setState(() {
-                                                _scheduledDateTime = DateTime(
-                                                  date.year,
-                                                  date.month,
-                                                  date.day,
-                                                  time.hour,
-                                                  time.minute,
-                                                );
-                                              });
-                                            }
-                                          }
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 10,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: violetClr.withValues(
-                                              alpha: 0.08,
-                                            ),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            border: Border.all(
-                                              color: violetClr.withValues(
-                                                alpha: 0.4,
-                                              ),
-                                            ),
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                Icons.schedule_rounded,
-                                                size: 15,
-                                                color: violetClr,
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  _scheduledDateTime != null
-                                                      ? '${_scheduledDateTime!.day}/${_scheduledDateTime!.month}/${_scheduledDateTime!.year}  ${_scheduledDateTime!.hour.toString().padLeft(2, '0')}:${_scheduledDateTime!.minute.toString().padLeft(2, '0')}'
-                                                      : (isRtl
-                                                          ? 'اختر الوقت'
-                                                          : 'Tap to set date & time'),
-                                                  style: TextStyle(
-                                                    color: textClr,
-                                                    fontSize: 12,
-                                                    fontFamily: 'monospace',
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                crossFadeState: _showAdvanced
-                                    ? CrossFadeState.showSecond
-                                    : CrossFadeState.showFirst,
-                                duration: const Duration(milliseconds: 220),
-                                sizeCurve: Curves.easeInOut,
-                              ),
-                              if (_torrentFiles.isNotEmpty) ...[
-                                const SizedBox(height: 16),
-                                _TorrentFilesPanel(
-                                  files: _torrentFiles,
-                                  isDark: isDark,
-                                  panelBg: panelBg,
-                                  borderClr: borderClr,
-                                  onToggle: (i, v) {
-                                    _torrentFiles[i]['selected'] = v;
-                                    _torrentFiles[i]['priority'] = v ? 4 : 0;
-                                    _updateSelectedTorrentSize();
-                                  },
-                                  onSelectAll: (v) {
-                                    for (final f in _torrentFiles) {
-                                      f['selected'] = v;
-                                      f['priority'] = v ? 4 : 0;
-                                    }
-                                    _updateSelectedTorrentSize();
-                                  },
-                                ),
-                              ],
                             ],
-                          ),
+                          ],
                         ),
                       ),
-                    ),
-                    // Pinned Action Bar Footer
-                    Divider(height: 1, thickness: 0.8, color: borderClr),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                      child: Row(
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            style: TextButton.styleFrom(
-                              foregroundColor: redClr,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                            ),
-                            child: Text(
-                              L10n.of(context, 'cancel_btn'),
-                              style: const TextStyle(
-                                fontFamily: AppTheme.fontDisplay,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          if (_isResolvingLink)
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 10),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SizedBox(
-                                    width: 15,
-                                    height: 15,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: blueClr,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    isRtl ? 'جارٍ الاتصال…' : 'ACQUIRING…',
-                                    style: TextStyle(
-                                      fontFamily: AppTheme.fontDisplay,
-                                      color: blueClr,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.6,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          else
-                            OutlinedButton(
-                              onPressed: _resolveLinkMetadata,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: blueClr,
-                                side: BorderSide(
-                                  color: blueClr.withValues(alpha: 0.45),
-                                  width: 1,
-                                ),
-                                minimumSize: const Size(0, 44),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    DmxTokens.radiusMd,
-                                  ),
-                                ),
-                              ),
-                              child: Text(
-                                L10n.of(context, 'connect_btn'),
-                                style: const TextStyle(
-                                  fontFamily: AppTheme.fontDisplay,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          const SizedBox(width: 8),
-                          FilledButton.icon(
-                            onPressed:
-                                ((_isResolvingLink && !_isTorrentOrMagnet) ||
-                                        _isSubmitting)
-                                    ? null
-                                    : () {
-                                        if (_formKey.currentState!.validate()) {
-                                          _handleDuplicateOrSubmit();
-                                        }
-                                      },
-                            icon: ((_isResolvingLink && !_isTorrentOrMagnet) ||
-                                    _isSubmitting)
-                                ? SizedBox(
-                                    width: 15,
-                                    height: 15,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: AppTheme.inkOn(greenClr),
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.add_circle_outline_rounded,
-                                    size: 18,
-                                  ),
-                            label: Text(
-                              (_isResolvingLink && !_isTorrentOrMagnet)
-                                  ? (isRtl
-                                      ? 'إنتظار الاتصال...'
-                                      : 'Connecting...')
-                                  : _isSubmitting
-                                      ? (isRtl
-                                          ? 'جاري الإضافة...'
-                                          : 'Adding...')
-                                      : L10n.of(context, 'add_btn'),
-                              style: const TextStyle(
-                                fontFamily: AppTheme.fontDisplay,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                              ),
-                            ),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 44),
-                              backgroundColor: greenClr,
-                              foregroundColor: AppTheme.inkOn(greenClr),
-                              disabledBackgroundColor:
-                                  greenClr.withValues(alpha: 0.4),
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  DmxTokens.radiusMd,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                      crossFadeState: _showAdvanced
+                          ? CrossFadeState.showSecond
+                          : CrossFadeState.showFirst,
+                      duration: const Duration(milliseconds: 220),
+                      sizeCurve: Curves.easeInOut,
                     ),
                   ],
                 ),
               ),
-            ),
+
+              if (_torrentFiles.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _TorrentFilesPanel(
+                  files: _torrentFiles,
+                  isDark: isDark,
+                  panelBg: panelBg,
+                  borderClr: borderClr,
+                  onToggle: (i, v) {
+                    _torrentFiles[i]['selected'] = v;
+                    _torrentFiles[i]['priority'] = v ? 4 : 0;
+                    _updateSelectedTorrentSize();
+                  },
+                  onSelectAll: (v) {
+                    for (final f in _torrentFiles) {
+                      f['selected'] = v;
+                      f['priority'] = v ? 4 : 0;
+                    }
+                    _updateSelectedTorrentSize();
+                  },
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -3157,43 +2771,73 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-class _HeaderAction extends StatelessWidget {
+class _QuickActionPill extends StatelessWidget {
   final IconData icon;
+  final String? label;
   final String tooltip;
   final Color color;
   final bool isDark;
-  final bool filled;
+  final bool tinted;
   final VoidCallback onTap;
-  const _HeaderAction({
+
+  const _QuickActionPill({
     required this.icon,
+    this.label,
     required this.tooltip,
     required this.color,
     required this.isDark,
-    this.filled = false,
+    this.tinted = false,
     required this.onTap,
   });
+
   @override
   Widget build(BuildContext context) {
+    final bg = tinted
+        ? color.withValues(alpha: isDark ? 0.14 : 0.10)
+        : (isDark
+            ? AppTheme.surfaceRaised.withValues(alpha: 0.7)
+            : AppTheme.lightBgSunken.withValues(alpha: 0.9));
+    final border = tinted
+        ? color.withValues(alpha: 0.35)
+        : AppTheme.hairlineBorder(isDark);
     return Semantics(
       button: true,
       label: tooltip,
-      child: Material(
-        color: filled
-            ? (isDark
-                ? AppTheme.surfaceRaised.withValues(alpha: 0.7)
-                : AppTheme.lightBgSunken.withValues(alpha: 0.9))
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: Tooltip(
-          message: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: bg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+            side: BorderSide(color: border, width: DmxTokens.borderThin),
+          ),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              width: 38,
-              height: 38,
-              alignment: Alignment.center,
-              child: Icon(icon, size: 19, color: color),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: label != null ? 9 : 8,
+                vertical: 5,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14, color: color),
+                  if (label != null) ...[
+                    const SizedBox(width: 5),
+                    Text(
+                      label!,
+                      style: TextStyle(
+                        fontFamily: AppTheme.fontDisplay,
+                        color: color,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -3240,7 +2884,7 @@ class _IntelligenceChip extends StatelessWidget {
               style: TextStyle(
                 fontFamily: AppTheme.fontDisplay,
                 color: accent,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.4,
               ),
@@ -3258,7 +2902,7 @@ class _IntelligenceChip extends StatelessWidget {
                 analysis.detectedQuality!,
                 style: TextStyle(
                   fontFamily: AppTheme.fontDisplay,
-                  fontSize: 9,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.inkOn(accent),
                 ),
@@ -3351,39 +2995,58 @@ class _ToggleChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muted = AppTheme.textMutedOf(isDark);
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: AppTheme.motionFast,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: active
-              ? color.withValues(alpha: isDark ? 0.14 : 0.10)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
-          border: Border.all(
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+        child: AnimatedContainer(
+          duration: AppTheme.motionFast,
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
             color: active
-                ? color.withValues(alpha: 0.45)
-                : AppTheme.hairlineBorder(isDark),
-            width: active ? 1.0 : 0.8,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: active ? color : muted),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: AppTheme.fontDisplay,
-                color: active ? color : muted,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.6,
-              ),
+                ? color.withValues(alpha: isDark ? 0.14 : 0.10)
+                : AppTheme.panelBg(isDark),
+            borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+            border: Border.all(
+              color: active
+                  ? color.withValues(alpha: 0.45)
+                  : AppTheme.hairlineBorder(isDark),
+              width: active ? 1.1 : DmxTokens.borderThin,
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: active ? color : muted),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTheme.fontDisplay,
+                    color: active ? color : muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              AnimatedContainer(
+                duration: AppTheme.motionFast,
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: active ? color : muted.withValues(alpha: 0.3),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

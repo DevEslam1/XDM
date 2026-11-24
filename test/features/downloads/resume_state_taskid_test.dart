@@ -85,7 +85,6 @@ void main() {
       localFilePath: localPath,
       tempFilePath: tempPath,
       threadCount: 2,
-      chunks: const [0.5, 0.5],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
@@ -100,9 +99,9 @@ void main() {
       equals(total ~/ 2),
       reason: 'resume must recover the engine-saved byte count, not reset to 0',
     );
-    expect(validated.chunks.length, equals(2));
+    expect(validated.sanitizedChunks.length, equals(2));
     expect(
-      validated.chunks.reduce((a, b) => a + b),
+      validated.sanitizedChunks.reduce((a, b) => a + b),
       closeTo(1.0, 0.01),
     );
   });
@@ -140,7 +139,6 @@ void main() {
       localFilePath: '${tempDir.path}/legacy.bin',
       tempFilePath: tempPath,
       threadCount: 1,
-      chunks: const [0.002],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );

@@ -212,7 +212,9 @@ class SettingsProvider extends ChangeNotifier
 
   set isDarkMode(bool value) {
     _isDarkMode = value;
-    _prefs.setBool(_isDarkModeKey, value);
+    if (_loaded) {
+      _prefs.setBool(_isDarkModeKey, value);
+    }
     notifyListeners();
   }
 
@@ -252,19 +254,51 @@ class SettingsProvider extends ChangeNotifier
   bool categoryFolders = false;
   bool antiFingerprinting = true;
 
+  static const List<String> _supportedSearchEngines = <String>[
+    'Google',
+    'DuckDuckGo',
+    'Bing',
+    'Yahoo',
+    'Ecosia',
+    'Brave',
+    'Startpage',
+  ];
+
+  static String _normalizeSearchEngine(String? raw) {
+    if (raw == null) return 'Google';
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'Google';
+    for (final engine in _supportedSearchEngines) {
+      if (engine.toLowerCase() == trimmed.toLowerCase()) {
+        return engine;
+      }
+    }
+    return 'Google';
+  }
+
+  static String _sanitizeUserAgent(String value) {
+    return value.replaceAll(RegExp(r'[\r\n\x00]'), ' ').trim();
+  }
+
   int _maxTabs = 12;
   int get maxTabs => _maxTabs;
   set maxTabs(int value) {
-    _maxTabs = value;
-    _prefs.setInt(_maxTabsKey, value);
+    final clamped = value.clamp(1, 100);
+    _maxTabs = clamped;
+    if (_loaded) {
+      _prefs.setInt(_maxTabsKey, clamped);
+    }
     notifyListeners();
   }
 
   int _historyMaxEntries = 500;
   int get historyMaxEntries => _historyMaxEntries;
   set historyMaxEntries(int value) {
-    _historyMaxEntries = value;
-    _prefs.setInt(_historyMaxEntriesKey, value);
+    final clamped = value.clamp(10, 50000);
+    _historyMaxEntries = clamped;
+    if (_loaded) {
+      _prefs.setInt(_historyMaxEntriesKey, clamped);
+    }
     notifyListeners();
   }
 
@@ -636,8 +670,8 @@ class SettingsProvider extends ChangeNotifier
       reduceVisuals = _prefs.getBool(_reduceVisualsKey) ?? reduceVisuals;
       textScaleFactor =
           _prefs.getDouble(_textScaleFactorKey) ?? textScaleFactor;
-      customUserAgent =
-          _prefs.getString(_customUserAgentKey) ?? customUserAgent;
+      customUserAgent = _sanitizeUserAgent(
+          _prefs.getString(_customUserAgentKey) ?? customUserAgent);
       cleanupDays = _prefs.getInt(_cleanupDaysKey) ?? cleanupDays;
       if (![0, 7, 30].contains(cleanupDays)) cleanupDays = 0;
       categoryFolders = _prefs.getBool(_categoryFoldersKey) ?? categoryFolders;
@@ -735,15 +769,19 @@ class SettingsProvider extends ChangeNotifier
           _prefs.getBool(_incognitoEnabledKey) ?? incognitoEnabled;
       desktopMode = _prefs.getBool(_desktopModeKey) ?? desktopMode;
       pinchToZoom = _prefs.getBool(_pinchToZoomKey) ?? pinchToZoom;
-      _maxTabs = _prefs.getInt(_maxTabsKey) ?? 12;
-      _historyMaxEntries = _prefs.getInt(_historyMaxEntriesKey) ?? 500;
+      _maxTabs = (_prefs.getInt(_maxTabsKey) ?? 12).clamp(1, 100);
+      _historyMaxEntries =
+          (_prefs.getInt(_historyMaxEntriesKey) ?? 500).clamp(10, 50000);
       saveBrowserHistory =
           _prefs.getBool(_saveBrowserHistoryKey) ?? saveBrowserHistory;
       forceDarkMode = _prefs.getBool(_forceDarkModeKey) ?? forceDarkMode;
       blockImages = _prefs.getBool(_blockImagesKey) ?? blockImages;
       openLinksInApp = _prefs.getBool(_openLinksInAppKey) ?? openLinksInApp;
-      translateTargetLang =
-          _prefs.getString(_translateTargetLangKey) ?? translateTargetLang;
+      final rawTranslateLang =
+          (_prefs.getString(_translateTargetLangKey) ?? translateTargetLang)
+              .trim()
+              .toLowerCase();
+      translateTargetLang = rawTranslateLang.isEmpty ? 'en' : rawTranslateLang;
       formAutofill = _prefs.getBool(_formAutofillKey) ?? formAutofill;
       notificationsEnabled = _prefs.getBool(_notificationsEnabledKey) ?? true;
       quietHoursEnabled =
@@ -762,7 +800,8 @@ class SettingsProvider extends ChangeNotifier
       if (![5, 10, 30, 60].contains(retryDelaySeconds)) {
         retryDelaySeconds = 10;
       }
-      searchEngine = _prefs.getString(_searchEngineKey) ?? searchEngine;
+      searchEngine = _normalizeSearchEngine(
+          _prefs.getString(_searchEngineKey) ?? searchEngine);
       useRemoteBackend = _prefs.getBool(_useRemoteBackendKey) ?? true;
       batteryOptimizationPrompted =
           _prefs.getBool(_batteryOptimizationPromptedKey) ?? false;
@@ -1008,8 +1047,8 @@ class SettingsProvider extends ChangeNotifier
   }
 
   Future<void> setCustomUserAgent(String value) async {
-    customUserAgent = value;
-    await _prefs.setString(_customUserAgentKey, value);
+    customUserAgent = _sanitizeUserAgent(value);
+    await _prefs.setString(_customUserAgentKey, customUserAgent);
     notifyListeners();
   }
 
@@ -1253,8 +1292,9 @@ class SettingsProvider extends ChangeNotifier
   }
 
   Future<void> setTranslateTargetLang(String value) async {
-    translateTargetLang = value;
-    await _prefs.setString(_translateTargetLangKey, value);
+    final normalized = value.trim().toLowerCase();
+    translateTargetLang = normalized.isEmpty ? 'en' : normalized;
+    await _prefs.setString(_translateTargetLangKey, translateTargetLang);
     notifyListeners();
   }
 
@@ -1302,8 +1342,8 @@ class SettingsProvider extends ChangeNotifier
   }
 
   Future<void> setSearchEngine(String value) async {
-    searchEngine = value;
-    await _prefs.setString(_searchEngineKey, value);
+    searchEngine = _normalizeSearchEngine(value);
+    await _prefs.setString(_searchEngineKey, searchEngine);
     notifyListeners();
   }
 

@@ -304,9 +304,312 @@ void main() {
       });
       expect(emitted.last.torrentFiles, isNull);
     });
+
+    test(
+        'attaches torrentFiles only when downloadedBytes or completion changes',
+        () async {
+      final emitted = <DownloadProgress>[];
+      final handler = buildHandler(onProgress: emitted.add, isTorrent: true);
+      addTearDown(handler.dispose);
+
+      // Initial arrival attaches normalized torrentFiles.
+      await handler.handleWorkerProgress({
+        'downloadedBytes': 500,
+        'fileSize': 1000,
+        'totalWanted': 1000,
+        'totalWantedDone': 500,
+        'statusMessage': 'Downloading',
+        'torrentFiles': [
+          {
+            'name': 'a.bin',
+            'length': 1000,
+            'downloadedBytes': 500,
+            'speed': 10.0,
+          },
+        ],
+      });
+      expect(emitted, hasLength(1));
+      expect(emitted.last.torrentFiles, isNotNull);
+      final initialFingerprint = handler.torrentFilesFingerprint;
+      expect(initialFingerprint, isNot(0));
+
+      // Subsequent update with identical downloadedBytes & completion
+      // (only per-file speed changed) suppresses torrentFiles payload.
+      handler.lastProgressEmitTime =
+          DateTime.now().subtract(const Duration(milliseconds: 600));
+      await handler.handleWorkerProgress({
+        'downloadedBytes': 500,
+        'fileSize': 1000,
+        'totalWanted': 1000,
+        'totalWantedDone': 500,
+        'statusMessage': 'Downloading',
+        'torrentFiles': [
+          {
+            'name': 'a.bin',
+            'length': 1000,
+            'downloadedBytes': 500,
+            'speed': 99.0,
+          },
+        ],
+      });
+      expect(emitted, hasLength(2));
+      expect(emitted.last.torrentFiles, isNull);
+      expect(handler.torrentFilesFingerprint, equals(initialFingerprint));
+
+      // Subsequent update omitting torrentFiles also keeps torrentFiles null.
+      handler.lastProgressEmitTime =
+          DateTime.now().subtract(const Duration(milliseconds: 600));
+      await handler.handleWorkerProgress({
+        'downloadedBytes': 500,
+        'fileSize': 1000,
+        'totalWanted': 1000,
+        'totalWantedDone': 500,
+        'statusMessage': 'Downloading',
+      });
+      expect(emitted, hasLength(3));
+      expect(emitted.last.torrentFiles, isNull);
+
+      // Changing downloadedBytes updates fingerprint and re-attaches files.
+      handler.lastProgressEmitTime =
+          DateTime.now().subtract(const Duration(milliseconds: 600));
+      await handler.handleWorkerProgress({
+        'downloadedBytes': 1000,
+        'fileSize': 1000,
+        'totalWanted': 1000,
+        'totalWantedDone': 1000,
+        'statusMessage': 'Downloading',
+        'torrentFiles': [
+          {
+            'name': 'a.bin',
+            'length': 1000,
+            'downloadedBytes': 1000,
+            'progressEstimated': true,
+          },
+        ],
+      });
+      expect(emitted, hasLength(4));
+      expect(emitted.last.torrentFiles, isNotNull);
+      expect(emitted.last.torrentFiles!.first['downloadedBytes'], 1000);
+      expect(emitted.last.torrentFiles!.first['isComplete'], isFalse);
+      final estimatedFingerprint = handler.torrentFilesFingerprint;
+      expect(estimatedFingerprint, isNot(initialFingerprint));
+
+      // Changing completion status alone (same downloadedBytes=1000) updates
+      // fingerprint and re-attaches files.
+      handler.lastProgressEmitTime =
+          DateTime.now().subtract(const Duration(milliseconds: 600));
+      await handler.handleWorkerProgress({
+        'downloadedBytes': 1000,
+        'fileSize': 1000,
+        'totalWanted': 1000,
+        'totalWantedDone': 1000,
+        'statusMessage': 'Downloading',
+        'torrentFiles': [
+          {
+            'name': 'a.bin',
+            'length': 1000,
+            'downloadedBytes': 1000,
+            'progressEstimated': false,
+          },
+        ],
+      });
+      expect(emitted, hasLength(5));
+      expect(emitted.last.torrentFiles, isNotNull);
+      expect(emitted.last.torrentFiles!.first['isComplete'], isTrue);
+      expect(handler.torrentFilesFingerprint, isNot(estimatedFingerprint));
+    });
+
+    test('file count change within throttle window forces immediate emit', () {
+      fakeAsync((async) {
+        final emitted = <DownloadProgress>[];
+        final handler = buildHandler(onProgress: emitted.add, isTorrent: true);
+
+        handler.handleWorkerProgress({
+          'downloadedBytes': 0,
+          'fileSize': 1000,
+          'totalWanted': 1000,
+          'totalWantedDone': 0,
+          'statusMessage': 'Downloading',
+          'torrentFiles': [
+            {'name': 'a.bin', 'length': 1000, 'downloadedBytes': 0},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(1));
+        expect(emitted.last.torrentFiles, hasLength(1));
+
+        // 100ms later (inside 500ms torrent throttle window), adding a file
+        // changes file count -> substantial delta emits immediately.
+        async.elapse(const Duration(milliseconds: 100));
+        handler.handleWorkerProgress({
+          'downloadedBytes': 0,
+          'fileSize': 1000,
+          'totalWanted': 1000,
+          'totalWantedDone': 0,
+          'statusMessage': 'Downloading',
+          'torrentFiles': [
+            {'name': 'a.bin', 'length': 500, 'downloadedBytes': 0},
+            {'name': 'b.bin', 'length': 500, 'downloadedBytes': 0},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(2));
+        expect(emitted.last.torrentFiles, hasLength(2));
+
+        handler.dispose();
+      });
+    });
   });
 
   group('throttling', () {
+    test(
+        'throttled torrentFiles update is not lost when overwritten before timer flushes',
+        () {
+      fakeAsync((async) {
+        final emitted = <DownloadProgress>[];
+        final handler = buildHandler(onProgress: emitted.add, isTorrent: true);
+
+        // T=0: immediate initial emission.
+        handler.handleWorkerProgress({
+          'downloadedBytes': 0,
+          'fileSize': 2000,
+          'totalWanted': 2000,
+          'totalWantedDone': 0,
+          'statusMessage': 'Downloading',
+          'torrentFiles': [
+            {'name': 'a.bin', 'length': 2000, 'downloadedBytes': 0},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(1));
+        expect(emitted.last.torrentFiles!.first['downloadedBytes'], 0);
+
+        // T=100ms: small downloadedBytes change is throttled into _pendingProgress.
+        async.elapse(const Duration(milliseconds: 100));
+        handler.handleWorkerProgress({
+          'downloadedBytes': 100,
+          'fileSize': 2000,
+          'totalWanted': 2000,
+          'totalWantedDone': 100,
+          'statusMessage': 'Downloading',
+          'torrentFiles': [
+            {'name': 'a.bin', 'length': 2000, 'downloadedBytes': 100},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(1));
+
+        // T=200ms: another throttled update with identical file bytes overwrites
+        // _pendingProgress; unemitted torrentFiles must still be preserved.
+        async.elapse(const Duration(milliseconds: 100));
+        handler.handleWorkerProgress({
+          'downloadedBytes': 100,
+          'fileSize': 2000,
+          'totalWanted': 2000,
+          'totalWantedDone': 100,
+          'statusMessage': 'Downloading',
+          'torrentFiles': [
+            {'name': 'a.bin', 'length': 2000, 'downloadedBytes': 100},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(1));
+
+        // T=600ms: throttle timer flushes _pendingProgress WITH torrentFiles.
+        async.elapse(const Duration(milliseconds: 550));
+        async.flushMicrotasks();
+        expect(emitted, hasLength(2));
+        expect(emitted.last.torrentFiles, isNotNull);
+        expect(emitted.last.torrentFiles!.first['downloadedBytes'], 100);
+
+        // T=1200ms: unchanged update after flush now emits null torrentFiles.
+        handler.lastProgressEmitTime =
+            DateTime.now().subtract(const Duration(milliseconds: 600));
+        handler.handleWorkerProgress({
+          'downloadedBytes': 100,
+          'fileSize': 2000,
+          'totalWanted': 2000,
+          'totalWantedDone': 100,
+          'statusMessage': 'Downloading',
+          'torrentFiles': [
+            {'name': 'a.bin', 'length': 2000, 'downloadedBytes': 100},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(3));
+        expect(emitted.last.torrentFiles, isNull);
+
+        handler.dispose();
+      });
+    });
+
+    test(
+        'throttled chunkDetails update is not lost when overwritten before timer flushes',
+        () {
+      fakeAsync((async) {
+        final emitted = <DownloadProgress>[];
+        final handler =
+            buildHandler(onProgress: emitted.add, interval: () => 1000);
+
+        handler.handleWorkerProgress({
+          'downloadedBytes': 10,
+          'fileSize': 100,
+          'statusMessage': 'Downloading',
+          'chunkDetails': [
+            {'index': 0, 'start': 0, 'end': 99, 'downloaded': 10, 'size': 100},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(1));
+        expect(emitted.last.chunkDetails, isNotNull);
+
+        async.elapse(const Duration(milliseconds: 100));
+        handler.handleWorkerProgress({
+          'downloadedBytes': 20,
+          'fileSize': 100,
+          'statusMessage': 'Downloading',
+          'chunkDetails': [
+            {'index': 0, 'start': 0, 'end': 99, 'downloaded': 20, 'size': 100},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(1));
+
+        async.elapse(const Duration(milliseconds: 100));
+        handler.handleWorkerProgress({
+          'downloadedBytes': 20,
+          'fileSize': 100,
+          'statusMessage': 'Downloading',
+          'chunkDetails': [
+            {'index': 0, 'start': 0, 'end': 99, 'downloaded': 20, 'size': 100},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(1));
+
+        async.elapse(const Duration(milliseconds: 1050));
+        async.flushMicrotasks();
+        expect(emitted, hasLength(2));
+        expect(emitted.last.chunkDetails, isNotNull);
+        expect(emitted.last.chunkDetails!.first.downloaded, 20);
+
+        handler.lastProgressEmitTime =
+            DateTime.now().subtract(const Duration(milliseconds: 1100));
+        handler.handleWorkerProgress({
+          'downloadedBytes': 20,
+          'fileSize': 100,
+          'statusMessage': 'Downloading',
+          'chunkDetails': [
+            {'index': 0, 'start': 0, 'end': 99, 'downloaded': 20, 'size': 100},
+          ],
+        });
+        async.flushMicrotasks();
+        expect(emitted, hasLength(3));
+        expect(emitted.last.chunkDetails, isNull);
+
+        handler.dispose();
+      });
+    });
     test('pending progress is emitted on dispose', () async {
       final emitted = <DownloadProgress>[];
       final handler =

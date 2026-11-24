@@ -47,7 +47,12 @@ void main() {
     testWidgets('shows thread channel info for HTTP downloads', (tester) async {
       final task = createTestTask(
         threadCount: 4,
-        chunks: [0.25, 0.50, 0.75, 1.0],
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 99, downloaded: 25, size: 100, ratio: 0.25),
+          ChunkDetail(index: 1, start: 100, end: 199, downloaded: 50, size: 100, ratio: 0.50),
+          ChunkDetail(index: 2, start: 200, end: 299, downloaded: 75, size: 100, ratio: 0.75),
+          ChunkDetail(index: 3, start: 300, end: 399, downloaded: 100, size: 100, ratio: 1.0),
+        ],
       );
 
       await tester.pumpWidget(createTestApp(
@@ -89,7 +94,12 @@ void main() {
         progress: 0.4,
         speed: 5242880,
         threadCount: 4,
-        chunks: [1.0, 0.5, 0.25, 0.0],
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 99, downloaded: 100, size: 100, ratio: 1.0),
+          ChunkDetail(index: 1, start: 100, end: 199, downloaded: 50, size: 100, ratio: 0.5),
+          ChunkDetail(index: 2, start: 200, end: 299, downloaded: 25, size: 100, ratio: 0.25),
+          ChunkDetail(index: 3, start: 300, end: 399, downloaded: 0, size: 100, ratio: 0.0),
+        ],
       );
       final provider = await _seeded([task]);
 

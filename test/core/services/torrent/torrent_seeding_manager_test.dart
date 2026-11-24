@@ -33,7 +33,6 @@ void main() {
       localFilePath: '/s',
       tempFilePath: '/s.tmp',
       threadCount: 1,
-      chunks: const [],
       createdAt: now,
       updatedAt: now,
       seedingEnabled: seedingEnabled,

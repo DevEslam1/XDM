@@ -112,14 +112,66 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
     return null;
   }
 
+  String _resolvePopupUrl(BrowserTab parentTab, String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty || trimmed == 'about:blank') return '';
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('javascript:') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('vbscript:')) {
+      return '';
+    }
+    if (trimmed.startsWith('//')) {
+      return 'https:$trimmed';
+    }
+    if (trimmed.startsWith('/')) {
+      final base = Uri.tryParse(parentTab.url);
+      if (base != null && base.hasAuthority) {
+        return '${base.scheme}://${base.authority}$trimmed';
+      }
+    }
+    if (!lower.startsWith('http://') &&
+        !lower.startsWith('https://') &&
+        !lower.startsWith('magnet:') &&
+        !lower.startsWith('file:')) {
+      final base = Uri.tryParse(parentTab.url);
+      if (base != null && base.hasAuthority) {
+        return base.resolve(trimmed).toString();
+      }
+    }
+    return trimmed;
+  }
+
   @override
   void _handlePopupMessageForTab(
     BrowserTab parentTab,
     BrowserJsMessage message,
   ) {
-    if (!mounted) return;
-    final url = message.message.trim();
-    if (url.isEmpty || url == 'about:blank') return;
+    // Messages from XDM_Popups come from ScriptInjector.kWindowOpenDefuserJs,
+    // which only forwards non-gesture (unsolicited script) window.open calls.
+    _handlePopupRequestForTab(
+      parentTab,
+      message.message,
+      isUserGesture: false,
+    );
+  }
+
+  @override
+  void _handlePopupRequestForTab(
+    BrowserTab parentTab,
+    String rawUrl, {
+    required bool isUserGesture,
+  }) {
+    if (!mounted || parentTab.isDisposed) return;
+    final url = _resolvePopupUrl(parentTab, rawUrl);
+    if (url.isEmpty) return;
+
+    final dedupKey = '${parentTab.id}::$url';
+    if (_recentPopupUrls.contains(dedupKey)) {
+      _log.fine('[Browser] Duplicate popup URL ignored: $url');
+      return;
+    }
+    _markPopupUrlSeen(dedupKey);
 
     if (_recentDownloadUrls.contains(url)) {
       _log.info(
@@ -145,7 +197,8 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
 
     // 3. Ad-blocker: drop popup ad URLs but silently follow redirect chain
     // to rescue any download that sits behind the ad redirect.
-    if (_adBlocker.isEnabled && _adBlocker.shouldBlock(url)) {
+    if (_adBlocker.isEnabled &&
+        _adBlocker.shouldBlock(url, pageUrl: parentTab.url)) {
       _log.info('[Browser] Blocked ad popup URL: $url');
       _adBlocker.recordBlocked(url);
       // Fix #8: Increment the per-tab popup counter so the badge in the URL
@@ -158,19 +211,69 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
       return;
     }
 
-    // 4. Open popup URL in background tab (Popup Blocking Disabled).
-    // We intentionally do NOT switch focus — ad/popup tabs must not
-    // interrupt the page the user is currently reading.
-    _log.info('[Browser] Opening popup URL in background tab: $url');
-    _evictStaleAdTabs();
+    final parentHost = parentTab.host;
+    final isHostPopupAllowed =
+        parentHost.isNotEmpty && _sessionAllowedPopupHosts.contains(parentHost);
+
+    // 4. Unsolicited script popup (no user gesture) → block zombie popups by
+    // default with a one-tap "ALLOW" action so users stay in control.
+    if (!isUserGesture && !isHostPopupAllowed) {
+      setState(() {
+        _blockedPopupsPerTab[parentTab.id] =
+            (_blockedPopupsPerTab[parentTab.id] ?? 0) + 1;
+      });
+      final now = DateTime.now();
+      final lastPrompt = _lastAutoPopupTimePerTab[parentTab.id];
+      // Rate-limit snackbars so a loop of window.open() calls cannot flood UI.
+      if (lastPrompt != null &&
+          now.difference(lastPrompt) < const Duration(seconds: 3)) {
+        return;
+      }
+      _lastAutoPopupTimePerTab[parentTab.id] = now;
+
+      if (mounted) {
+        final settings = _settings;
+        final isDark = settings.isDarkMode;
+        final isRtl = L10n.isRtl(context);
+        ThemedSnackbar.show(
+          context,
+          message: isRtl ? 'تم حظر نافذة منبثقة' : 'Popup blocked',
+          color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+          icon: Icons.web_asset_off_rounded,
+          isDarkMode: isDark,
+          actionLabel: isRtl ? 'سماح' : 'ALLOW',
+          onAction: () {
+            if (!mounted) return;
+            if (parentHost.isNotEmpty) {
+              _sessionAllowedPopupHosts.add(parentHost);
+            }
+            _openInNewTab(
+              url,
+              isIncognito: parentTab.isIncognito,
+              switchToTab: true,
+              origin: TabOrigin.userDirect,
+            );
+          },
+        );
+      }
+      return;
+    }
+
+    // 5. User-initiated target="_blank" / allowed popup.
+    _log.info(
+        '[Browser] Opening popup URL (gesture=$isUserGesture): $url');
+    if (!isUserGesture) {
+      _evictStaleAdTabs();
+    }
     final newTab = _createNewTab(
       initialUrl: url,
       isIncognito: parentTab.isIncognito,
-      origin: TabOrigin.adOrPopup,
+      origin: isUserGesture ? TabOrigin.userDirect : TabOrigin.adOrPopup,
     );
     _redirectGuard.reset(newTab.id);
-    _tabManager.addTab(newTab, switchToTab: false);
-    if (mounted) {
+    _tabManager.addTab(newTab, switchToTab: isUserGesture);
+    _updateLruOrder();
+    if (!isUserGesture && mounted) {
       final settings = _settings;
       final isDark = settings.isDarkMode;
       final isRtl = L10n.isRtl(context);
@@ -270,6 +373,7 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
         );
         _redirectGuard.reset(newTab.id);
         _tabManager.addTab(newTab, switchToTab: false);
+        _updateLruOrder();
         if (mounted) {
           final settings = _settings;
           final isDark = settings.isDarkMode;
@@ -291,18 +395,54 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
   }
 
   @override
+  void _cancelElementPicker(BrowserTab? tab) {
+    if (mounted && _isPickerModeActive) {
+      setState(() {
+        _isPickerModeActive = false;
+      });
+    } else {
+      _isPickerModeActive = false;
+    }
+    if (tab != null && !tab.isDisposed) {
+      try {
+        tab.controller
+            ?.evaluateJavascript(source: ElementPickerService.cancelScript)
+            .catchError((_) => null);
+      } catch (_) {}
+    }
+  }
+
+  @override
   void _handlePickerMessageForTab(
     BrowserTab tab,
     BrowserJsMessage message,
   ) {
-    if (!mounted) return;
+    if (!mounted || tab.isDisposed) return;
     if (_currentTabIndex < 0 || _currentTabIndex >= _tabs.length) return;
     if (_tabs[_currentTabIndex].id != tab.id) return;
 
+    final raw = message.message.trim();
+    if (raw == 'cancel') {
+      if (_isPickerModeActive) {
+        setState(() {
+          _isPickerModeActive = false;
+        });
+      }
+      return;
+    }
+
     String? selector;
     try {
-      final decoded = jsonDecode(message.message);
+      final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
+        if (decoded['action'] == 'cancel') {
+          if (_isPickerModeActive) {
+            setState(() {
+              _isPickerModeActive = false;
+            });
+          }
+          return;
+        }
         selector = decoded['selector'] as String?;
       }
     } catch (e) {
@@ -311,75 +451,136 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
     }
 
     if (selector == null || selector.trim().isEmpty) return;
+    final cleanSelector = ElementPickerService.sanitizeSelector(selector);
+    if (cleanSelector.isEmpty) return;
     setState(() {
       _isPickerModeActive = false;
     });
-    _confirmBlockElement(tab, selector.trim());
+    _confirmBlockElement(tab, cleanSelector);
   }
 
   void _confirmBlockElement(BrowserTab tab, String selector) {
     final settings = _settings;
     final isDark = settings.isDarkMode;
+    final isRtl = L10n.isRtl(context);
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
-    final rule = ElementPickerService.blockRule(selector);
+    final host = tab.host;
+    final cssRule = ElementPickerService.blockRule(selector);
+    if (cssRule.isEmpty) return;
+    var siteOnly = host.isNotEmpty;
 
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
-        title: Text(L10n.of(context, 'block_element')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Hide this element on every page?',
-              style: TextStyle(
-                color:
-                    isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (statefulCtx, setDialogState) {
+          final displayRule = siteOnly && host.isNotEmpty
+              ? ElementPickerService.siteScopedRule(host, selector)
+              : cssRule;
+          return AlertDialog(
+            backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
+            title: Text(L10n.of(statefulCtx, 'block_element')),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    siteOnly && host.isNotEmpty
+                        ? (isRtl
+                            ? 'إخفاء هذا العنصر على $host؟'
+                            : 'Hide this element on $host?')
+                        : (isRtl
+                            ? 'إخفاء هذا العنصر على جميع المواقع؟'
+                            : 'Hide this element on every page?'),
+                    style: TextStyle(
+                      color: isDark
+                          ? AppTheme.textPrimary
+                          : AppTheme.lightTextPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    displayRule,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: accent,
+                    ),
+                  ),
+                  if (host.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: siteOnly,
+                      title: Text(
+                        isRtl ? 'لهذا الموقع فقط ($host)' : 'Only on $host',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onChanged: (val) =>
+                          setDialogState(() => siteOnly = val ?? true),
+                    ),
+                  ],
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            SelectableText(
-              rule,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12,
-                color: accent,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(L10n.of(context, 'cancel_btn_uppercase')),
               ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(L10n.of(context, 'cancel_btn_uppercase')),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: accent,
-              foregroundColor: Colors.black,
-            ),
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-              await _adBlocker.addCustomRule(rule);
-              if (mounted) {
-                ThemedSnackbar.show(
-                  context,
-                  message: L10n.of(context, 'element_blocked',
-                      args: {'selector': selector}),
-                  color: accent,
-                  icon: Icons.block,
-                  isDarkMode: settings.isDarkMode,
-                );
-                if (!tab.isHome) {
-                  await _safeReloadTab(tab);
-                }
-              }
-            },
-            child: Text(L10n.of(context, 'block_btn')),
-          ),
-        ],
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: AppTheme.inkOn(accent),
+                ),
+                onPressed: () async {
+                  Navigator.pop(dialogContext);
+                  if (siteOnly && host.isNotEmpty) {
+                    final current = await _siteSettingsStore.getForHost(host);
+                    final updatedCss = <String>{
+                      ...(current.customCss ?? const <String>[]),
+                      cssRule,
+                    }.toList();
+                    await _siteSettingsStore.updateForHost(
+                      host,
+                      current.copyWith(customCss: updatedCss),
+                    );
+                  } else {
+                    await _adBlocker.addCustomRule(cssRule);
+                  }
+                  // Apply immediately into the live DOM without needing a reload,
+                  // then reload if needed.
+                  if (!tab.isDisposed) {
+                    try {
+                      await tab.controller?.evaluateJavascript(source: '''
+                        (function() {
+                          var s = document.createElement('style');
+                          s.textContent = ${jsonEncode(cssRule)};
+                          if (document.head) document.head.appendChild(s);
+                        })();
+                      ''');
+                    } catch (_) {}
+                  }
+                  if (mounted) {
+                    ThemedSnackbar.show(
+                      context,
+                      message: L10n.of(context, 'element_blocked',
+                          args: {'selector': selector}),
+                      color: accent,
+                      icon: Icons.block,
+                      isDarkMode: settings.isDarkMode,
+                    );
+                    if (!tab.isHome && !tab.isDisposed) {
+                      await _safeReloadTab(tab);
+                    }
+                  }
+                },
+                child: Text(L10n.of(context, 'block_btn')),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -404,6 +605,7 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
     );
     _redirectGuard.reset(newTab.id);
     _tabManager.addTab(newTab, switchToTab: switchToTab);
+    _updateLruOrder();
   }
 
   @override

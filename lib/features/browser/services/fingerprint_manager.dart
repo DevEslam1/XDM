@@ -11,55 +11,164 @@ class FingerprintManager {
 
   static const String desktopUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+      '(KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
   static const String mobileUserAgent =
-      'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A.240505.005) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240905.003) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36';
 
   static const String incognitoUserAgent =
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
-      'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) '
+      'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 '
       'Mobile/15E148 Safari/604.1';
+
+  /// Idempotent stealth + anti-fingerprinting script:
+  /// - Guards with `window.__xdmFpProtected` so repeated injections or SPA
+  ///   transitions never stack prototype wrappers or throw redefinition errors.
+  /// - Synchronizes `navigator.userAgentData` (Client Hints), `navigator.platform`,
+  ///   and `navigator.vendor` with the active `navigator.userAgent` so Desktop
+  ///   Mode and Incognito Safari UAs never leak mismatched Android Client Hints.
+  /// - Uses a per-document session noise seed for small/medium fingerprinting
+  ///   canvases (`getImageData`) and AudioBuffers so repeated reads in the same
+  ///   frame are consistent (defeating consistency bot-checks) while varying
+  ///   across sessions, without corrupting large game/media canvases.
+  /// - Covers both WebGL1 (`WebGLRenderingContext`) and WebGL2
+  ///   (`WebGL2RenderingContext`) `UNMASKED_VENDOR_WEBGL` / `UNMASKED_RENDERER_WEBGL`.
   static const String fingerprintHideJs = r'''
-    try {
-      // 1. Webdriver Stub
-      Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-      
-      // 2. Chrome Stub
-      window.chrome = { runtime: {} };
-      
-      // 3. Plugins & Languages
-      Object.defineProperty(navigator, 'plugins', {get: () => []});
-      Object.defineProperty(navigator, 'languages', {get: () => ['en-US', 'en']});
-      
-      // 4. Canvas Data Poisoning (BUG FP3)
+(function() {
+  if (window.__xdmFpProtected) return;
+  window.__xdmFpProtected = true;
+
+  var _fpSeed = (Math.floor(Math.random() * 253) + 1) & 0xFF;
+
+  // 1. Webdriver Stub
+  try {
+    Object.defineProperty(navigator, 'webdriver', {
+      get: function() { return false; },
+      configurable: true
+    });
+  } catch (e) {}
+
+  // 2. Align Client Hints (navigator.userAgentData), platform & chrome stub with active UA
+  try {
+    var ua = navigator.userAgent || '';
+    var chromeMatch = ua.match(/Chrome\/(\d+)/);
+    var majorVer = chromeMatch ? chromeMatch[1] : '134';
+    var isWindows = ua.indexOf('Windows NT') !== -1;
+    var isMac = ua.indexOf('Macintosh') !== -1 && ua.indexOf('iPhone') === -1;
+    var isIosSafari = (ua.indexOf('iPhone') !== -1 || ua.indexOf('iPad') !== -1) && ua.indexOf('Chrome') === -1 && ua.indexOf('CriOS') === -1;
+
+    if (isIosSafari) {
+      Object.defineProperty(navigator, 'platform', { get: function() { return 'iPhone'; }, configurable: true });
+      Object.defineProperty(navigator, 'vendor', { get: function() { return 'Apple Computer, Inc.'; }, configurable: true });
+      if ('userAgentData' in navigator) {
+        Object.defineProperty(navigator, 'userAgentData', { get: function() { return undefined; }, configurable: true });
+      }
+    } else {
+      window.chrome = Object.assign({ app: { isInstalled: false }, runtime: {} }, window.chrome || {});
+      var targetPlatform = isWindows ? 'Win32' : (isMac ? 'MacIntel' : 'Linux armv81');
+      var chPlatform = isWindows ? 'Windows' : (isMac ? 'macOS' : 'Android');
+      var chMobile = !(isWindows || isMac);
+      Object.defineProperty(navigator, 'platform', { get: function() { return targetPlatform; }, configurable: true });
+
+      var brands = [
+        { brand: 'Chromium', version: majorVer },
+        { brand: 'Google Chrome', version: majorVer },
+        { brand: 'Not:A-Brand', version: '24' }
+      ];
+      var uaData = {
+        brands: brands,
+        mobile: chMobile,
+        platform: chPlatform,
+        toJSON: function() { return { brands: brands, mobile: chMobile, platform: chPlatform }; },
+        getHighEntropyValues: function(hints) {
+          var res = {
+            brands: brands,
+            mobile: chMobile,
+            platform: chPlatform,
+            architecture: chMobile ? 'arm' : 'x86',
+            bitness: '64',
+            model: chMobile ? 'Pixel 8' : '',
+            platformVersion: isWindows ? '15.0.0' : (isMac ? '14.5.0' : '14.0.0'),
+            uaFullVersion: majorVer + '.0.0.0',
+            fullVersionList: brands.map(function(b) {
+              return { brand: b.brand, version: b.version === '24' ? '24.0.0.0' : b.version + '.0.0.0' };
+            })
+          };
+          return Promise.resolve(res);
+        }
+      };
+      Object.defineProperty(navigator, 'userAgentData', { get: function() { return uaData; }, configurable: true });
+    }
+  } catch (e) {}
+
+  // 3. Languages & Hardware Concurrency normalization
+  try {
+    if (!navigator.languages || navigator.languages.length === 0) {
+      Object.defineProperty(navigator, 'languages', {
+        get: function() { return ['en-US', 'en']; },
+        configurable: true
+      });
+    }
+  } catch (e) {}
+
+  // 4. Deterministic-per-session Canvas Data Poisoning (getImageData)
+  try {
+    if (typeof CanvasRenderingContext2D !== 'undefined' && CanvasRenderingContext2D.prototype.getImageData) {
       var orgGetImageData = CanvasRenderingContext2D.prototype.getImageData;
       CanvasRenderingContext2D.prototype.getImageData = function() {
         var imgData = orgGetImageData.apply(this, arguments);
-        if (imgData && imgData.data && imgData.data.length >= 4) {
+        // Only perturb typical fingerprinting canvases (<= 512x512) so large
+        // game/editor canvases preserve exact pixel fidelity.
+        if (imgData && imgData.data && imgData.data.length >= 16 && imgData.data.length <= 1048576) {
           var len = imgData.data.length;
-          // Fix #25: Use a random delta (1 or 2) instead of a constant +1.
-          // Constant +1 produced the same poisoned output every time (same input
-          // → same output) so the fingerprint was still unique and stable.
-          // A random delta ensures different output on each getImageData call.
-          var delta = 1 + Math.floor(Math.random() * 2);
-          imgData.data[len - 4] = (imgData.data[len - 4] + delta) % 256;
+          var idx = ((len >> 2) > 4 ? (len - 8) : (len - 4));
+          imgData.data[idx] = imgData.data[idx] ^ (_fpSeed & 0x01 || 1);
         }
         return imgData;
       };
-      
-      // 6. WebGL Vendor & Renderer Spoofing (BUG FP3)
-      var orgGetParameter = WebGLRenderingContext.prototype.getParameter;
-      WebGLRenderingContext.prototype.getParameter = function(p) {
-        // UNMASKED_VENDOR_WEBGL
-        if (p === 37445) return 'Google Inc. (Intel)';
-        // UNMASKED_RENDERER_WEBGL
-        if (p === 37446) return 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009BC4) Direct3D11 vs_5_0 ps_5_0)';
-        return orgGetParameter.apply(this, arguments);
+    }
+  } catch (e) {}
+
+  // 5. WebGL1 & WebGL2 Vendor & Renderer Spoofing
+  function patchWebGL(proto) {
+    if (!proto || !proto.getParameter) return;
+    var orgGetParameter = proto.getParameter;
+    proto.getParameter = function(p) {
+      // UNMASKED_VENDOR_WEBGL
+      if (p === 37445) return 'Google Inc. (Intel)';
+      // UNMASKED_RENDERER_WEBGL
+      if (p === 37446) return 'ANGLE (Intel, Intel(R) UHD Graphics (0x00009BC4) Direct3D11 vs_5_0 ps_5_0)';
+      return orgGetParameter.apply(this, arguments);
+    };
+  }
+  try {
+    if (typeof WebGLRenderingContext !== 'undefined') patchWebGL(WebGLRenderingContext.prototype);
+    if (typeof WebGL2RenderingContext !== 'undefined') patchWebGL(WebGL2RenderingContext.prototype);
+  } catch (e) {}
+
+  // 6. Subtle AudioBuffer Fingerprint Perturbation
+  try {
+    if (typeof AudioBuffer !== 'undefined' && AudioBuffer.prototype.getChannelData) {
+      var orgGetChannelData = AudioBuffer.prototype.getChannelData;
+      var poisonedBuffers = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+      AudioBuffer.prototype.getChannelData = function() {
+        var channel = orgGetChannelData.apply(this, arguments);
+        if (channel && channel.length > 0 && channel.length <= 100000) {
+          if (!poisonedBuffers || !poisonedBuffers.has(channel)) {
+            if (poisonedBuffers) poisonedBuffers.add(channel);
+            var offset = (_fpSeed % 7) + 1;
+            for (var i = 0; i < channel.length; i += 100) {
+              channel[i] = channel[i] + offset * 1e-7;
+            }
+          }
+        }
+        return channel;
       };
-    } catch(e) {}
-  ''';
+    }
+  } catch (e) {}
+})();
+''';
 
   /// Resolves the appropriate User-Agent string based on tab mode and settings.
   String resolveUserAgent({
@@ -68,7 +177,8 @@ class FingerprintManager {
   }) {
     if (settings.desktopMode) return desktopUserAgent;
     if (isIncognito) return incognitoUserAgent;
-    if (settings.customUserAgent.isNotEmpty) return settings.customUserAgent;
+    final custom = settings.customUserAgent.trim();
+    if (custom.isNotEmpty) return custom;
     return mobileUserAgent;
   }
 
@@ -101,16 +211,10 @@ class FingerprintManager {
     }
   }
 
-  /// Hides navigator.webdriver and injects window.chrome runtime stub to
-  /// obscure WebView automation fingerprints.
-  ///
-  /// Requires a [SettingsProvider] so the caller's anti-fingerprinting
-  /// preference is always respected. The nullable parameter is kept only
-  /// for backward compatibility — a null value defaults to **off**.
+  /// Hides navigator.webdriver and injects anti-fingerprinting protections
+  /// when opted in via [settings.antiFingerprinting].
   Future<void> hideWebViewFingerprints(BrowserTab tab,
       [SettingsProvider? settings]) async {
-    // Default to OFF when no settings provider is supplied so we never
-    // inject stealth JS without explicit user opt-in.
     if (settings == null || !settings.antiFingerprinting) return;
     try {
       await tab.controller

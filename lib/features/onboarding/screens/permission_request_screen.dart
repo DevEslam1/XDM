@@ -384,12 +384,17 @@ class _PermissionRequestScreenState extends State<PermissionRequestScreen>
                               backgroundColor: isDark
                                   ? AppTheme.neonBlue
                                   : AppTheme.lightNeonBlue,
-                              foregroundColor: Colors.white,
+                              foregroundColor: AppTheme.inkOn(
+                                isDark
+                                    ? AppTheme.neonBlue
+                                    : AppTheme.lightNeonBlue,
+                              ),
                               disabledBackgroundColor: (isDark
                                       ? AppTheme.neonBlue
                                       : AppTheme.lightNeonBlue)
                                   .withValues(alpha: 0.3),
-                              disabledForegroundColor: Colors.white70,
+                              disabledForegroundColor:
+                                  AppTheme.disabledText(isDark),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -525,24 +530,34 @@ class _PermissionCard extends StatelessWidget {
                       ),
                       constraints: const BoxConstraints(maxWidth: 220),
                       decoration: BoxDecoration(
-                        color: Colors.orange,
+                        color: isDark
+                            ? AppTheme.neonOrange
+                            : AppTheme.lightNeonOrange,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.warning_amber_rounded,
-                            color: Colors.white,
+                            color: AppTheme.inkOn(
+                              isDark
+                                  ? AppTheme.neonOrange
+                                  : AppTheme.lightNeonOrange,
+                            ),
                             size: 16,
                           ),
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
                               L10n.of(context, 'permission_permanently_denied'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
+                              style: TextStyle(
+                                color: AppTheme.inkOn(
+                                  isDark
+                                      ? AppTheme.neonOrange
+                                      : AppTheme.lightNeonOrange,
+                                ),
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 height: 1.3,
                               ),
@@ -560,7 +575,7 @@ class _PermissionCard extends StatelessWidget {
                         isPermanentlyDenied ? openAppSettings : onRequest,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: accentColor,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppTheme.inkOn(accentColor),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
@@ -671,7 +686,7 @@ class _DownloadLocationCard extends StatelessWidget {
               onPressed: onPick,
               style: ElevatedButton.styleFrom(
                 backgroundColor: accentColor,
-                foregroundColor: Colors.white,
+                foregroundColor: AppTheme.inkOn(accentColor),
                 minimumSize: const Size(48, 48),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(

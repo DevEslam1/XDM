@@ -31,7 +31,6 @@ DownloadTask createDummyTask({
     audioSize: audioSize ?? 0,
     errorMessage: errorMessage,
     threadCount: 4,
-    chunks: const [0.0],
     createdAt: DateTime.now(),
     updatedAt: DateTime.now(),
   );

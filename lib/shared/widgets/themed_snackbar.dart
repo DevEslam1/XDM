@@ -201,7 +201,8 @@ class _SnackbarBodyState extends State<_SnackbarBody>
               spread: -4,
             ),
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
+              color: AppTheme.amoledBackground
+                  .withValues(alpha: isDark ? 0.35 : 0.10),
               blurRadius: 14,
               offset: const Offset(0, 5),
             ),

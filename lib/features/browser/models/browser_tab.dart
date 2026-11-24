@@ -23,6 +23,7 @@ class BrowserTab {
   String _url;
   String? _cachedHost;
   bool isHome;
+  String? homeReturnUrl;
 
   BrowserTab({
     required String id,
@@ -38,6 +39,7 @@ class BrowserTab {
     String? errorDescription,
     double progress = 0.0,
     bool? isHome,
+    this.homeReturnUrl,
     bool canGoBack = false,
     bool canGoForward = false,
     TabOrigin origin = TabOrigin.userDirect,
@@ -50,6 +52,8 @@ class BrowserTab {
     Uint8List? faviconBytes,
     String? faviconUrl,
     Color? themeColor,
+    bool isPlayingAudio = false,
+    bool isDownloading = false,
   })  : _url = BrowserTabIdentity.normalizeUrl(url),
         identity = BrowserTabIdentity(
           id: id,
@@ -76,10 +80,12 @@ class BrowserTab {
           savedScrollY: savedScrollY,
           tabGroupId: tabGroupId,
           findQuery: findQuery,
-          previewBytes: previewBytes,
-          faviconBytes: faviconBytes,
-          faviconUrl: faviconUrl,
+          previewBytes: isIncognito ? null : previewBytes,
+          faviconBytes: isIncognito ? null : faviconBytes,
+          faviconUrl: isIncognito ? null : faviconUrl,
           themeColor: themeColor,
+          isPlayingAudio: isPlayingAudio,
+          isDownloading: isDownloading,
         ),
         isHome = isHome ?? BrowserTabIdentity.isHomeUrl(url);
 
@@ -121,10 +127,16 @@ class BrowserTab {
   bool get isDisposed => webViewState.isDisposed;
 
   double get progress => webViewState.progress;
-  set progress(double val) => webViewState.progress = val;
+  set progress(double val) {
+    if (webViewState.isDisposed) return;
+    webViewState.progress = val;
+  }
 
   bool get isLoading => webViewState.isLoading;
-  set isLoading(bool val) => webViewState.isLoading = val;
+  set isLoading(bool val) {
+    if (webViewState.isDisposed) return;
+    webViewState.isLoading = val;
+  }
 
   bool get canGoBack => webViewState.canGoBack;
   set canGoBack(bool val) {
@@ -190,8 +202,16 @@ class BrowserTab {
   String? get findQuery => uiState.findQuery;
   set findQuery(String? val) => uiState.findQuery = val;
 
-  Uint8List? get previewBytes => uiState.previewBytes;
-  set previewBytes(Uint8List? val) => uiState.previewBytes = val;
+  Uint8List? get previewBytes => isIncognito ? null : uiState.previewBytes;
+  set previewBytes(Uint8List? val) {
+    if (isIncognito) {
+      uiState.previewBytes = null;
+      return;
+    }
+    uiState.previewBytes = val;
+  }
+
+  int get previewBytesSize => uiState.previewBytesSize;
 
   int get savedScrollY => uiState.savedScrollY;
   set savedScrollY(int val) => uiState.savedScrollY = val;
@@ -202,17 +222,35 @@ class BrowserTab {
   bool get hasVideoElement => uiState.hasVideoElement;
   set hasVideoElement(bool val) => uiState.hasVideoElement = val;
 
+  bool get isPlayingAudio => uiState.isPlayingAudio;
+  set isPlayingAudio(bool val) => uiState.isPlayingAudio = val;
+
+  bool get isDownloading => uiState.isDownloading;
+  set isDownloading(bool val) => uiState.isDownloading = val;
+
   int get lastVisitedAtMs => uiState.lastVisitedAtMs;
   set lastVisitedAtMs(int val) => uiState.lastVisitedAtMs = val;
 
   int get lastVisitedAt => uiState.lastVisitedAtMs;
   set lastVisitedAt(int value) => uiState.lastVisitedAtMs = value;
 
-  String? get faviconUrl => uiState.faviconUrl;
-  set faviconUrl(String? val) => uiState.faviconUrl = val;
+  String? get faviconUrl => isIncognito ? null : uiState.faviconUrl;
+  set faviconUrl(String? val) {
+    if (isIncognito) {
+      uiState.faviconUrl = null;
+      return;
+    }
+    uiState.faviconUrl = val;
+  }
 
-  Uint8List? get faviconBytes => uiState.faviconBytes;
-  set faviconBytes(Uint8List? bytes) => uiState.faviconBytes = bytes;
+  Uint8List? get faviconBytes => isIncognito ? null : uiState.faviconBytes;
+  set faviconBytes(Uint8List? bytes) {
+    if (isIncognito) {
+      uiState.faviconBytes = null;
+      return;
+    }
+    uiState.faviconBytes = bytes;
+  }
 
   int get faviconBytesSize => uiState.faviconBytesSize;
 
@@ -262,6 +300,7 @@ class BrowserTab {
   }
 
   void updateUrl(String newUrl) {
+    if (webViewState.isDisposed) return;
     final canonical = BrowserTabIdentity.normalizeUrl(newUrl);
     if (_url != canonical) {
       _url = canonical;
@@ -272,6 +311,7 @@ class BrowserTab {
   }
 
   void dispose() {
+    uiState.clearVolatileBuffers();
     webViewState.dispose();
   }
 }

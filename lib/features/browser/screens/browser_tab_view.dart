@@ -85,50 +85,99 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
               ? Container(
                   color: isDark ? AppTheme.surface : AppTheme.lightSurface,
                   child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.wifi_off_rounded,
-                            size: 48, color: Colors.grey),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Failed to load page',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : Colors.black87,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.wifi_off_rounded,
+                            size: 48,
+                            color: isDark
+                                ? AppTheme.neonAmber
+                                : AppTheme.lightNeonAmber,
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 32),
-                          child: Text(
-                            tab.errorDescription ?? 'Unknown error',
-                            textAlign: TextAlign.center,
+                          const SizedBox(height: 16),
+                          Text(
+                            L10n.isRtl(context)
+                                ? 'تعذّر تحميل الصفحة'
+                                : 'Failed to load page',
                             style: TextStyle(
-                              fontSize: 12,
-                              color: isDark ? Colors.white54 : Colors.black54,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : Colors.black87,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isDark
-                                ? AppTheme.neonBlue
-                                : AppTheme.lightNeonBlue,
-                            foregroundColor: Colors.white,
+                          if (tab.url.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              tab.url,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontFamily: 'monospace',
+                                color: isDark ? Colors.white54 : Colors.black54,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Text(
+                              tab.errorDescription ??
+                                  (L10n.isRtl(context)
+                                      ? 'تحقق من اتصال الإنترنت وحاول مرة أخرى.'
+                                      : 'Check your connection and try again.'),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark ? Colors.white60 : Colors.black54,
+                              ),
+                            ),
                           ),
-                          onPressed: () {
-                            widget.state.setState(() {
-                              tab.hasError = false;
-                            });
-                            widget.state._safeReloadTab(tab);
-                          },
-                          icon: const Icon(Icons.refresh, size: 18),
-                          label: const Text('Retry'),
-                        ),
-                      ],
+                          const SizedBox(height: 20),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(112, 48),
+                                ),
+                                onPressed: () {
+                                  widget.state._goBack();
+                                },
+                                icon: const Icon(Icons.arrow_back_rounded,
+                                    size: 18),
+                                label: Text(
+                                    L10n.isRtl(context) ? 'رجوع' : 'Go Back'),
+                              ),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size(112, 48),
+                                  backgroundColor: isDark
+                                      ? AppTheme.neonBlue
+                                      : AppTheme.lightNeonBlue,
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: () {
+                                  widget.state.setState(() {
+                                    tab.hasError = false;
+                                    tab.errorDescription = null;
+                                  });
+                                  widget.state._safeReloadTab(tab);
+                                },
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: Text(L10n.isRtl(context)
+                                    ? 'إعادة المحاولة'
+                                    : 'Retry'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 )
@@ -192,12 +241,22 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           useShouldInterceptRequest: true,
                           transparentBackground: true,
                           allowsInlineMediaPlayback: true,
+                          allowsBackForwardNavigationGestures: true,
                           mediaPlaybackRequiresUserGesture: false,
                           javaScriptEnabled: true,
                           domStorageEnabled: true,
                           databaseEnabled: true,
                           thirdPartyCookiesEnabled: true,
                           cacheEnabled: true,
+                          userAgent: settings.desktopMode
+                              ? FingerprintManager.desktopUserAgent
+                              : widget.state._resolveUserAgent(
+                                  isIncognito: tab.isIncognito,
+                                  settings: settings,
+                                ),
+                          preferredContentMode: settings.desktopMode
+                              ? UserPreferredContentMode.DESKTOP
+                              : UserPreferredContentMode.RECOMMENDED,
                           forceDark: widget.state._effectiveForceDark(settings)
                               ? ForceDark.ON
                               : ForceDark.OFF,
@@ -210,9 +269,26 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           javaScriptCanOpenWindowsAutomatically: true,
                           isFindInteractionEnabled: true,
                         ),
+                        onPermissionRequest: (controller, request) =>
+                            widget.state._handleWebPermissionRequest(
+                          tab,
+                          request,
+                        ),
+                        onGeolocationPermissionsShowPrompt:
+                            (controller, origin) => widget.state
+                                ._handleGeolocationPrompt(
+                          tab,
+                          origin.toString(),
+                        ),
+                        onEnterFullscreen: (controller) {
+                          widget.state._enterFullscreenVideo(tab);
+                        },
+                        onExitFullscreen: (controller) {
+                          widget.state._exitFullscreenVideo();
+                        },
                         onReceivedServerTrustAuthRequest:
                             (controller, challenge) async {
-                          if (!mounted) {
+                          if (!mounted || tab.isDisposed) {
                             return ServerTrustAuthResponse(
                                 action: ServerTrustAuthResponseAction.CANCEL);
                           }
@@ -221,14 +297,26 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return ServerTrustAuthResponse(
                                 action: ServerTrustAuthResponseAction.PROCEED);
                           }
+                          final host = challenge.protectionSpace.host;
+                          final errMsg =
+                              challenge.protectionSpace.sslError?.message ?? '';
+                          final allow =
+                              await widget.state._promptSslTrust(host, errMsg);
                           return ServerTrustAuthResponse(
-                              action: ServerTrustAuthResponseAction.CANCEL);
+                            action: allow
+                                ? ServerTrustAuthResponseAction.PROCEED
+                                : ServerTrustAuthResponseAction.CANCEL,
+                          );
                         },
                         onCreateWindow: (controller, createWindowAction) async {
                           final reqUrl = createWindowAction.request.url;
                           if (reqUrl != null) {
-                            widget.state._handlePopupMessageForTab(tab,
-                                BrowserJsMessage(message: reqUrl.toString()));
+                            widget.state._handlePopupRequestForTab(
+                              tab,
+                              reqUrl.toString(),
+                              isUserGesture:
+                                  createWindowAction.hasGesture == true,
+                            );
                           }
                           return false;
                         },
@@ -350,14 +438,47 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           }
                         },
                         onProgressChanged: (controller, progress) {
+                          if (!mounted || tab.isDisposed) return;
+                          final prevRendered = tab.lastRenderedProgress;
                           if (progress == 0 ||
                               progress == 100 ||
-                              (progress - tab.lastRenderedProgress).abs() >=
-                                  2) {
-                            widget.state.setState(() {
-                              tab.lastRenderedProgress = progress;
-                              tab.progress = progress / 100;
-                            });
+                              (progress - prevRendered).abs() >= 2) {
+                            tab.lastRenderedProgress = progress;
+                            tab.progress = progress / 100;
+                            final isActiveTab =
+                                widget.state._currentTabIndex >= 0 &&
+                                    widget.state._currentTabIndex <
+                                        widget.state._tabs.length &&
+                                    widget.state
+                                            ._tabs[
+                                                widget.state._currentTabIndex]
+                                            .id ==
+                                        tab.id;
+                            if (isActiveTab &&
+                                (progress == 0 ||
+                                    progress == 100 ||
+                                    (progress - prevRendered).abs() >= 5)) {
+                              widget.state.setState(() {});
+                            }
+                          }
+                          if (progress >= 100 && tab.isLoading) {
+                            widget.state._stallCheckTimers[tab.id]?.cancel();
+                            widget.state._stallCheckTimers[tab.id] = Timer(
+                              const Duration(milliseconds: 800),
+                              () {
+                                if (mounted &&
+                                    !tab.isDisposed &&
+                                    tab.isLoading) {
+                                  widget.state._loadingTimeoutTimers[tab.id]
+                                      ?.cancel();
+                                  widget.state.setState(() {
+                                    tab.isLoading = false;
+                                    tab.isTimedOut = false;
+                                    tab.progress = 1.0;
+                                  });
+                                }
+                              },
+                            );
                           }
                         },
                         onUpdateVisitedHistory: (controller, url, isReload) {
@@ -371,18 +492,28 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           widget.state._log
                               .info('[Browser] onDownloadStartRequest: $url');
                           widget.state._markUrlAsDownloaded(url);
+                          if (!tab.isDisposed) {
+                            tab.isDownloading = true;
+                          }
                           final isDark =
                               context.read<SettingsProvider>().isDarkMode;
-                          final result = await widget.state._interceptor
-                              .startDirectDownload(
-                            url,
-                            suggestedName:
-                                downloadStartRequest.suggestedFilename,
-                            mimeType: downloadStartRequest.mimeType,
-                            contentLength: downloadStartRequest.contentLength,
-                            contentDisposition:
-                                downloadStartRequest.contentDisposition,
-                          );
+                          late final InterceptDownloadResult result;
+                          try {
+                            result = await widget.state._interceptor
+                                .startDirectDownload(
+                              url,
+                              suggestedName:
+                                  downloadStartRequest.suggestedFilename,
+                              mimeType: downloadStartRequest.mimeType,
+                              contentLength: downloadStartRequest.contentLength,
+                              contentDisposition:
+                                  downloadStartRequest.contentDisposition,
+                            );
+                          } finally {
+                            if (!tab.isDisposed) {
+                              tab.isDownloading = false;
+                            }
+                          }
                           if (!context.mounted) {
                             return;
                           }
@@ -409,6 +540,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           }
                         },
                         onReceivedError: (controller, request, error) async {
+                          if (!mounted || tab.isDisposed) return;
                           widget.state._log.warning(
                               '[Browser] WebResourceError on tab ${tab.id}: ${error.description}');
                           final errUrl = request.url.toString();
@@ -422,25 +554,50 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             if (await controller.canGoBack()) {
                               await controller.goBack();
                             }
-                            if (mounted) {
+                            if (mounted && !tab.isDisposed) {
                               widget.state.setState(() {
                                 tab.isLoading = false;
                               });
                             }
                             return;
                           }
-                          if (mounted && request.isForMainFrame == true) {
+                          if (request.isForMainFrame != true) {
+                            return;
+                          }
+                          // Ignore cancelled/aborted main-frame loads (e.g.
+                          // intercepted downloads, HTTPS upgrades, or stop()).
+                          final desc = error.description.toUpperCase();
+                          final isBenignCancel =
+                              error.type == WebResourceErrorType.CANCELLED ||
+                                  desc.contains('ERR_ABORTED') ||
+                                  desc.contains('ERR_BLOCKED_BY_ORB') ||
+                                  desc.contains('NSURLErrorCancelled'
+                                      .toUpperCase());
+                          widget.state._loadingTimeoutTimers[tab.id]?.cancel();
+                          widget.state._stallCheckTimers[tab.id]?.cancel();
+                          if (mounted && !tab.isDisposed) {
                             widget.state.setState(() {
                               tab.isLoading = false;
+                              tab.isTimedOut = false;
+                              if (!isBenignCancel) {
+                                tab.hasError = true;
+                                tab.errorDescription =
+                                    error.description.isNotEmpty
+                                        ? error.description
+                                        : 'Failed to connect to the server.';
+                              }
                             });
                           }
                         },
                         onRenderProcessGone: (controller, detail) async {
                           widget.state._log.warning(
                               '[Browser] Render process gone on tab ${tab.id}: didCrash=${detail.didCrash}');
-                          if (mounted) {
+                          widget.state._loadingTimeoutTimers[tab.id]?.cancel();
+                          widget.state._stallCheckTimers[tab.id]?.cancel();
+                          if (mounted && !tab.isDisposed) {
                             widget.state.setState(() {
                               tab.isLoading = false;
+                              tab.isTimedOut = false;
                               tab.hasCrashed = true;
                               tab.controller = null;
                             });
@@ -540,32 +697,15 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return null;
                           }
 
-                          if (widget.state._adBlocker.shouldBlock(url)) {
+                          if (widget.state._adBlocker
+                              .shouldBlock(url, pageUrl: tab.url)) {
                             widget.state._adBlocker.recordBlocked(url);
                             final count =
                                 (widget.state._blockedAdsPerTab[tab.id] ?? 0) +
                                     1;
                             widget.state._blockedAdsPerTab[tab.id] = count;
-
-                            // Update the active tab's notifier so the UI badge updates in real-time
-                            if (widget.state._currentTabIndex >= 0 &&
-                                widget.state._currentTabIndex <
-                                    widget.state._tabs.length &&
-                                widget
-                                        .state
-                                        ._tabs[widget.state._currentTabIndex]
-                                        .id ==
-                                    tab.id) {
-                              if (widget.state._zeroNotifierTabId == tab.id) {
-                                widget.state._zeroNotifier.value = count;
-                              } else {
-                                final notifier =
-                                    widget.state._blockedAdsNotifiers[tab.id];
-                                if (notifier != null) {
-                                  notifier.value = count;
-                                }
-                              }
-                            }
+                            widget.state._blockedAdsNotifierFor(tab.id).value =
+                                count;
 
                             // Return non-hanging response:
                             // Returning 204 or text/plain on scripts/styles hangs Blink's loader.
@@ -637,7 +777,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           if (navigationAction.isForMainFrame != true &&
                               !AdBlockerService.isLikelyDownloadUrl(url) &&
                               !BrowserDetector.isAutoDownloadable(url) &&
-                              widget.state._adBlocker.shouldBlock(url)) {
+                              widget.state._adBlocker
+                                  .shouldBlock(url, pageUrl: tab.url)) {
                             widget.state._adBlocker.recordBlocked(url);
                             return NavigationActionPolicy.CANCEL;
                           }
@@ -800,7 +941,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           ),
                         ),
                       ),
-                    // E5: Media Sniffer Detection Feedback
+                    // E5: Media Sniffer Detection Feedback (interactive 48x48 target)
                     ListenableBuilder(
                       listenable: widget.state._sniffer,
                       builder: (context, child) {
@@ -810,50 +951,90 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             detectedSources.isEmpty) {
                           return const SizedBox.shrink();
                         }
+                        final count = detectedSources.length;
+                        final isRtl = L10n.isRtl(context);
+                        final label = isRtl
+                            ? 'تم اكتشاف $count وسائط قابلة للتنزيل'
+                            : '$count media streams detected';
                         return Positioned(
-                          top: 16,
-                          right: 16,
-                          child: AnimatedScale(
-                            scale: 1.0,
-                            duration: AppTheme.motionBase,
-                            child: AnimatedOpacity(
-                              opacity: 1.0,
-                              duration: AppTheme.motionBase,
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  Container(
-                                    width: 24,
-                                    height: 24,
-                                    decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: AppTheme.neonBlue
-                                            .withValues(alpha: 0.3)),
-                                  ),
-                                  const CircleAvatar(
-                                    backgroundColor: AppTheme.neonBlue,
-                                    radius: 10,
-                                    child: Icon(Icons.download_rounded,
-                                        size: 12, color: Colors.white),
-                                  ),
-                                  Positioned(
-                                    top: -4,
-                                    right: -4,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(2),
-                                      decoration: const BoxDecoration(
-                                          color: Colors.red,
-                                          shape: BoxShape.circle),
-                                      constraints: const BoxConstraints(
-                                          minWidth: 14, minHeight: 14),
-                                      child: Text('${detectedSources.length}',
-                                          style: const TextStyle(
+                          top: 8,
+                          right: isRtl ? null : 8,
+                          left: isRtl ? 8 : null,
+                          child: Semantics(
+                            button: true,
+                            label: label,
+                            child: Tooltip(
+                              message: label,
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () {
+                                    HapticHelper.triggerHaptic(settings);
+                                    widget.state._showDetectedMediaSheet(
+                                      context,
+                                      tab.id,
+                                    );
+                                  },
+                                  child: SizedBox(
+                                    width: 48,
+                                    height: 48,
+                                    child: Center(
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        alignment: Alignment.center,
+                                        children: [
+                                          Container(
+                                            width: 30,
+                                            height: 30,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: AppTheme.neonBlue
+                                                  .withValues(alpha: 0.25),
+                                            ),
+                                          ),
+                                          const CircleAvatar(
+                                            backgroundColor: AppTheme.neonBlue,
+                                            radius: 12,
+                                            child: Icon(
+                                              Icons.download_rounded,
+                                              size: 14,
                                               color: Colors.white,
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.bold)),
+                                            ),
+                                          ),
+                                          Positioned(
+                                            top: -4,
+                                            right: -4,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 4,
+                                                vertical: 1.5,
+                                              ),
+                                              decoration: const BoxDecoration(
+                                                color: Colors.red,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              constraints: const BoxConstraints(
+                                                minWidth: 16,
+                                                minHeight: 16,
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: Text(
+                                                '$count',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -867,27 +1048,42 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                         left: 0,
                         right: 0,
                         child: Material(
-                          color: Colors.blue,
+                          color: Colors.blue.shade700,
+                          elevation: 4,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                                vertical: 8.0, horizontal: 16.0),
+                                vertical: 4.0, horizontal: 12.0),
                             child: Row(
                               children: [
                                 const Icon(Icons.touch_app_rounded,
                                     color: Colors.white, size: 16),
                                 const SizedBox(width: 8),
-                                const Expanded(
-                                    child: Text(
-                                        'Element Picker Mode — Tap an element to block it',
-                                        style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12))),
+                                Expanded(
+                                  child: Text(
+                                    L10n.isRtl(context)
+                                        ? 'وضع اختيار العناصر — اضغط على أي عنصر لحجبه'
+                                        : 'Element Picker Mode — Tap an element to block it',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
                                 TextButton(
-                                    onPressed: () => widget.state.setState(() =>
-                                        widget.state._isPickerModeActive =
-                                            false),
-                                    child: const Text('Done',
-                                        style: TextStyle(color: Colors.white))),
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(48, 40),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () =>
+                                      widget.state._cancelElementPicker(tab),
+                                  child: Text(
+                                    L10n.isRtl(context) ? 'تم' : 'Done',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -910,65 +1106,79 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                         top: 0,
                         left: 0,
                         right: 0,
-                        child: AnimatedOpacity(
-                          opacity: 1.0,
-                          duration: AppTheme.motionBase,
-                          child: Container(
+                        child: Material(
+                          color: Colors.orange.shade800.withValues(alpha: 0.95),
+                          elevation: 2,
+                          child: Padding(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            color: Colors.orange.withValues(alpha: 0.9),
+                                horizontal: 12, vertical: 4),
                             child: Row(
                               children: [
-                                TweenAnimationBuilder<double>(
-                                  tween: Tween(begin: 0.8, end: 1.2),
-                                  duration: const Duration(milliseconds: 800),
-                                  builder: (context, value, child) =>
-                                      Transform.scale(
-                                          scale: value, child: child),
-                                  child: const Icon(Icons.warning_amber_rounded,
-                                      size: 16, color: Colors.white),
-                                ),
+                                const Icon(Icons.warning_amber_rounded,
+                                    size: 16, color: Colors.white),
                                 const SizedBox(width: 8),
-                                const Expanded(
-                                  child: Text('Page load taking long...',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold)),
+                                Expanded(
+                                  child: Text(
+                                    L10n.isRtl(context)
+                                        ? 'يستغرق التحميل وقتاً طويلاً...'
+                                        : 'Page load taking long...',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                 ),
-                                GestureDetector(
-                                  onTap: () {
-                                    tab.controller?.evaluateJavascript(
-                                        source: 'window.stop();');
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(48, 40),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () {
+                                    tab.controller?.stopLoading();
+                                    tab.controller
+                                        ?.evaluateJavascript(
+                                            source: 'window.stop();')
+                                        .catchError((_) => null);
+                                    widget.state._loadingTimeoutTimers[tab.id]
+                                        ?.cancel();
+                                    widget.state._stallCheckTimers[tab.id]
+                                        ?.cancel();
                                     widget.state.setState(() {
                                       tab.isLoading = false;
                                       tab.isTimedOut = false;
                                     });
                                   },
-                                  child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 6),
-                                      child: Text(
-                                          L10n.of(context, 'stop_loading'),
-                                          style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 12))),
+                                  child: Text(
+                                    L10n.of(context, 'stop_loading'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                    ),
+                                  ),
                                 ),
-                                GestureDetector(
-                                  onTap: () {
-                                    widget.state._safeReloadTab(tab);
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(48, 40),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () {
                                     tab.isTimedOut = false;
+                                    widget.state._safeReloadTab(tab);
                                   },
-                                  child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 6),
-                                      child: Text(
-                                          L10n.of(context, 'reload_page'),
-                                          style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 12))),
+                                  child: Text(
+                                    L10n.of(context, 'reload_page'),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),

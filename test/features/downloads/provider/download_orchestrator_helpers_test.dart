@@ -105,7 +105,6 @@ DownloadTask _task(
     localFilePath: '/d/$id.zip',
     tempFilePath: tempFilePath,
     threadCount: 2,
-    chunks: const [0.0, 0.0],
     createdAt: now,
     updatedAt: now,
     torrentFiles: torrentFiles,

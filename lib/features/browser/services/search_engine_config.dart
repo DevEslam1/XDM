@@ -27,18 +27,31 @@ class SearchEngineConfig {
         searchUrlPrefix: 'https://www.startpage.com/sp/search?query='),
   ];
 
+  /// Finds a configured engine by [engineName] (case-insensitive), or `null` if unknown.
+  static SearchEngineConfig? tryFind(String engineName) {
+    final normalized = engineName.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final engine in engines) {
+      if (engine.name.toLowerCase() == normalized) return engine;
+    }
+    return null;
+  }
+
   /// Returns the search URL prefix for [engineName], falling back to Google.
   static String prefixFor(String engineName) {
-    return engines
-        .firstWhere(
-          (e) => e.name == engineName,
-          orElse: () => engines.first,
-        )
-        .searchUrlPrefix;
+    return (tryFind(engineName) ?? engines.first).searchUrlPrefix;
+  }
+
+  /// Builds a properly query-encoded search URL for [query] on [engineName].
+  /// Uses [Uri.encodeQueryComponent] so `+`, `&`, `=`, `#`, `%`, and UTF-8
+  /// characters are safely encoded inside the query parameter.
+  static String buildSearchUrl(String engineName, String query) {
+    final prefix = prefixFor(engineName);
+    return '$prefix${Uri.encodeQueryComponent(query.trim())}';
   }
 
   /// Returns true if [engineName] is a recognized engine.
   static bool isValid(String engineName) {
-    return engines.any((e) => e.name == engineName);
+    return tryFind(engineName) != null;
   }
 }

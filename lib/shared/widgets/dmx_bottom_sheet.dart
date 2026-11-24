@@ -502,8 +502,7 @@ class DmxSheetActionBar extends StatelessWidget {
         (primaryDestructive
             ? (dark ? AppTheme.neonRed : AppTheme.lightNeonRed)
             : (dark ? AppTheme.neonBlue : AppTheme.lightNeonBlue));
-    final primaryFg =
-        primaryDestructive ? Colors.white : AppTheme.inkOn(primaryBg);
+    final primaryFg = AppTheme.inkOn(primaryBg);
 
     Widget content;
     if (children != null && children!.isNotEmpty) {

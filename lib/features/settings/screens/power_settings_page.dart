@@ -12,6 +12,7 @@ import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/design/dmx_design.dart';
+import '../models/settings_search_entry.dart';
 import '../provider/settings_provider.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
@@ -35,6 +36,350 @@ enum _PerfProfile { saver, balanced, high, auto }
 ///  - Ignore battery optim.    → PowerMonitor.requestIgnoreBatteryOptimizations()
 class PowerSettingsPage extends StatelessWidget with HapticHelper {
   const PowerSettingsPage({super.key});
+
+  static List<SettingSearchEntry> searchEntries(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isRtl = L10n.isRtl(context);
+    final accent = isDark ? AppTheme.neonOrange : AppTheme.lightNeonOrange;
+    final catTitle = isRtl ? 'الأداء والموارد' : 'Performance & Resources';
+
+    return [
+      SettingSearchEntry(
+        id: 'power.max_download_threads',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl ? 'أقصى عدد خيوط التحميل' : 'Max download threads',
+        subtitle: isRtl
+            ? 'الاتصالات المتوازية لكل تحميل'
+            : 'Parallel connections used per download',
+        keywords: const ['threads', 'cpu', 'parallel', 'connections', 'performance'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => DropdownTile<int>(
+            accentColor: accent,
+            title: isRtl ? 'أقصى عدد خيوط التحميل' : 'Max download threads',
+            subtitle: isRtl
+                ? 'الاتصالات المتوازية لكل تحميل'
+                : 'Parallel connections used per download',
+            value: s.configuredDefaultThreadCount,
+            items: const [1, 2, 4, 8, 12, 16],
+            onChanged: s.batterySaverMode
+                ? null
+                : (val) {
+                    if (val != null) s.setDefaultThreadCount(val);
+                  },
+            batterySaverOverride: s.batterySaverMode,
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.isolate_worker_pool',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl ? 'حوض معالجات العمل' : 'Isolate worker pool',
+        subtitle: isRtl
+            ? 'تلقائي: يتكيّف مع البطارية والحرارة — مثبّت: حجم ثابت'
+            : 'Auto scales with battery/thermal — Pinned keeps it fixed',
+        keywords: const ['isolate', 'worker', 'pool', 'cpu', 'thermal', 'power'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => DropdownTile<bool>(
+            accentColor: accent,
+            title: isRtl ? 'حوض معالجات العمل' : 'Isolate worker pool',
+            subtitle: isRtl
+                ? 'تلقائي: يتكيّف مع البطارية والحرارة — مثبّت: حجم ثابت'
+                : 'Auto scales with battery/thermal — Pinned keeps it fixed',
+            value: s.powerAwareIsolatePool,
+            items: const [true, false],
+            itemLabels: {
+              true: isRtl ? 'تلقائي (واعٍ بالطاقة)' : 'Auto (power-aware)',
+              false: isRtl ? 'مثبّت (أقصى)' : 'Pinned (max)',
+            },
+            onChanged: (val) {
+              if (val != null) s.setPowerAwareIsolatePool(val);
+            },
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.thermal_thread_limiter',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl ? 'محدد الحرارة للخيوط' : 'Thermal thread limiter',
+        subtitle: isRtl
+            ? 'تقليل التزامن عند ارتفاع حرارة الجهاز'
+            : 'Throttle thread concurrency during thermal events',
+        keywords: const ['thermal', 'temperature', 'heat', 'throttle', 'threads'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl ? 'محدد الحرارة للخيوط' : 'Thermal thread limiter',
+            subtitle: isRtl
+                ? 'تقليل التزامن عند ارتفاع حرارة الجهاز'
+                : 'Throttle thread concurrency during thermal events',
+            value: s.thermalThreadLimiting,
+            onChanged: (val) => s.setThermalThreadLimiting(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.clear_caches',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl ? 'مسح الذاكرة المؤقتة الآن' : 'Clear caches now',
+        subtitle: isRtl
+            ? 'تحرير ذاكرة الصور والذاكرة المؤقتة غير الأساسية'
+            : 'Free image memory and non-essential caches immediately',
+        keywords: const ['cache', 'memory', 'ram', 'clear', 'image'],
+        accentColor: accent,
+        builder: (ctx) => ActionSettingTile(
+          accentColor: accent,
+          title: isRtl ? 'مسح الذاكرة المؤقتة الآن' : 'Clear caches now',
+          subtitle: isRtl
+              ? 'تحرير ذاكرة الصور والذاكرة المؤقتة غير الأساسية'
+              : 'Free image memory and non-essential caches immediately',
+          buttonText: isRtl ? 'مسح' : 'Clear',
+          onTap: () {
+            ServiceRegistry.broadcastMemoryPressure();
+            PaintingBinding.instance.imageCache.clear();
+            PaintingBinding.instance.imageCache.clearLiveImages();
+            ScaffoldMessenger.of(ctx).showSnackBar(
+              SnackBar(
+                content:
+                    Text(isRtl ? 'تم مسح الذاكرة المؤقتة' : 'Caches cleared'),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          },
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.visual_quality',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl ? 'جودة العرض' : 'Visual quality',
+        subtitle: isRtl
+            ? 'كامل: كل المؤثرات — خفيف: بلا توهج — إيقاف: بلا شبكة'
+            : 'Full: all effects — Lite: no glow — Off: no grid',
+        keywords: const ['visual', 'quality', 'gpu', 'effects', 'lite', 'fps'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => DropdownTile<VisualQuality>(
+            accentColor: accent,
+            title: isRtl ? 'جودة العرض' : 'Visual quality',
+            subtitle: isRtl
+                ? 'كامل: كل المؤثرات — خفيف: بلا توهج — إيقاف: بلا شبكة'
+                : 'Full: all effects — Lite: no glow — Off: no grid',
+            value: s.visualQuality,
+            items: const [
+              VisualQuality.full,
+              VisualQuality.lite,
+              VisualQuality.off,
+            ],
+            itemLabels: {
+              VisualQuality.full: isRtl ? 'كامل' : 'Full',
+              VisualQuality.lite: isRtl ? 'خفيف' : 'Lite',
+              VisualQuality.off: isRtl ? 'إيقاف' : 'Off',
+            },
+            onChanged: s.batterySaverMode
+                ? null
+                : (val) {
+                    if (val != null) s.setVisualQuality(val);
+                  },
+            batterySaverOverride: s.batterySaverMode,
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.auto_reduce_on_jank',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl
+            ? 'تقليل المؤثرات تلقائياً عند التقطيع'
+            : 'Auto-reduce effects on jank',
+        subtitle: isRtl
+            ? 'خفض جودة العرض تدريجياً عند استمرار سقوط الإطارات'
+            : 'Gradually step visual quality down on sustained frame drops',
+        keywords: const ['jank', 'fps', 'frames', 'gpu', 'performance'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl
+                ? 'تقليل المؤثرات تلقائياً عند التقطيع'
+                : 'Auto-reduce effects on jank',
+            subtitle: isRtl
+                ? 'خفض جودة العرض تدريجياً عند استمرار سقوط الإطارات'
+                : 'Gradually step visual quality down on sustained frame drops',
+            value: s.autoReduceEffectsOnJank,
+            onChanged: (val) => s.setAutoReduceEffectsOnJank(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.jank_auto_battery_saver',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl
+            ? 'تقليل التحميلات كملاذ أخير'
+            : 'Reduce downloads as last resort',
+        subtitle: isRtl
+            ? 'إذا استمر التقطيع بعد إيقاف كل المؤثرات، فعّل موفر البطارية'
+            : 'If still janky after visuals are off, enable Battery Saver',
+        keywords: const ['jank', 'battery', 'saver', 'last resort', 'fps'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl
+                ? 'تقليل التحميلات كملاذ أخير'
+                : 'Reduce downloads as last resort',
+            subtitle: isRtl
+                ? 'إذا استمر التقطيع بعد إيقاف كل المؤثرات، فعّل موفر البطارية'
+                : 'If still janky after visuals are off, enable Battery Saver',
+            value: s.jankAutoBatterySaver,
+            onChanged: (val) => s.setJankAutoBatterySaver(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.write_buffering',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl ? 'تجميع الكتابة للقرص' : 'Write buffering',
+        subtitle: isRtl
+            ? 'تجميع كتابات القرص لتقليل ضغط الإدخال/الإخراج'
+            : 'Batch disk writes to reduce IO pressure and flash wear',
+        keywords: const ['disk', 'io', 'write', 'buffer', 'batch', 'flash'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl ? 'تجميع الكتابة للقرص' : 'Write buffering',
+            subtitle: isRtl
+                ? 'تجميع كتابات القرص لتقليل ضغط الإدخال/الإخراج'
+                : 'Batch disk writes to reduce IO pressure and flash wear',
+            value: s.diskWriteBatching,
+            onChanged: (val) => s.setDiskWriteBatching(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.battery_saver_mode',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl ? 'وضع توفير البطارية' : 'Battery Saver Mode',
+        subtitle: isRtl
+            ? 'يحدّ التحميلات والخيوط ويفرض الواجهة الكلاسيكية'
+            : 'Limits downloads/threads and forces Classic UI',
+        keywords: const ['battery', 'saver', 'power', 'low', 'energy'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl ? 'وضع توفير البطارية' : 'Battery Saver Mode',
+            subtitle: isRtl
+                ? 'يحدّ التحميلات والخيوط ويفرض الواجهة الكلاسيكية'
+                : 'Limits downloads/threads and forces Classic UI',
+            value: s.batterySaverMode,
+            onChanged: (val) async {
+              if (val) {
+                final confirmed = await DmxConfirmDialog.show(
+                  ctx,
+                  title: isRtl
+                      ? 'تفعيل وضع توفير البطارية؟'
+                      : 'Enable Battery Saver?',
+                  message: isRtl
+                      ? 'سيحدّ التحميلات بـ 1 والخيوط بـ 2 ويفرض الواجهة الكلاسيكية.'
+                      : 'This limits downloads to 1, threads to 2, and forces Classic UI.',
+                  confirmLabel: isRtl ? 'تفعيل' : 'Enable',
+                  cancelLabel: isRtl ? 'إلغاء' : 'Cancel',
+                );
+                if (confirmed != true) return;
+              }
+              s.setBatterySaverMode(val);
+            },
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.power_bandwidth_throttling',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl ? 'خنق السرعة حسب الطاقة' : 'Power bandwidth throttling',
+        subtitle: isRtl
+            ? 'تخفيض الإنتاجية على البطارية المنخفضة'
+            : 'Throttle throughput on low battery to conserve energy',
+        keywords: const ['power', 'battery', 'throttle', 'bandwidth', 'energy'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title:
+                isRtl ? 'خنق السرعة حسب الطاقة' : 'Power bandwidth throttling',
+            subtitle: isRtl
+                ? 'تخفيض الإنتاجية على البطارية المنخفضة'
+                : 'Throttle throughput on low battery to conserve energy',
+            value: s.powerBandwidthThrottling,
+            onChanged: (val) => s.setPowerBandwidthThrottling(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.download_only_while_charging',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl
+            ? 'التحميل أثناء الشحن فقط'
+            : 'Download only while charging',
+        subtitle: isRtl
+            ? 'إيقاف التحميلات مؤقتاً عند فصل الشاحن'
+            : 'Pause downloads when unplugged from power',
+        keywords: const ['charging', 'power', 'battery', 'unplugged'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl
+                ? 'التحميل أثناء الشحن فقط'
+                : 'Download only while charging',
+            subtitle: isRtl
+                ? 'إيقاف التحميلات مؤقتاً عند فصل الشاحن'
+                : 'Pause downloads when unplugged from power',
+            value: s.downloadOnlyWhileCharging,
+            onChanged: (val) => s.setDownloadOnlyWhileCharging(val),
+          ),
+        ),
+      ),
+      SettingSearchEntry(
+        id: 'power.pause_on_cellular',
+        categoryTitle: catTitle,
+        categoryIndex: 5,
+        title: isRtl
+            ? 'إيقاف تحميلات الخلفية على الخلوي'
+            : 'Pause background on cellular',
+        subtitle: isRtl
+            ? 'عدم التحميل في الخلفية على بيانات الجوال'
+            : 'Do not download in the background over mobile data',
+        keywords: const ['cellular', 'mobile', 'data', 'background', 'pause'],
+        accentColor: accent,
+        builder: (ctx) => Consumer<SettingsProvider>(
+          builder: (ctx, s, _) => SwitchTile(
+            accentColor: accent,
+            title: isRtl
+                ? 'إيقاف تحميلات الخلفية على الخلوي'
+                : 'Pause background on cellular',
+            subtitle: isRtl
+                ? 'عدم التحميل في الخلفية على بيانات الجوال'
+                : 'Do not download in the background over mobile data',
+            value: s.pauseOnCellular,
+            onChanged: (val) => s.setPauseOnCellular(val),
+          ),
+        ),
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -387,18 +732,20 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
     final active = _activeProfile(settings);
     Widget chip(_PerfProfile p, String label, IconData icon) {
       final selected = active == p;
+      final textPrimary = AppTheme.textPrimaryOf(isDark);
+      final textSecondary = AppTheme.textSecondaryOf(isDark);
+      final chipBg = AppTheme.surfaceColor(isDark, elevated: true);
       return ChoiceChip(
         avatar: Icon(
           icon,
           size: 16,
-          color: selected ? accent : (isDark ? Colors.white70 : Colors.black54),
+          color: selected ? accent : textSecondary,
         ),
         label: Text(label),
         selected: selected,
         showCheckmark: false,
         selectedColor: accent.withAlpha(50),
-        backgroundColor:
-            isDark ? Colors.white.withAlpha(12) : Colors.black.withAlpha(10),
+        backgroundColor: chipBg,
         side: BorderSide(
           color: selected ? accent : Colors.transparent,
           width: 1.2,
@@ -406,9 +753,7 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
         labelStyle: TextStyle(
           fontSize: 12.5,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected
-              ? (isDark ? Colors.white : Colors.black87)
-              : (isDark ? Colors.white70 : Colors.black54),
+          color: selected ? textPrimary : textSecondary,
         ),
         onSelected: (_) {
           _applyProfile(settings, p, caps);
@@ -447,7 +792,7 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
                   : 'Auto adapts to device tier (${caps.tier.name}) + thermal',
               style: TextStyle(
                 fontSize: 11.5,
-                color: isDark ? Colors.white54 : Colors.black45,
+                color: AppTheme.textMutedOf(isDark),
               ),
             ),
           ),

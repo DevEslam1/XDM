@@ -533,7 +533,7 @@ mixin DownloadTorrentMixin {
               t.downloadedBytes < t.fileSize) {
             providerTasks[updatedIdx] = t.copyWith(
               downloadedBytes: t.fileSize,
-              chunks: List<double>.filled(t.threadCount, 1.0),
+              clearChunkDetails: true,
             );
             await providerDatabaseService.saveTask(providerTasks[updatedIdx]);
           }

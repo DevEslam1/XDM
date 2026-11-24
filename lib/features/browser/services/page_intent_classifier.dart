@@ -252,7 +252,12 @@ class PageIntentClassifier {
   bool get isEnabled => _enabled;
 
   Future<void> addKnownAdDomain(String domain) async {
-    _knownAdDomains.add(domain.toLowerCase());
+    final normalized = domain.trim().toLowerCase();
+    if (normalized.isEmpty) return;
+    if (_knownAdDomains.length >= 2000) {
+      _knownAdDomains.remove(_knownAdDomains.first);
+    }
+    _knownAdDomains.add(normalized);
     await _persistAdDomains();
   }
 
@@ -286,13 +291,13 @@ class PageIntentClassifier {
     }
 
     final trimmed = url.trim();
-    if (trimmed.isEmpty) {
+    if (trimmed.isEmpty || trimmed.toLowerCase() == 'about:blank') {
       return PageClassification(
         intent: PageIntent.normalBrowsing,
         action: PageAction.openSameTab,
         url: url,
         confidence: 1.0,
-        reason: 'Empty URL',
+        reason: 'Blank or empty URL',
       );
     }
 
@@ -583,12 +588,19 @@ class PageIntentClassifier {
       final check = await interceptor.verifyContentType(url, referer: referer);
       if (!check.isInconclusive) {
         if (check.isBinaryDownload) {
+          final serverFileName = check.contentDisposition.isNotEmpty
+              ? interceptor.parseFilenameFromContentDispositionString(
+                  check.contentDisposition,
+                )
+              : null;
           return PageClassification(
             intent: PageIntent.directDownload,
             action: PageAction.directDownload,
             url: check.finalUrl,
             confidence: 0.95,
-            detectedFileName: detected.suggestedFileName,
+            detectedFileName: serverFileName ?? detected.suggestedFileName,
+            detectedMimeType:
+                check.contentType.isNotEmpty ? check.contentType : null,
             reason: 'Server verified direct file (${detected.kind.name})',
             mediaKind: detected.kind,
           );

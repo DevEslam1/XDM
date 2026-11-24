@@ -122,15 +122,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.text('Clear Download History (2 items)'), findsOneWidget);
-      expect(find.text('Clear All'), findsOneWidget);
+      expect(find.text('Clear Download History (2)'), findsOneWidget);
+      expect(find.text('CLEAR ALL'), findsOneWidget);
 
       await tester.tap(find.text('Cancel'));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.text('Clear Download History (2 items)'), findsNothing);
+      expect(find.text('Clear Download History (2)'), findsNothing);
       expect(provider.tasks.length, 2);
     });
 
@@ -145,13 +147,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
-      await tester.tap(find.text('Clear All'));
+      await tester.tap(find.text('CLEAR ALL'));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(provider.tasks, isEmpty);
       expect(find.text('NO COMPLETED SIGNALS FOUND'), findsOneWidget);
+      // Let UndoService's 5s window complete cleanly so no timer remains pending.
+      await tester.pump(const Duration(seconds: 6));
       _drain(tester);
     });
   });

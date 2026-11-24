@@ -11,6 +11,13 @@ class _FakeController implements InAppWebViewController {
 }
 
 class _FakePullToRefresh implements PullToRefreshController {
+  int disposeCount = 0;
+
+  @override
+  void dispose({bool isKeepAlive = false}) {
+    disposeCount++;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -109,6 +116,25 @@ void main() {
           throwsA(isA<AssertionError>()));
 
       state.dispose();
+    });
+
+    testWidgets(
+        'pullToRefreshController.dispose is deferred post-frame so InAppWebView unmount does not hit a disposed controller',
+        (tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      final fakePtr = _FakePullToRefresh();
+      final state = BrowserTabWebViewState(
+        controller: _FakeController(),
+        pullToRefreshController: fakePtr,
+      );
+
+      state.dispose();
+      // Must NOT dispose synchronously before InAppWebView.unmount runs.
+      expect(fakePtr.disposeCount, 0);
+
+      // Pumping the frame executes the post-frame cleanup for unmounted tabs.
+      await tester.pump();
+      expect(fakePtr.disposeCount, 1);
     });
   });
 
@@ -260,8 +286,49 @@ void main() {
       // Setters guarded by isDisposed should be no-ops.
       tab.canGoBack = true;
       tab.hasError = true;
+      tab.progress = 0.8;
+      tab.isLoading = true;
+      tab.updateUrl('https://ignored.example.com');
       expect(tab.canGoBack, isFalse);
       expect(tab.hasError, isFalse);
+      expect(tab.url, 'https://example.com');
+    });
+
+    test('incognito tabs never retain previewBytes or favicon data', () {
+      final incog = BrowserTab(
+        id: 'incog-1',
+        url: 'https://secret.example.com',
+        isIncognito: true,
+        previewBytes: Uint8List.fromList([1, 2, 3]),
+        faviconBytes: Uint8List.fromList([4, 5]),
+        faviconUrl: 'https://secret.example.com/icon.png',
+      );
+      expect(incog.previewBytes, isNull);
+      expect(incog.faviconBytes, isNull);
+      expect(incog.faviconUrl, isNull);
+
+      incog.previewBytes = Uint8List.fromList([9, 9]);
+      incog.faviconBytes = Uint8List.fromList([8, 8]);
+      incog.faviconUrl = 'https://secret.example.com/fav.ico';
+      expect(incog.previewBytes, isNull);
+      expect(incog.faviconBytes, isNull);
+      expect(incog.faviconUrl, isNull);
+    });
+
+    test('previewBytes enforces 2MB cap and clears on dispose', () {
+      final tab = BrowserTab(id: 'tab-cap', url: 'https://example.com');
+      tab.previewBytes = Uint8List(3 * 1024 * 1024);
+      expect(tab.previewBytes, isNull);
+
+      tab.previewBytes = Uint8List.fromList([10, 20, 30]);
+      tab.isPlayingAudio = true;
+      tab.isDownloading = true;
+      expect(tab.previewBytesSize, 3);
+      expect(tab.isPlayingAudio, isTrue);
+      expect(tab.isDownloading, isTrue);
+
+      tab.dispose();
+      expect(tab.uiState.previewBytes, isNull);
     });
   });
 }

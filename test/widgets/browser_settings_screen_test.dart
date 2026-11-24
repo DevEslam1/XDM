@@ -17,20 +17,15 @@ void main() {
     });
   });
 
-  // SettingsCard wraps ListTiles in a DecoratedBox, which triggers a
-  // non-fatal Flutter error report ("ListTile background color ... may be
-  // invisible"). Drain it so the widget tests can keep focusing on behavior.
-  void drain(WidgetTester tester) {
-    while (tester.takeException() != null) {}
-  }
-
   Future<void> pumpScreen(
     WidgetTester tester, {
     SettingsProvider? settings,
     bool isSnifferEnabled = true,
     ValueChanged<bool>? onSnifferChanged,
+    Size viewport = const Size(1200, 2400),
+    Locale? locale,
   }) async {
-    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -40,12 +35,14 @@ void main() {
         onSnifferChanged: onSnifferChanged,
       ),
       settingsProvider: settings,
+      locale: locale,
     ));
     await tester.pump(const Duration(milliseconds: 100));
-    drain(tester);
+    expect(tester.takeException(), isNull);
   }
 
-  testWidgets('renders all sections', (tester) async {
+  testWidgets('renders all sections with zero Material assertions',
+      (tester) async {
     await pumpScreen(tester);
 
     expect(find.byType(BrowserSettingsScreen), findsOneWidget);
@@ -54,9 +51,10 @@ void main() {
     expect(find.text('Ad Blocker'), findsOneWidget);
     expect(find.text('Media Sniffer'), findsOneWidget);
     expect(find.text('Max Open Tabs'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('toggling switches updates settings', (tester) async {
+  testWidgets('toggling switches updates settings cleanly', (tester) async {
     final settings = createMockSettingsProvider();
     await settings.load();
     await pumpScreen(tester, settings: settings);
@@ -67,12 +65,12 @@ void main() {
     for (var i = 0; i < switches.evaluate().length; i++) {
       await tester.tap(switches.at(i));
       await tester.pump(const Duration(milliseconds: 30));
-      drain(tester);
+      expect(tester.takeException(), isNull);
     }
     await tester.pump(const Duration(milliseconds: 100));
-    drain(tester);
 
     expect(find.byType(BrowserSettingsScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('media sniffer toggle notifies parent', (tester) async {
@@ -81,9 +79,9 @@ void main() {
 
     await tester.tap(find.byType(SwitchListTile).at(1));
     await tester.pump(const Duration(milliseconds: 50));
-    drain(tester);
 
     expect(changed, 1);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('search engine popup selection changes engine', (tester) async {
@@ -94,25 +92,34 @@ void main() {
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
-    drain(tester);
 
     await tester.tap(find.text('DuckDuckGo').last);
     await tester.pump(const Duration(milliseconds: 200));
-    drain(tester);
 
     expect(settings.searchEngine, 'DuckDuckGo');
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('max tabs slider drag updates value', (tester) async {
+  testWidgets('max tabs slider drag updates value and narrow screens do not overflow',
+      (tester) async {
     final settings = createMockSettingsProvider();
     await settings.load();
-    await pumpScreen(tester, settings: settings);
+    await pumpScreen(
+      tester,
+      settings: settings,
+      viewport: const Size(320, 900),
+    );
 
-    await tester.drag(find.byType(Slider), const Offset(200, 0));
+    await tester.scrollUntilVisible(
+      find.byType(Slider),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.drag(find.byType(Slider), const Offset(120, 0));
     await tester.pump(const Duration(milliseconds: 100));
-    drain(tester);
 
     expect(find.byType(BrowserSettingsScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('navigates to script manager', (tester) async {
@@ -121,15 +128,24 @@ void main() {
     await tester.tap(find.text('Custom JS & CSS Scripts'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    drain(tester);
 
     expect(find.byType(ScriptManagerScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('sniffer disabled state renders without error', (tester) async {
-    await pumpScreen(tester, isSnifferEnabled: false);
+  testWidgets('sniffer disabled and RTL states render without error',
+      (tester) async {
+    final settings = createMockSettingsProvider();
+    await settings.load();
+    settings.languageCode = 'ar';
+    await pumpScreen(
+      tester,
+      settings: settings,
+      isSnifferEnabled: false,
+      locale: const Locale('ar'),
+    );
 
     expect(find.byType(BrowserSettingsScreen), findsOneWidget);
-    drain(tester);
+    expect(tester.takeException(), isNull);
   });
 }

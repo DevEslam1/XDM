@@ -17,7 +17,6 @@ void main() {
       localFilePath: '/downloads/file1.zip',
       tempFilePath: '/downloads/file1.zip.tmp',
       threadCount: 4,
-      chunks: const [],
       createdAt: DateTime(2026, 1, 1),
       updatedAt: DateTime(2026, 1, 1),
     );

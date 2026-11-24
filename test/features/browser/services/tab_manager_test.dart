@@ -301,5 +301,100 @@ void main() {
       expect(manager.tabs, hasLength(1));
       expect(manager.currentIndex, 0);
     });
+
+    test('isSafeRestoredUrl rejects malformed, file, data, and javascript URLs',
+        () {
+      expect(TabManager.isSafeRestoredUrl('https://example.com'), isTrue);
+      expect(TabManager.isSafeRestoredUrl('http://example.com/path'), isTrue);
+      expect(TabManager.isSafeRestoredUrl('about:blank'), isTrue);
+      expect(TabManager.isSafeRestoredUrl(''), isTrue);
+      expect(TabManager.isSafeRestoredUrl(':::garbage'), isFalse);
+      expect(TabManager.isSafeRestoredUrl('javascript:alert(1)'), isFalse);
+      expect(TabManager.isSafeRestoredUrl('file:///etc/passwd'), isFalse);
+      expect(TabManager.isSafeRestoredUrl('data:text/html,<h1>x</h1>'), isFalse);
+    });
+
+    test('applyRestoredTabs skips unsafe URLs and preserves active tab by id',
+        () async {
+      final saved = [
+        const SavedBrowserTab(
+          id: 'unsafe',
+          url: 'javascript:evil()',
+          title: 'Bad',
+          isActive: false,
+          position: 0,
+          createdAt: 1,
+          lastVisitedAt: 1,
+        ),
+        const SavedBrowserTab(
+          id: 'safe1',
+          url: 'https://safe1.com',
+          title: 'Safe 1',
+          isActive: false,
+          position: 1,
+          createdAt: 2,
+          lastVisitedAt: 2,
+        ),
+        const SavedBrowserTab(
+          id: 'safe2',
+          url: 'https://safe2.com',
+          title: 'Safe 2',
+          isActive: true,
+          position: 2,
+          createdAt: 3,
+          lastVisitedAt: 3,
+        ),
+      ];
+      await manager.applyRestoredTabs(saved);
+      expect(manager.tabs, hasLength(2));
+      expect(manager.activeTab!.id, 'safe2');
+      expect(manager.tabs.first.isSuspended, isTrue);
+      expect(manager.activeTab!.isSuspended, isFalse);
+    });
+
+    test('saveTabsImmediately snapshots synchronously before clearAllTabs',
+        () async {
+      db.initialized = true;
+      manager.openInNewTab('https://keep-me.com', switchToTab: true);
+      final saveFuture = manager.saveTabsImmediately();
+      manager.clearAllTabs();
+      await saveFuture;
+      expect(db.savedOpenTabs, hasLength(1));
+      expect(db.savedOpenTabs.single.url, 'https://keep-me.com');
+    });
+
+    test('LRU eviction skips audio-playing and downloading tabs when possible',
+        () {
+      settings.maxTabs = 3;
+      manager.openInNewTab('https://audio.com', switchToTab: true);
+      manager.tabs.first.isPlayingAudio = true;
+      manager.tabs.first.lastVisitedAt = 10;
+
+      manager.openInNewTab('https://idle.com', switchToTab: true);
+      manager.tabs[1].lastVisitedAt = 20;
+
+      manager.openInNewTab('https://active.com', switchToTab: true);
+      manager.tabs[2].lastVisitedAt = 30;
+
+      // Adding 4th tab must evict idle.com instead of audio.com
+      manager.openInNewTab('https://new.com', switchToTab: false);
+      expect(manager.tabs.map((t) => t.url), contains('https://audio.com'));
+      expect(manager.tabs.map((t) => t.url), isNot(contains('https://idle.com')));
+      expect(manager.activeTab!.url, 'https://active.com');
+    });
+
+    test('closing an incognito tab returns to the previous normal tab', () {
+      manager.openInNewTab('https://normal1.com', switchToTab: true);
+      manager.openInNewTab('https://normal2.com', switchToTab: true);
+      manager.openInNewTab(
+        'https://secret.com',
+        isIncognito: true,
+        switchToTab: true,
+      );
+      expect(manager.activeTab!.isIncognito, isTrue);
+
+      manager.closeTab(manager.activeTab!.id);
+      expect(manager.activeTab!.url, 'https://normal2.com');
+    });
   });
 }

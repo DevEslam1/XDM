@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
@@ -10,9 +11,12 @@ import '../../../core/app_theme.dart';
 import '../../../core/services/database_service.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
+import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/skeleton_loader.dart';
+import '../../../shared/widgets/themed_snackbar.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../models/bookmark.dart';
+import 'smart_url_bar.dart';
 
 class BookmarkManagerScreen extends StatefulWidget {
   static final _log = Logger('BookmarkManagerScreen');
@@ -27,6 +31,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isLoading = true;
+  int _loadGeneration = 0;
   final Set<String> _collapsedFolders = {};
 
   Timer? _searchDebounce;
@@ -35,23 +40,41 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
   void initState() {
     super.initState();
     _bookmarks = [];
-    _searchController.addListener(() {
-      _searchDebounce?.cancel();
-      _searchDebounce = Timer(const Duration(milliseconds: 300), () {
-        if (!mounted) return;
-        final query = _searchController.text.trim().toLowerCase();
-        if (_searchQuery != query) {
-          _searchQuery = query;
-          _load();
-        }
-      });
-    });
+    _searchController.addListener(_onSearchChanged);
     _load();
+  }
+
+  void _onSearchChanged() {
+    _searchDebounce?.cancel();
+    final immediate = _searchController.text.trim().toLowerCase();
+    if (immediate.isEmpty && _searchQuery.isNotEmpty) {
+      _searchQuery = '';
+      _load();
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 280), () {
+      if (!mounted) return;
+      final query = _searchController.text.trim().toLowerCase();
+      if (_searchQuery != query) {
+        _searchQuery = query;
+        _load();
+      }
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    if (_searchQuery.isNotEmpty) {
+      _searchQuery = '';
+      _load();
+    }
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -59,10 +82,11 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
   Set<String> _existingFoldersCache = const {};
 
   Future<void> _load() async {
+    final gen = ++_loadGeneration;
     try {
       final db = context.read<DatabaseService>();
       final bms = await db.loadBookmarks(searchQuery: _searchQuery);
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
       final folders = bms
           .map((b) => b.folder?.trim())
           .where((f) => f != null && f.isNotEmpty)
@@ -76,7 +100,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
     } catch (e) {
       BookmarkManagerScreen._log
           .warning('[BookmarkManager] Failed to load bookmarks: $e');
-      if (mounted) {
+      if (mounted && gen == _loadGeneration) {
         setState(() {
           _bookmarks = [];
           _existingFoldersCache = const {};
@@ -88,13 +112,66 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
 
   Set<String> get _existingFolders => _existingFoldersCache;
 
+  Future<bool> _confirmDuplicateMerge() async {
+    final settings = context.read<SettingsProvider>();
+    final isDark = settings.isDarkMode;
+    final isRtl = L10n.isRtl(context);
+    final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppTheme.surfaceColor(
+          isDark,
+          isAmoled: isDark && settings.isAmoledMode,
+        ),
+        title: Text(
+          isRtl ? 'إشارة مرجعية مكررة' : 'Duplicate bookmark',
+          style: TextStyle(
+            color: AppTheme.textPrimaryOf(isDark),
+          ),
+        ),
+        content: Text(
+          isRtl
+              ? 'يوجد بالفعل إشارة مرجعية تحمل هذا الرابط. سيتم تحديثها بدلاً من إنشاء نسخة مكررة. متابعة؟'
+              : 'A bookmark with this URL already exists. Saving will update the existing entry instead of creating a duplicate. Continue?',
+          style: TextStyle(
+            color: AppTheme.textSecondaryOf(isDark),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(isRtl ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: AppTheme.inkOn(accent),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(isRtl ? 'متابعة' : 'Continue'),
+          ),
+        ],
+      ),
+    );
+    return proceed == true;
+  }
+
   Future<void> _addBookmarkDialog() async {
     final result = await showDialog<_AddBookmarkResult>(
       context: context,
       builder: (_) => _AddBookmarkDialog(existingFolders: _existingFolders),
     );
-    if (result == null) return;
-    if (!mounted) return;
+    if (result == null || !mounted) return;
+
+    final hasDuplicate = _bookmarks.any(
+      (b) => b.url.toLowerCase() == result.url.toLowerCase(),
+    );
+    if (hasDuplicate) {
+      final proceed = await _confirmDuplicateMerge();
+      if (!proceed || !mounted) return;
+    }
+
     final settings = context.read<SettingsProvider>();
     HapticHelper.triggerHaptic(settings);
     final db = context.read<DatabaseService>();
@@ -106,7 +183,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
       createdAt: DateTime.now(),
     );
     await db.saveBookmark(bm);
-    _load();
+    if (mounted) _load();
   }
 
   Future<void> _editBookmarkDialog(Bookmark bm) async {
@@ -119,56 +196,16 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
         existingFolders: _existingFolders,
       ),
     );
-    if (result == null) return;
-    if (!mounted) return;
+    if (result == null || !mounted) return;
     final db = context.read<DatabaseService>();
 
-    // Guard against silently clobbering a *different* bookmark that already
-    // owns the target URL (saveBookmark dedupes by URL and updates that row).
     final dup = _bookmarks.firstWhere(
-      (b) => b.url == result.url && b.id != bm.id,
+      (b) => b.url.toLowerCase() == result.url.toLowerCase() && b.id != bm.id,
       orElse: () => bm,
     );
     if (dup.id != bm.id) {
-      final settings = context.read<SettingsProvider>();
-      final isDark = settings.isDarkMode;
-      final isRtl = L10n.isRtl(context);
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
-          title: Text(
-            isRtl ? 'إشارة مرجعية مكررة' : 'Duplicate bookmark',
-            style: TextStyle(
-              color: isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
-            ),
-          ),
-          content: Text(
-            isRtl
-                ? 'يوجد بالفعل إشارة مرجعية تحمل هذا الرابط. سيتم دمجها معها بدلاً من إنشاء نسخة جديدة. متابعة؟'
-                : 'A bookmark with this URL already exists. Saving will merge into it instead of creating a new entry. Continue?',
-            style: TextStyle(
-              color:
-                  isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(isRtl ? 'إلغاء' : 'Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor:
-                    isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
-              ),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(isRtl ? 'متابعة' : 'Continue'),
-            ),
-          ],
-        ),
-      );
-      if (proceed != true || !mounted) return;
+      final proceed = await _confirmDuplicateMerge();
+      if (!proceed || !mounted) return;
     }
 
     await db.saveBookmark(bm.copyWith(
@@ -177,7 +214,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
       folder: result.folder,
       clearFolder: result.folder == null,
     ));
-    _load();
+    if (mounted) _load();
   }
 
   Future<void> _delete(Bookmark bm) async {
@@ -201,7 +238,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
           content: Text(
             isRtl ? 'تم حذف الإشارة المرجعية' : 'Bookmark deleted',
             style: TextStyle(
-              color: isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
+              color: AppTheme.textPrimaryOf(isDark),
             ),
           ),
           action: SnackBarAction(
@@ -209,7 +246,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
             textColor: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
             onPressed: () async {
               await db.saveBookmark(bm);
-              _load();
+              if (mounted) _load();
             },
           ),
         ),
@@ -239,7 +276,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
     final settings = context.watch<SettingsProvider>();
     final isDark = settings.isDarkMode;
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
-    final isAmoled = settings.isAmoledMode;
+    final isAmoled = isDark && settings.isAmoledMode;
     final isRtl = L10n.isRtl(context);
 
     final grouped = _groupBookmarks(_bookmarks);
@@ -263,30 +300,35 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
           // Search Field
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: isRtl
-                    ? 'بحث في الإشارات المرجعية...'
-                    : 'Search bookmarks...',
-                prefixIcon: Icon(Icons.search, size: 20, color: accent),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 18),
-                        onPressed: () => _searchController.clear(),
-                      )
-                    : null,
-                filled: true,
-                fillColor: isDark
-                    ? (isAmoled ? AppTheme.amoledCardBg : AppTheme.surface)
-                    : AppTheme.lightSurface,
-                contentPadding:
-                    const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-              ),
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchController,
+              builder: (context, searchVal, _) {
+                return TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: isRtl
+                        ? 'بحث في الإشارات المرجعية...'
+                        : 'Search bookmarks...',
+                    prefixIcon: Icon(Icons.search, size: 20, color: accent),
+                    suffixIcon: searchVal.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: L10n.of(context, 'browser_clear_search'),
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: _clearSearch,
+                          )
+                        : null,
+                    filled: true,
+                    fillColor:
+                        AppTheme.surfaceColor(isDark, isAmoled: isAmoled),
+                    contentPadding: const EdgeInsets.symmetric(
+                        vertical: 10, horizontal: 16),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                );
+              },
             ),
           ),
 
@@ -295,7 +337,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                 ? const SkeletonList(itemCount: 5, itemHeight: 72)
                 : _bookmarks.isEmpty
                     ? Center(
-                        child: Padding(
+                        child: SingleChildScrollView(
                           padding: const EdgeInsets.all(24.0),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -327,10 +369,9 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                                         'browser_no_bookmarks_search',
                                       )
                                     : L10n.of(context, 'browser_no_bookmarks'),
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  color: isDark
-                                      ? AppTheme.textPrimary
-                                      : AppTheme.lightTextPrimary,
+                                  color: AppTheme.textPrimaryOf(isDark),
                                   fontWeight: FontWeight.bold,
                                   fontSize: 16,
                                 ),
@@ -348,9 +389,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                                       ),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  color: isDark
-                                      ? AppTheme.textSecondary
-                                      : AppTheme.lightTextSecondary,
+                                  color: AppTheme.textSecondaryOf(isDark),
                                   fontSize: 13,
                                 ),
                               ),
@@ -358,6 +397,8 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                               if (_searchQuery.isNotEmpty)
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(
+                                        0, DmxTokens.touchTargetMin),
                                     foregroundColor: accent,
                                     side: BorderSide(color: accent),
                                     padding: const EdgeInsets.symmetric(
@@ -372,13 +413,15 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold),
                                   ),
-                                  onPressed: () => _searchController.clear(),
+                                  onPressed: _clearSearch,
                                 )
                               else
                                 ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
+                                    minimumSize: const Size(
+                                        0, DmxTokens.touchTargetMin),
                                     backgroundColor: accent,
-                                    foregroundColor: Colors.white,
+                                    foregroundColor: AppTheme.inkOn(accent),
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 24, vertical: 12),
                                     shape: RoundedRectangleBorder(
@@ -406,9 +449,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                                   ? 'لا توجد نتائج متطابقة'
                                   : 'No matching bookmarks',
                               style: TextStyle(
-                                color: isDark
-                                    ? AppTheme.textMuted
-                                    : AppTheme.lightTextMuted,
+                                color: AppTheme.textMutedOf(isDark),
                               ),
                             ),
                           )
@@ -416,6 +457,10 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                             padding: const EdgeInsets.all(12),
                             children: grouped.entries.map((entry) {
                               final folderName = entry.key;
+                              final displayFolderName =
+                                  (folderName == 'Unsorted' && isRtl)
+                                      ? 'غير مصنف'
+                                      : folderName;
                               final bmsInFolder = entry.value;
                               final isCollapsed =
                                   _collapsedFolders.contains(folderName);
@@ -424,63 +469,79 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   // Folder Header
-                                  InkWell(
-                                    onTap: () {
-                                      setState(() {
-                                        if (isCollapsed) {
-                                          _collapsedFolders.remove(folderName);
-                                        } else {
-                                          _collapsedFolders.add(folderName);
-                                        }
-                                      });
-                                    },
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 8, horizontal: 4),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            isCollapsed
-                                                ? Icons.folder_outlined
-                                                : Icons.folder_open_rounded,
-                                            size: 20,
-                                            color: accent,
+                                  Semantics(
+                                    button: true,
+                                    expanded: !isCollapsed,
+                                    label:
+                                        '$displayFolderName (${bmsInFolder.length})',
+                                    child: InkWell(
+                                      onTap: () {
+                                        HapticHelper.triggerHaptic(settings);
+                                        setState(() {
+                                          if (isCollapsed) {
+                                            _collapsedFolders
+                                                .remove(folderName);
+                                          } else {
+                                            _collapsedFolders.add(folderName);
+                                          }
+                                        });
+                                      },
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          minHeight: DmxTokens.touchTargetMin,
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 8, horizontal: 4),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                isCollapsed
+                                                    ? Icons.folder_outlined
+                                                    : Icons.folder_open_rounded,
+                                                size: 20,
+                                                color: accent,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Flexible(
+                                                child: Text(
+                                                  displayFolderName,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color:
+                                                        AppTheme.textPrimaryOf(
+                                                            isDark),
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 14,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                '(${bmsInFolder.length})',
+                                                style: TextStyle(
+                                                  color: AppTheme.textMutedOf(
+                                                      isDark),
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              Icon(
+                                                isCollapsed
+                                                    ? Icons
+                                                        .keyboard_arrow_down_rounded
+                                                    : Icons
+                                                        .keyboard_arrow_up_rounded,
+                                                color: AppTheme.textMutedOf(
+                                                    isDark),
+                                                size: 20,
+                                              ),
+                                            ],
                                           ),
-                                          const SizedBox(width: 8),
-                                          Text(
-                                            folderName,
-                                            style: TextStyle(
-                                              color: isDark
-                                                  ? AppTheme.textPrimary
-                                                  : AppTheme.lightTextPrimary,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            '(${bmsInFolder.length})',
-                                            style: TextStyle(
-                                              color: isDark
-                                                  ? AppTheme.textMuted
-                                                  : AppTheme.lightTextMuted,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                          const Spacer(),
-                                          Icon(
-                                            isCollapsed
-                                                ? Icons
-                                                    .keyboard_arrow_down_rounded
-                                                : Icons
-                                                    .keyboard_arrow_up_rounded,
-                                            color: isDark
-                                                ? AppTheme.textMuted
-                                                : AppTheme.lightTextMuted,
-                                            size: 20,
-                                          ),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -491,7 +552,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                                         padding:
                                             const EdgeInsets.only(bottom: 6),
                                         child: _buildBookmarkTile(context, bm,
-                                            isDark, isAmoled, accent),
+                                            isDark, isAmoled, accent, settings),
                                       );
                                     }),
 
@@ -512,8 +573,10 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
     bool isDark,
     bool isAmoled,
     Color accent,
+    SettingsProvider settings,
   ) {
     final domainAccent = bm.accentColor;
+    final highContrast = MediaQuery.highContrastOf(context);
 
     return Container(
       decoration: BoxDecoration(
@@ -524,10 +587,10 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
             : AppTheme.lightGlassBg.withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isDark
-              ? (isAmoled ? AppTheme.amoledBorder : AppTheme.glassBorder)
-              : AppTheme.lightGlassBorder,
-          width: 0.6,
+          color: highContrast
+              ? (isDark ? AppTheme.hcBorderDark : AppTheme.hcBorderLight)
+              : AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
+          width: highContrast ? 1.4 : 0.6,
         ),
       ),
       child: Material(
@@ -537,14 +600,17 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () {
-            Navigator.pop(context, bm.url);
+            HapticHelper.triggerHaptic(settings);
+            final nav = Navigator.maybeOf(context);
+            if (nav != null && nav.canPop()) {
+              nav.pop(bm.url);
+            }
           },
           onLongPress: () => _editBookmarkDialog(bm),
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
             child: Row(
               children: [
-                // Color-coded Circle Avatar with initial letter
                 CircleAvatar(
                   radius: 18,
                   backgroundColor: domainAccent.withValues(alpha: 0.2),
@@ -567,9 +633,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: isDark
-                              ? AppTheme.textPrimary
-                              : AppTheme.lightTextPrimary,
+                          color: AppTheme.textPrimaryOf(isDark),
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
                         ),
@@ -579,9 +643,7 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: isDark
-                              ? AppTheme.textMuted
-                              : AppTheme.lightTextMuted,
+                          color: AppTheme.textMutedOf(isDark),
                           fontSize: 11,
                         ),
                       ),
@@ -589,31 +651,51 @@ class _BookmarkManagerScreenState extends State<BookmarkManagerScreen> {
                   ),
                 ),
                 IconButton(
-                  icon: Icon(Icons.edit_outlined,
-                      size: 16,
-                      color: isDark
-                          ? AppTheme.textSecondary
-                          : AppTheme.lightTextSecondary),
+                  constraints: const BoxConstraints(
+                    minWidth: DmxTokens.touchTargetMin,
+                    minHeight: DmxTokens.touchTargetMin,
+                  ),
+                  icon: Icon(
+                    Icons.edit_outlined,
+                    size: 16,
+                    color: AppTheme.textSecondaryOf(isDark),
+                  ),
                   tooltip: L10n.of(context, 'browser_edit_bookmark'),
                   onPressed: () => _editBookmarkDialog(bm),
                 ),
                 IconButton(
-                  icon: Icon(Icons.copy,
-                      size: 16,
-                      color: isDark
-                          ? AppTheme.textSecondary
-                          : AppTheme.lightTextSecondary),
+                  constraints: const BoxConstraints(
+                    minWidth: DmxTokens.touchTargetMin,
+                    minHeight: DmxTokens.touchTargetMin,
+                  ),
+                  icon: Icon(
+                    Icons.copy,
+                    size: 16,
+                    color: AppTheme.textSecondaryOf(isDark),
+                  ),
                   tooltip: L10n.of(context, 'browser_menu_copy_url'),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: bm.url));
-                    HapticHelper.triggerHaptic(
-                        context.read<SettingsProvider>());
+                    HapticHelper.triggerHaptic(settings);
+                    ThemedSnackbar.show(
+                      context,
+                      message: L10n.of(context, 'browser_url_copied'),
+                      color: accent,
+                      icon: Icons.copy_rounded,
+                      isDarkMode: isDark,
+                    );
                   },
                 ),
                 IconButton(
-                  icon: Icon(Icons.delete_outline,
-                      size: 16,
-                      color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed),
+                  constraints: const BoxConstraints(
+                    minWidth: DmxTokens.touchTargetMin,
+                    minHeight: DmxTokens.touchTargetMin,
+                  ),
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 16,
+                    color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
+                  ),
                   tooltip: L10n.of(context, 'browser_delete'),
                   onPressed: () => _delete(bm),
                 ),
@@ -656,6 +738,8 @@ class _AddBookmarkDialogState extends State<_AddBookmarkDialog> {
   late final TextEditingController _folderC;
   String? _selectedFolder;
   bool _isNewFolder = false;
+  String? _urlError;
+  String? _folderError;
 
   @override
   void initState() {
@@ -687,11 +771,61 @@ class _AddBookmarkDialogState extends State<_AddBookmarkDialog> {
     super.dispose();
   }
 
+  void _submit(bool isRtl) {
+    final rawUrl = _urlC.text.trim();
+    if (rawUrl.isEmpty) {
+      setState(() {
+        _urlError = isRtl ? 'يرجى إدخال الرابط' : 'Please enter a URL';
+      });
+      return;
+    }
+
+    if (!SmartUrlBar.looksLikeUrl(rawUrl)) {
+      setState(() {
+        _urlError = isRtl
+            ? 'يرجى إدخال عنوان URL صالح (مثال: https://example.com)'
+            : 'Please enter a valid URL (e.g. https://example.com)';
+      });
+      return;
+    }
+
+    final normalizedUrl = SmartUrlBar.normalizeUrl(rawUrl);
+
+    String? folderResult;
+    if (_isNewFolder) {
+      final typedFolder = _folderC.text.trim();
+      if (typedFolder.isEmpty) {
+        setState(() {
+          _folderError = isRtl
+              ? 'يرجى إدخال اسم المجلد الجديد'
+              : 'Please enter a folder name';
+        });
+        return;
+      }
+      folderResult = typedFolder;
+    } else {
+      folderResult = _selectedFolder;
+    }
+
+    final titleText = _titleC.text.trim();
+    Navigator.pop(
+      context,
+      _AddBookmarkResult(
+        titleText.isEmpty ? normalizedUrl : titleText,
+        normalizedUrl,
+        folderResult,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final isDark = settings.isDarkMode;
+    final isAmoled = isDark && settings.isAmoledMode;
     final isRtl = L10n.isRtl(context);
+    final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
+    final dialogWidth = math.min(MediaQuery.sizeOf(context).width - 48, 440.0);
 
     final folderOptions = [
       DropdownMenuItem<String?>(
@@ -707,7 +841,7 @@ class _AddBookmarkDialogState extends State<_AddBookmarkDialog> {
         child: Text(
           isRtl ? '+ مجلد جديد...' : '+ New folder...',
           style: TextStyle(
-            color: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+            color: accent,
             fontWeight: FontWeight.bold,
           ),
         ),
@@ -715,26 +849,37 @@ class _AddBookmarkDialogState extends State<_AddBookmarkDialog> {
     ];
 
     return AlertDialog(
-      backgroundColor: (isDark ? AppTheme.surface : AppTheme.lightSurface)
-          .withValues(alpha: 0.95),
+      backgroundColor: AppTheme.surfaceColor(isDark, isAmoled: isAmoled)
+          .withValues(alpha: 0.98),
+      scrollable: true,
       title: Text(widget.initialUrl.isEmpty
           ? L10n.of(context, 'browser_add_bookmark')
           : L10n.of(context, 'browser_edit_bookmark')),
-      content: SingleChildScrollView(
+      content: SizedBox(
+        width: dialogWidth,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: _titleC,
               decoration: InputDecoration(
-                  labelText: L10n.of(context, 'browser_title_label')),
+                labelText: L10n.of(context, 'browser_title_label'),
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             TextField(
               controller: _urlC,
+              onChanged: (_) {
+                if (_urlError != null) setState(() => _urlError = null);
+              },
+              onSubmitted: (_) => _submit(isRtl),
               decoration: InputDecoration(
-                  labelText: L10n.of(context, 'browser_url_label')),
+                labelText: L10n.of(context, 'browser_url_label'),
+                hintText: 'https://example.com',
+                errorText: _urlError,
+              ),
               keyboardType: TextInputType.url,
+              autocorrect: false,
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String?>(
@@ -747,15 +892,22 @@ class _AddBookmarkDialogState extends State<_AddBookmarkDialog> {
                 setState(() {
                   _selectedFolder = val;
                   _isNewFolder = val == '__new__';
+                  _folderError = null;
                 });
               },
             ),
             if (_isNewFolder) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               TextField(
                 controller: _folderC,
+                onChanged: (_) {
+                  if (_folderError != null) {
+                    setState(() => _folderError = null);
+                  }
+                },
                 decoration: InputDecoration(
                   labelText: isRtl ? 'اسم المجلد الجديد' : 'New Folder Name',
+                  errorText: _folderError,
                 ),
               ),
             ],
@@ -768,27 +920,11 @@ class _AddBookmarkDialogState extends State<_AddBookmarkDialog> {
           child: Text(L10n.of(context, 'browser_cancel_uppercase')),
         ),
         FilledButton(
-          onPressed: () {
-            final url = _urlC.text.trim();
-            if (url.isEmpty) return;
-
-            String? folderResult;
-            if (_isNewFolder) {
-              folderResult =
-                  _folderC.text.trim().isEmpty ? null : _folderC.text.trim();
-            } else {
-              folderResult = _selectedFolder;
-            }
-
-            Navigator.pop(
-              context,
-              _AddBookmarkResult(
-                _titleC.text.trim().isEmpty ? url : _titleC.text.trim(),
-                url,
-                folderResult,
-              ),
-            );
-          },
+          style: FilledButton.styleFrom(
+            backgroundColor: accent,
+            foregroundColor: AppTheme.inkOn(accent),
+          ),
+          onPressed: () => _submit(isRtl),
           child: Text(L10n.of(context, 'browser_save_btn')),
         ),
       ],

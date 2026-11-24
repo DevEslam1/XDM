@@ -1,4 +1,7 @@
 import 'package:dmx/features/browser/models/browser_tab.dart';
+import 'package:dmx/features/browser/screens/browser_screen.dart';
+import 'package:dmx/features/browser/services/element_picker_service.dart';
+import 'package:dmx/features/browser/services/site_settings_store.dart';
 import 'package:dmx/features/browser/services/tab_manager.dart';
 import 'package:dmx/features/settings/provider/settings_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,6 +115,97 @@ void main() {
 
       incognitoTab.dispose();
       regularTab.dispose();
+    });
+
+    test('BrowserJsMessage preserves exact channel payload', () {
+      const msg = BrowserJsMessage(message: '{"action":"cancel"}');
+      expect(msg.message, '{"action":"cancel"}');
+    });
+
+    test('Disposed BrowserTab ignores late WebView state mutations safely', () {
+      final tab = BrowserTab(id: 'disp-1', url: 'https://example.com');
+      tab.dispose();
+      expect(tab.isDisposed, isTrue);
+
+      // Late callbacks after tab close must not throw assertion errors
+      expect(() {
+        tab.progress = 0.75;
+        tab.isLoading = true;
+        tab.canGoBack = true;
+        tab.canGoForward = true;
+        tab.hasError = true;
+        tab.errorDescription = 'ERR_CONNECTION_RESET';
+        tab.isTimedOut = true;
+        tab.updateUrl('https://other.example.com');
+      }, returnsNormally);
+    });
+
+    test(
+        'Active audio and downloading tabs are protected from background ad eviction',
+        () {
+      final settings = SettingsProvider();
+      final database = FakeDatabaseService();
+      final tabManager = TabManager(
+        isActive: () => true,
+        createTab: ({
+          String initialUrl = 'about:blank',
+          bool isIncognito = false,
+          String? id,
+          bool autoLoad = true,
+          TabOrigin origin = TabOrigin.userDirect,
+        }) =>
+            BrowserTab(
+          id: id ?? 'tab-${DateTime.now().microsecondsSinceEpoch}',
+          url: initialUrl,
+          isIncognito: isIncognito,
+          origin: origin,
+        ),
+        resolveDatabase: () => database,
+        fallbackTitle: () => 'New Tab',
+        cleanupTabState: (_) {},
+        syncUrlController: () {},
+        updateNavState: () {},
+        settingsProvider: settings,
+      );
+
+      final userTab =
+          BrowserTab(id: 'user-1', url: 'https://example.com', isHome: false);
+      final audioAdTab = BrowserTab(
+        id: 'ad-audio',
+        url: 'https://radio.example.com',
+        origin: TabOrigin.adOrPopup,
+      )..isPlayingAudio = true;
+      final dlAdTab = BrowserTab(
+        id: 'ad-dl',
+        url: 'https://cdn.example.com/file.zip',
+        origin: TabOrigin.adOrPopup,
+      )..isDownloading = true;
+
+      tabManager.addTab(audioAdTab, switchToTab: false);
+      tabManager.addTab(dlAdTab, switchToTab: false);
+      tabManager.addTab(userTab, switchToTab: true);
+
+      tabManager.evictInactiveTabs(keepRecentCount: 1);
+      expect(audioAdTab.isSuspended, isFalse);
+      expect(dlAdTab.isSuspended, isFalse);
+
+      tabManager.dispose();
+    });
+
+    test(
+        'ElementPickerService cancelScript and per-host SiteSettingsStore customCss integrate cleanly',
+        () async {
+      expect(ElementPickerService.cancelScript, isNotEmpty);
+      final cssRule = ElementPickerService.blockRule('.ad-banner');
+      expect(cssRule, contains('.ad-banner'));
+
+      final store = SiteSettingsStore();
+      await store.updateForHost(
+        'news.example.com',
+        SiteSettings(customCss: [cssRule]),
+      );
+      final loaded = await store.getForHost('news.example.com');
+      expect(loaded.customCss, contains(cssRule));
     });
   });
 }

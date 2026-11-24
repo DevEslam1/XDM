@@ -69,6 +69,8 @@ class AppTheme {
   static const Color lightNeonCyan = Color(0xFF0E7490);
   static const Color neonOrange = Color(0xFFF97316);
   static const Color lightNeonOrange = Color(0xFFEA580C);
+  static const Color accentMagenta = Color(0xFFF15BB5);
+  static const Color lightAccentMagenta = Color(0xFFC0267D);
 
   /// Palette for bookmarks and category accents
   static const List<Color> bookmarkPalette = [

@@ -41,22 +41,55 @@ class L10n {
   @visibleForTesting
   static void clearCacheForTesting() => _cache.clear();
 
+  static int _defaultMaxTabs() {
+    try {
+      return SettingsProvider.instance.maxTabs;
+    } catch (_) {
+      return 12;
+    }
+  }
+
+  static Map<String, dynamic>? _resolveEffectiveArgs(
+    String key,
+    Map<String, dynamic>? args, {
+    int? maxTabsOverride,
+  }) {
+    if ((key == 'browser_max_tabs' || key == 'tab_limit_reached') &&
+        (args == null || !args.containsKey('max'))) {
+      final resolvedMax = args?['limit'] ??
+          args?['count'] ??
+          maxTabsOverride ??
+          _defaultMaxTabs();
+      return <String, dynamic>{...?args, 'max': resolvedMax};
+    }
+    return args;
+  }
+
   static String translate(
     String lang,
     String key, {
     Map<String, dynamic>? args,
   }) {
+    final effectiveArgs = _resolveEffectiveArgs(key, args);
     var targetKey = key;
-    if (args != null && args.containsKey('count')) {
-      final rawCount = args['count'];
+    if (effectiveArgs != null && effectiveArgs.containsKey('count')) {
+      final rawCount = effectiveArgs['count'];
       final count = rawCount is int
           ? rawCount
           : (rawCount is num
               ? rawCount.toInt()
               : int.tryParse(rawCount.toString()));
-      if (count == 1 && targetKey.endsWith('_plural')) {
-        final singularKey = targetKey.substring(0, targetKey.length - 7);
-        targetKey = singularKey;
+      if (count == 1) {
+        if (targetKey.endsWith('_plural')) {
+          final singularKey = targetKey.substring(0, targetKey.length - 7);
+          targetKey = singularKey;
+        } else if (!targetKey.endsWith('_singular')) {
+          final singularCandidate = '${targetKey}_singular';
+          if (_getTranslations(lang).containsKey(singularCandidate) ||
+              _getTranslations('en').containsKey(singularCandidate)) {
+            targetKey = singularCandidate;
+          }
+        }
       }
     }
 
@@ -89,9 +122,9 @@ class L10n {
       return key;
     }
 
-    if (args != null && args.isNotEmpty) {
+    if (effectiveArgs != null && effectiveArgs.isNotEmpty) {
       var result = template;
-      args.forEach((argKey, value) {
+      effectiveArgs.forEach((argKey, value) {
         result = result.replaceAll('{$argKey}', value.toString());
       });
       return result;
@@ -106,19 +139,33 @@ class L10n {
     bool listen = false,
     Map<String, dynamic>? args,
   }) {
-    final lang = Provider.of<SettingsProvider>(
-      context,
-      listen: listen,
-    ).languageCode;
-    return translate(lang, key, args: args);
+    SettingsProvider settings;
+    try {
+      settings = Provider.of<SettingsProvider>(
+        context,
+        listen: listen,
+      );
+    } catch (_) {
+      settings = SettingsProvider.instance;
+    }
+    final effectiveArgs = _resolveEffectiveArgs(
+      key,
+      args,
+      maxTabsOverride: settings.maxTabs,
+    );
+    return translate(settings.languageCode, key, args: effectiveArgs);
   }
 
   static bool isRtl(BuildContext context, {bool listen = false}) {
-    return Provider.of<SettingsProvider>(
-          context,
-          listen: listen,
-        ).languageCode ==
-        'ar';
+    try {
+      return Provider.of<SettingsProvider>(
+            context,
+            listen: listen,
+          ).languageCode ==
+          'ar';
+    } catch (_) {
+      return currentLang == 'ar';
+    }
   }
 
   /// Current language code without a BuildContext, for static helpers that

@@ -117,8 +117,25 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
     super.dispose();
   }
 
+  void _safePop(BuildContext ctx) {
+    if (!ctx.mounted) return;
+    final nav = Navigator.maybeOf(ctx);
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+    }
+  }
+
+  String get _primaryUrl {
+    final trimmed = widget.url.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    for (final s in widget.sources) {
+      if (s.url.trim().isNotEmpty) return s.url.trim();
+    }
+    return '';
+  }
+
   DetectedMediaKind get _kind =>
-      BrowserDetector.detect(widget.url)?.kind ?? DetectedMediaKind.unknown;
+      BrowserDetector.detect(_primaryUrl)?.kind ?? DetectedMediaKind.unknown;
 
   IconData get _icon {
     switch (widget.type) {
@@ -203,10 +220,12 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
   }
 
   void _copyUrl(BuildContext context, SettingsProvider settings, String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return;
     final isDark = settings.isDarkMode;
     final isRtl = L10n.isRtl(context);
     final accent = _accentColor(isDark);
-    Clipboard.setData(ClipboardData(text: url));
+    Clipboard.setData(ClipboardData(text: trimmed));
     HapticHelper.triggerHaptic(settings);
     ThemedSnackbar.show(
       context,
@@ -228,11 +247,14 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
     final textSecondary = AppTheme.textSecondaryOf(isDark);
     final textMuted = AppTheme.textMutedOf(isDark);
 
-    final detected = BrowserDetector.detect(widget.url);
-    final displayName = (widget.suggestedName?.isNotEmpty ?? false)
-        ? widget.suggestedName!
-        : (detected?.suggestedFileName ?? fileNameFromUrl(widget.url));
-    final host = Uri.tryParse(widget.url)?.host ?? '';
+    final effectiveUrl = _primaryUrl;
+    final detected = BrowserDetector.detect(effectiveUrl);
+    final displayName = (widget.suggestedName?.trim().isNotEmpty ?? false)
+        ? widget.suggestedName!.trim()
+        : (effectiveUrl.isNotEmpty
+            ? (detected?.suggestedFileName ?? fileNameFromUrl(effectiveUrl))
+            : (isRtl ? 'ملف غير معروف' : 'Unknown file'));
+    final host = Uri.tryParse(effectiveUrl)?.host ?? '';
     final ext = p.extension(displayName).replaceFirst('.', '').toUpperCase();
 
     final hasNavActions = widget.onOpen != null ||
@@ -250,7 +272,11 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         header: DmxSheetHeader(
           isDark: isDark,
           accentColor: accent,
-          title: isRtl ? 'إشارة تحميل مرصودة' : 'SIGNAL LOCKED',
+          title: isRtl ? 'التحميل جاهز' : 'Download ready',
+          onClose: () {
+            HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+          },
           leading: AnimatedBuilder(
             animation: _pulse,
             builder: (context, child) => Container(
@@ -300,7 +326,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         child: Text(
@@ -316,40 +342,55 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Tooltip(
-                        message: isRtl ? 'نسخ الرابط' : 'Copy URL',
-                        child: InkWell(
-                          onTap: () => _copyUrl(context, settings, widget.url),
-                          borderRadius:
-                              BorderRadius.circular(DmxTokens.radiusSm),
-                          child: Container(
-                            width: 34,
-                            height: 34,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AppTheme.panelBg(
-                                isDark,
-                                isAmoled: isAmoled,
-                              ),
+                      if (effectiveUrl.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Semantics(
+                          button: true,
+                          label: isRtl ? 'نسخ الرابط' : 'Copy URL',
+                          child: Tooltip(
+                            message: isRtl ? 'نسخ الرابط' : 'Copy URL',
+                            child: InkWell(
+                              onTap: () =>
+                                  _copyUrl(context, settings, effectiveUrl),
                               borderRadius:
                                   BorderRadius.circular(DmxTokens.radiusSm),
-                              border: Border.all(
-                                color: AppTheme.hairlineBorder(
-                                  isDark,
-                                  isAmoled: isAmoled,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minWidth: DmxTokens.touchTargetMin,
+                                  minHeight: DmxTokens.touchTargetMin,
                                 ),
-                                width: DmxTokens.borderThin,
+                                child: Center(
+                                  child: Container(
+                                    width: 36,
+                                    height: 36,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.panelBg(
+                                        isDark,
+                                        isAmoled: isAmoled,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                          DmxTokens.radiusSm),
+                                      border: Border.all(
+                                        color: AppTheme.hairlineBorder(
+                                          isDark,
+                                          isAmoled: isAmoled,
+                                        ),
+                                        width: DmxTokens.borderThin,
+                                      ),
+                                    ),
+                                    child: Icon(
+                                      Icons.copy_rounded,
+                                      size: 16,
+                                      color: textSecondary,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                            child: Icon(
-                              Icons.copy_rounded,
-                              size: 16,
-                              color: textSecondary,
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                   if ((widget.text ?? '').isNotEmpty) ...[
@@ -387,7 +428,9 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                         ),
                       _MetaPill(
                         icon: Icons.data_usage_rounded,
-                        label: isRtl ? 'الحجم: غير معروف' : 'Size: Unknown',
+                        label: effectiveUrl.startsWith('magnet:')
+                            ? 'Magnet URI'
+                            : (isRtl ? 'الحجم: غير معروف' : 'Size: Unknown'),
                         isDark: isDark,
                         isAmoled: isAmoled,
                       ),
@@ -423,6 +466,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                         accent: accent,
                         isDark: isDark,
                         isAmoled: isAmoled,
+                        isRtl: isRtl,
                         onTap: () => _startDownload(
                           context,
                           settings,
@@ -464,7 +508,8 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                                 isAmoled: isAmoled,
                                 accent: accent,
                                 onTap: () {
-                                  Navigator.pop(context);
+                                  HapticHelper.triggerHaptic(settings);
+                                  _safePop(context);
                                   widget.onOpen!();
                                 },
                               ),
@@ -481,7 +526,8 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                                 isAmoled: isAmoled,
                                 accent: accent,
                                 onTap: () {
-                                  Navigator.pop(context);
+                                  HapticHelper.triggerHaptic(settings);
+                                  _safePop(context);
                                   widget.onOpenInBackground!();
                                 },
                               ),
@@ -507,7 +553,8 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                                 isAmoled: isAmoled,
                                 accent: accent,
                                 onTap: () {
-                                  Navigator.pop(context);
+                                  HapticHelper.triggerHaptic(settings);
+                                  _safePop(context);
                                   widget.onOpenInNewTab!();
                                 },
                               ),
@@ -526,7 +573,8 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                                 isAmoled: isAmoled,
                                 accent: accent,
                                 onTap: () {
-                                  Navigator.pop(context);
+                                  HapticHelper.triggerHaptic(settings);
+                                  _safePop(context);
                                   widget.onOpenInIncognito!();
                                 },
                               ),
@@ -538,7 +586,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
               ),
             ],
 
-            if (widget.url.isEmpty && widget.sources.isEmpty) ...[
+            if (_primaryUrl.isEmpty) ...[
               const SizedBox(height: 12),
               Text(
                 isRtl
@@ -566,17 +614,22 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
     bool isRtl,
     Color accent,
   ) {
+    final canDownload = _primaryUrl.isNotEmpty;
+
     if (widget.onQuality == null) {
       return DmxSheetActionBar(
         isDark: isDark,
         isAmoled: isAmoled,
         secondaryLabel: isRtl ? 'إغلاق' : 'DISMISS',
-        onSecondary: () => Navigator.pop(context),
+        onSecondary: () {
+          HapticHelper.triggerHaptic(settings);
+          _safePop(context);
+        },
         primaryLabel: isRtl ? 'تحميل' : 'DOWNLOAD',
         primaryIcon: Icons.download_rounded,
         primaryColor: accent,
         primaryLoading: _isSubmitting,
-        onPrimary: () => _startDownload(context, settings),
+        onPrimary: canDownload ? () => _startDownload(context, settings) : null,
       );
     }
 
@@ -593,9 +646,13 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
       children: [
         Expanded(
           child: OutlinedButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () {
+              HapticHelper.triggerHaptic(settings);
+              _safePop(context);
+            },
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               foregroundColor: AppTheme.textPrimaryOf(isDark),
               side: BorderSide(color: borderClr, width: 1.0),
               shape: RoundedRectangleBorder(
@@ -617,11 +674,13 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         Expanded(
           child: OutlinedButton(
             onPressed: () {
-              Navigator.pop(context);
+              HapticHelper.triggerHaptic(settings);
+              _safePop(context);
               widget.onQuality!();
             },
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               foregroundColor: accent,
               backgroundColor: accent.withValues(alpha: isDark ? 0.10 : 0.08),
               side: BorderSide(color: accent.withValues(alpha: 0.4), width: 1),
@@ -644,10 +703,12 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         Expanded(
           flex: widget.type == 'video' ? 1 : 2,
           child: FilledButton(
-            onPressed:
-                _isSubmitting ? null : () => _startDownload(context, settings),
+            onPressed: (_isSubmitting || !canDownload)
+                ? null
+                : () => _startDownload(context, settings),
             style: FilledButton.styleFrom(
               minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               backgroundColor: accent,
               foregroundColor: primaryFg,
               elevation: 0,
@@ -686,7 +747,13 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
     MediaSourceItem? source,
   }) async {
     if (_isSubmitting) return;
+
+    final targetUrl = (source?.url ?? _primaryUrl).trim();
+    if (targetUrl.isEmpty) return;
+
     setState(() => _isSubmitting = true);
+    var shouldDismiss = false;
+
     try {
       final downloadProvider = Provider.of<DownloadProvider>(
         context,
@@ -694,8 +761,6 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
       );
       final isRtl = L10n.isRtl(context);
       final isDark = settingsProvider.isDarkMode;
-
-      final targetUrl = source?.url ?? widget.url;
       final targetType = source?.type ?? widget.type;
 
       // 1. Deduplicate by URL
@@ -734,16 +799,21 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
             isDarkMode: isDark,
           );
         }
-        Navigator.of(context).pop();
+        shouldDismiss = true;
         return;
       }
 
-      // 2. Resolve filename
-      String finalFileName = widget.suggestedName ?? '';
+      // 2. Resolve filename (ensure extension matches source when picking variant)
+      String finalFileName = (widget.suggestedName ?? '').trim();
       if (finalFileName.isEmpty) {
         finalFileName = targetUrl.startsWith('magnet:')
             ? (parseMagnetUrl(targetUrl)['name'] ?? 'Torrent Download')
             : fileNameFromUrl(targetUrl);
+      } else if (source != null && p.extension(finalFileName).isEmpty) {
+        final sourceExt = p.extension(fileNameFromUrl(targetUrl));
+        if (sourceExt.isNotEmpty) {
+          finalFileName = '$finalFileName$sourceExt';
+        }
       }
 
       // 3. Deduplicate name
@@ -799,6 +869,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
             icon: Icons.file_download_done_rounded,
             isDarkMode: isDark,
           );
+          shouldDismiss = true;
         }
       }
     } catch (e) {
@@ -817,8 +888,10 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
       if (mounted) {
         setState(() => _isSubmitting = false);
       }
+      if (shouldDismiss && context.mounted) {
+        _safePop(context);
+      }
     }
-    if (context.mounted) Navigator.pop(context);
   }
 }
 
@@ -958,42 +1031,46 @@ class _NavActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textPrimary = AppTheme.textPrimaryOf(isDark);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-        child: Ink(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: AppTheme.surfaceColor(isDark, isAmoled: isAmoled),
-            borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-            border: Border.all(
-              color: AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
-              width: DmxTokens.borderThin,
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+          child: Ink(
+            height: DmxTokens.touchTargetMin,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceColor(isDark, isAmoled: isAmoled),
+              borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+              border: Border.all(
+                color: AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
+                width: DmxTokens.borderThin,
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 15, color: accent),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppTheme.fontDisplay,
-                    fontWeight: FontWeight.w700,
-                    fontSize: DmxTokens.textXs,
-                    letterSpacing: 0.4,
-                    color: textPrimary,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 15, color: accent),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontDisplay,
+                      fontWeight: FontWeight.w700,
+                      fontSize: DmxTokens.textXs,
+                      letterSpacing: 0.4,
+                      color: textPrimary,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1007,6 +1084,7 @@ class _SourceTile extends StatelessWidget {
   final Color accent;
   final bool isDark;
   final bool isAmoled;
+  final bool isRtl;
   final VoidCallback onTap;
   final VoidCallback onCopy;
 
@@ -1015,6 +1093,7 @@ class _SourceTile extends StatelessWidget {
     required this.accent,
     required this.isDark,
     required this.isAmoled,
+    required this.isRtl,
     required this.onTap,
     required this.onCopy,
   });
@@ -1038,74 +1117,87 @@ class _SourceTile extends StatelessWidget {
     final textMuted = AppTheme.textMutedOf(isDark);
     final host = Uri.tryParse(source.url)?.host ?? '';
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-          child: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
-                  borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
-                ),
-                child: Icon(_sourceIcon(), color: accent, size: 16),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      source.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: AppTheme.fontDisplay,
-                        color: textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
+    return Semantics(
+      button: true,
+      label: source.label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: DmxTokens.touchTargetMin,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
                     ),
-                    if (host.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        host,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: AppTheme.fontBody,
-                          color: textMuted,
-                          fontSize: DmxTokens.textXs,
+                    child: Icon(_sourceIcon(), color: accent, size: 16),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          source.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontDisplay,
+                            color: textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                    ],
-                  ],
-                ),
+                        if (host.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            host,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontBody,
+                              color: textMuted,
+                              fontSize: DmxTokens.textXs,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: onCopy,
+                    tooltip: isRtl ? 'نسخ الرابط' : 'Copy URL',
+                    icon: Icon(Icons.copy_rounded, size: 16, color: textMuted),
+                    constraints: const BoxConstraints(
+                      minWidth: DmxTokens.touchTargetMin,
+                      minHeight: DmxTokens.touchTargetMin,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+                  const SizedBox(width: 2),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
+                      borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                    ),
+                    child: Icon(Icons.download_rounded, color: accent, size: 16),
+                  ),
+                ],
               ),
-              IconButton(
-                onPressed: onCopy,
-                icon: Icon(Icons.copy_rounded, size: 16, color: textMuted),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                padding: EdgeInsets.zero,
-              ),
-              const SizedBox(width: 4),
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
-                  borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
-                ),
-                child: Icon(Icons.download_rounded, color: accent, size: 16),
-              ),
-            ],
+            ),
           ),
         ),
       ),

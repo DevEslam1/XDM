@@ -1,14 +1,17 @@
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/app_theme.dart';
 import '../../../core/services/share_url_handler.dart';
+import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
+import '../../settings/provider/settings_provider.dart';
 
 class BrowserExtensionsSheet extends StatefulWidget {
   const BrowserExtensionsSheet({super.key});
@@ -49,7 +52,25 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
     super.dispose();
   }
 
-  Future<void> _openSafariSettings(BuildContext context) async {
+  SettingsProvider? _tryWatchSettings(BuildContext context) {
+    try {
+      return context.watch<SettingsProvider>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  SettingsProvider? _tryReadSettings(BuildContext context) {
+    try {
+      return context.read<SettingsProvider>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _openSafariSettings(BuildContext context, bool isDark) async {
+    final settings = _tryReadSettings(context);
+    if (settings != null) HapticHelper.triggerHaptic(settings);
     final Uri url = Uri.parse('App-Prefs:Safari');
     final Uri fallbackUrl = Uri.parse('app-settings:');
     try {
@@ -61,6 +82,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
         _showInfoSnackbar(
           context,
           'Open Settings -> Safari -> Extensions on your iOS device.',
+          isDark,
         );
       }
     } catch (_) {
@@ -68,13 +90,13 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
         _showInfoSnackbar(
           context,
           'Open Settings -> Safari -> Extensions on your iOS device.',
+          isDark,
         );
       }
     }
   }
 
-  void _showInfoSnackbar(BuildContext context, String message) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  void _showInfoSnackbar(BuildContext context, String message, bool isDark) {
     ThemedSnackbar.show(
       context,
       message: message,
@@ -85,96 +107,138 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
   }
 
   void _testDeepLink(BuildContext context) {
+    final settings = _tryReadSettings(context);
+    if (settings != null) HapticHelper.triggerHaptic(settings);
     const testUrl =
         'dmx://add?url=https%3A%2F%2Fsample-videos.com%2Fvideo321%2Fmp4%2F720%2Fbig_buck_bunny_720p_1mb.mp4&name=Sample_Video.mp4&source=browser_ext';
+    final nav = Navigator.maybeOf(context);
+    final rootCtx = nav?.context ?? context;
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+    }
     ShareUrlHandler.handleDeepLink(
       Uri.parse(testUrl),
       onUrl: (url) {
-        ShareUrlHandler.handle(
-          context,
-          url,
-          isShareLaunch: false,
-          prefilledName: 'Sample_Video.mp4',
-        );
+        if (rootCtx.mounted) {
+          ShareUrlHandler.handle(
+            rootCtx,
+            url,
+            isShareLaunch: false,
+            prefilledName: 'Sample_Video.mp4',
+          );
+        }
       },
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final settings = _tryWatchSettings(context);
+    final isDark = settings?.isDarkMode ??
+        (Theme.of(context).brightness == Brightness.dark);
+    final isAmoled = isDark && (settings?.isAmoledMode ?? false);
     final isRtl = L10n.isRtl(context);
     final accent = isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
-    final panelBg = AppTheme.panelBg(isDark);
-    final hairline = AppTheme.hairlineBorder(isDark);
+    final panelBg = AppTheme.panelBg(isDark, isAmoled: isAmoled);
+    final hairline = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
 
-    return DmxSheetContainer(
-      scrollable: false,
-      maxHeightFraction: 0.88,
-      isDark: isDark,
-      accentColor: accent,
-      padding: EdgeInsets.zero,
-      header: DmxSheetHeader(
-        title: isRtl
-            ? 'ملحقات المتصفح (Browser Plugins)'
-            : 'Browser Plugins & Interceptor',
-        subtitle: isRtl
-            ? 'إلغاء تنزيلات المتصفح وتحويلها تلقائياً إلى XDM'
-            : 'Auto-intercept & redirect downloads directly to XDM',
-        icon: Icons.extension_rounded,
-        accentColor: accent,
+    return Directionality(
+      textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+      child: DmxSheetContainer(
+        scrollable: false,
+        maxHeightFraction: 0.88,
         isDark: isDark,
-      ),
-      child: Column(
-        children: [
-          // Segmented platform switcher
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              DmxTokens.sheetHorizontalPadding,
-              14,
-              DmxTokens.sheetHorizontalPadding,
-              10,
-            ),
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: panelBg,
-                borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                border: Border.all(color: hairline, width: 0.8),
-              ),
-              child: Row(
-                children: [
-                  _buildPlatformTab(
-                    index: 0,
-                    label: 'Firefox (Android)',
-                    icon: FontAwesomeIcons.firefox,
-                    accent: accent,
-                    isDark: isDark,
-                  ),
-                  _buildPlatformTab(
-                    index: 1,
-                    label: 'Safari (iOS)',
-                    icon: FontAwesomeIcons.safari,
-                    accent: accent,
-                    isDark: isDark,
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Tab Content
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
+        isAmoled: isAmoled,
+        accentColor: accent,
+        padding: EdgeInsets.zero,
+        header: DmxSheetHeader(
+          title: isRtl
+              ? 'ملحقات المتصفح (Browser Plugins)'
+              : 'Browser Plugins & Interceptor',
+          subtitle: isRtl
+              ? 'إلغاء تنزيلات المتصفح وتحويلها تلقائياً إلى XDM'
+              : 'Auto-intercept & redirect downloads directly to XDM',
+          icon: Icons.extension_rounded,
+          accentColor: accent,
+          isDark: isDark,
+          onClose: () {
+            if (settings != null) HapticHelper.triggerHaptic(settings);
+            final nav = Navigator.maybeOf(context);
+            if (nav != null && nav.canPop()) nav.pop();
+          },
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final hideTabSwitcher = constraints.maxHeight < 140;
+            return Column(
               children: [
-                _buildFirefoxTab(context, accent, isDark, isRtl),
-                _buildSafariTab(context, accent, isDark, isRtl),
+                // Segmented platform switcher
+                if (!hideTabSwitcher)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      DmxTokens.sheetHorizontalPadding,
+                      14,
+                      DmxTokens.sheetHorizontalPadding,
+                      10,
+                    ),
+                    child: Container(
+                      height: DmxTokens.touchTargetMin,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: panelBg,
+                        borderRadius:
+                            BorderRadius.circular(DmxTokens.radiusMd),
+                        border: Border.all(color: hairline, width: 0.8),
+                      ),
+                      child: Row(
+                        children: [
+                          _buildPlatformTab(
+                            index: 0,
+                            label: 'Firefox (Android)',
+                            icon: FontAwesomeIcons.firefox,
+                            accent: accent,
+                            isDark: isDark,
+                            settings: settings,
+                          ),
+                          _buildPlatformTab(
+                            index: 1,
+                            label: 'Safari (iOS)',
+                            icon: FontAwesomeIcons.safari,
+                            accent: accent,
+                            isDark: isDark,
+                            settings: settings,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                // Tab Content
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildFirefoxTab(
+                        context,
+                        accent,
+                        isDark,
+                        isAmoled,
+                        isRtl,
+                      ),
+                      _buildSafariTab(
+                        context,
+                        accent,
+                        isDark,
+                        isAmoled,
+                        isRtl,
+                      ),
+                    ],
+                  ),
+                ),
               ],
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -185,57 +249,70 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
     required FaIconData icon,
     required Color accent,
     required bool isDark,
+    required SettingsProvider? settings,
   }) {
     final isSelected = _selectedIndex == index;
     final textSecondary = AppTheme.textSecondaryOf(isDark);
 
     return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          _tabController.animateTo(index);
-          setState(() => _selectedIndex = index);
-        },
-        child: AnimatedContainer(
-          duration: AppTheme.motionFast,
-          curve: AppTheme.motionCurve,
-          decoration: BoxDecoration(
-            color: isSelected
-                ? accent.withValues(alpha: isDark ? 0.16 : 0.12)
-                : Colors.transparent,
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: label,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
             borderRadius: BorderRadius.circular(9),
-            border: isSelected
-                ? Border.all(
-                    color: accent.withValues(alpha: 0.35),
-                    width: 0.8,
-                  )
-                : null,
-          ),
-          child: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FaIcon(
-                  icon,
-                  size: 14,
-                  color: isSelected ? accent : textSecondary,
-                ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: AppTheme.fontDisplay,
-                      fontSize: 12,
-                      fontWeight:
-                          isSelected ? FontWeight.w700 : FontWeight.w500,
-                      color: isSelected ? accent : textSecondary,
-                    ),
+            onTap: () {
+              if (settings != null) HapticHelper.triggerHaptic(settings);
+              _tabController.animateTo(index);
+              setState(() => _selectedIndex = index);
+            },
+            child: AnimatedContainer(
+              duration: AppTheme.motionFast,
+              curve: AppTheme.motionCurve,
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? accent.withValues(alpha: isDark ? 0.16 : 0.12)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(9),
+                border: isSelected
+                    ? Border.all(
+                        color: accent.withValues(alpha: 0.35),
+                        width: 0.8,
+                      )
+                    : null,
+              ),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FaIcon(
+                        icon,
+                        size: 14,
+                        color: isSelected ? accent : textSecondary,
+                      ),
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontDisplay,
+                            fontSize: 12,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
+                            color: isSelected ? accent : textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -247,6 +324,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
     BuildContext context,
     Color accent,
     bool isDark,
+    bool isAmoled,
     bool isRtl,
   ) {
     final steps = [
@@ -289,6 +367,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
           title:
               isRtl ? 'خطوات التثبيت والتفعيل' : 'Installation & Setup Steps',
           isDark: isDark,
+          isAmoled: isAmoled,
           child: Column(
             children: [
               for (var i = 0; i < steps.length; i++) ...[
@@ -301,16 +380,20 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
         const SizedBox(height: 16),
         _buildActionButtons(
           isDark: isDark,
+          isAmoled: isAmoled,
           accent: accent,
           primaryLabel: isRtl ? 'نسخ بروتوكول dmx://' : 'Copy dmx:// Protocol',
           primaryIcon: Icons.copy_rounded,
           onPrimary: () {
+            final settings = _tryReadSettings(context);
+            if (settings != null) HapticHelper.triggerHaptic(settings);
             Clipboard.setData(const ClipboardData(text: 'dmx://add?url='));
             _showInfoSnackbar(
               context,
               isRtl
                   ? 'تم نسخ البروتوكول dmx://'
                   : 'Copied dmx:// scheme to clipboard',
+              isDark,
             );
           },
           secondaryLabel: isRtl ? 'اختبار التحويل' : 'Test Interception',
@@ -324,6 +407,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
     BuildContext context,
     Color accent,
     bool isDark,
+    bool isAmoled,
     bool isRtl,
   ) {
     final steps = [
@@ -366,6 +450,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
         DmxSheetSection(
           title: isRtl ? 'خطوات التفعيل في نظام iOS' : 'iOS Activation Steps',
           isDark: isDark,
+          isAmoled: isAmoled,
           child: Column(
             children: [
               for (var i = 0; i < steps.length; i++) ...[
@@ -378,10 +463,11 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
         const SizedBox(height: 16),
         _buildActionButtons(
           isDark: isDark,
+          isAmoled: isAmoled,
           accent: accent,
           primaryLabel: isRtl ? 'فتح إعدادات Safari' : 'Open Safari Settings',
           primaryIcon: Icons.settings_outlined,
-          onPrimary: () => _openSafariSettings(context),
+          onPrimary: () => _openSafariSettings(context, isDark),
           secondaryLabel: isRtl ? 'اختبار التحويل' : 'Test Interception',
           onSecondary: () => _testDeepLink(context),
         ),
@@ -391,6 +477,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
 
   Widget _buildActionButtons({
     required bool isDark,
+    required bool isAmoled,
     required Color accent,
     required String primaryLabel,
     required IconData primaryIcon,
@@ -398,7 +485,8 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
     required String secondaryLabel,
     required VoidCallback onSecondary,
   }) {
-    final hairline = AppTheme.hairlineBorder(isDark, strong: true);
+    final hairline =
+        AppTheme.hairlineBorder(isDark, isAmoled: isAmoled, strong: true);
     final textPrimary = AppTheme.textPrimaryOf(isDark);
 
     return Row(
@@ -419,6 +507,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
             ),
             style: FilledButton.styleFrom(
               minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               backgroundColor: accent,
               foregroundColor: AppTheme.inkOn(accent),
               elevation: 0,
@@ -446,6 +535,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
             ),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               side: BorderSide(color: hairline, width: 1),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
@@ -520,7 +610,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
                         platformBadge,
                         style: TextStyle(
                           fontFamily: AppTheme.fontDisplay,
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.6,
                           color: accent,
@@ -543,7 +633,7 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
                           statusLabel,
                           style: TextStyle(
                             fontFamily: AppTheme.fontDisplay,
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: green,
                           ),

@@ -73,10 +73,11 @@ class WidgetDeepLinkHandler {
   /// Validates whether [url] is a well-formed and recognized deep link (I-01/I-02).
   static bool isValidDeepLink(String url) {
     final trimmed = url.trim();
-    if (trimmed.isEmpty) return false;
+    if (trimmed.isEmpty || trimmed.contains('\x00')) return false;
+    final lower = trimmed.toLowerCase();
     if (isMagnetUrl(trimmed) ||
         isTorrentFileUrl(trimmed) ||
-        trimmed.startsWith('magnet:?')) {
+        lower.startsWith('magnet:?')) {
       return true;
     }
     final uri = Uri.tryParse(trimmed);
@@ -87,20 +88,43 @@ class WidgetDeepLinkHandler {
     return validRoutes.contains(host);
   }
 
+  /// Runs [action] immediately when the navigator is mounted, or defers up to
+  /// [retriesLeft] frames on cold start when [navigatorKey] is registered but
+  /// its [NavigatorState] has not mounted yet. Remains a synchronous no-op
+  /// when [navigatorKey] itself is null (e.g., unit tests without a widget tree).
+  static void _runWhenNavigatorReady(
+    VoidCallback action, {
+    int retriesLeft = 5,
+  }) {
+    final key = navigatorKey;
+    if (key == null) return;
+    if (key.currentContext != null) {
+      action();
+      return;
+    }
+    if (retriesLeft <= 0) {
+      _log.warning('Dropped deep link action: navigator did not mount in time');
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _runWhenNavigatorReady(action, retriesLeft: retriesLeft - 1);
+    });
+  }
+
   static void handleUrl(String url) {
     final trimmed = url.trim();
     if (!isValidDeepLink(trimmed)) return;
     if (isMagnetUrl(trimmed) ||
         isTorrentFileUrl(trimmed) ||
-        trimmed.startsWith('magnet:')) {
-      _handleAddUrl(trimmed);
+        trimmed.toLowerCase().startsWith('magnet:')) {
+      _runWhenNavigatorReady(() => _handleAddUrl(trimmed));
       return;
     }
     final uri = Uri.tryParse(trimmed);
     if (uri == null) return;
     final scheme = uri.scheme.toLowerCase();
     if (scheme == 'magnet' || scheme == 'file' || scheme == 'content') {
-      _handleAddUrl(trimmed);
+      _runWhenNavigatorReady(() => _handleAddUrl(trimmed));
       return;
     }
 
@@ -108,48 +132,72 @@ class WidgetDeepLinkHandler {
 
     switch (uri.host.toLowerCase()) {
       case 'downloads':
-        _showMessage('DMX Downloads');
+        _runWhenNavigatorReady(() => _showMessage('DMX Downloads'));
         break;
       case 'download':
-        if (id != null && id.isNotEmpty) _openTaskDetails(id);
+        if (id != null && id.isNotEmpty) {
+          _runWhenNavigatorReady(() => _openTaskDetails(id));
+        }
         break;
       case 'toggle':
-        if (id != null && id.isNotEmpty) _toggleTask(id);
+        if (id != null && id.isNotEmpty) {
+          _runWhenNavigatorReady(() => _toggleTask(id));
+        }
         break;
       case 'pause':
-        if (id != null && id.isNotEmpty) _pauseTask(id);
+        if (id != null && id.isNotEmpty) {
+          _runWhenNavigatorReady(() => _pauseTask(id));
+        }
         break;
       case 'cancel':
-        if (id != null && id.isNotEmpty) _cancelTask(id);
+        if (id != null && id.isNotEmpty) {
+          _runWhenNavigatorReady(() => _cancelTask(id));
+        }
         break;
       case 'resume':
-        if (id != null && id.isNotEmpty) _resumeTask(id);
+        if (id != null && id.isNotEmpty) {
+          _runWhenNavigatorReady(() => _resumeTask(id));
+        }
         break;
       case 'open':
-        if (id != null && id.isNotEmpty) _openTaskFile(id);
+        if (id != null && id.isNotEmpty) {
+          _runWhenNavigatorReady(() => _openTaskFile(id));
+        }
         break;
       case 'settings':
-        navigatorKey?.currentState?.push(
-          MaterialPageRoute<void>(
-            builder: (_) => SettingsScreen(initialSection: id),
-          ),
-        );
+        _runWhenNavigatorReady(() {
+          navigatorKey?.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => SettingsScreen(initialSection: id),
+            ),
+          );
+        });
         break;
       case 'category':
-        if (id != null && id.isNotEmpty) _openCategoryDetail(id);
+        if (id != null && id.isNotEmpty) {
+          _runWhenNavigatorReady(() => _openCategoryDetail(id));
+        }
         break;
       case 'add':
       case 'share':
-        final target = uri.queryParameters['url'] ?? '';
-        final name = uri.queryParameters['name'];
+        final target =
+            (uri.queryParameters['url'] ?? '').replaceAll('\x00', '').trim();
+        final rawName =
+            uri.queryParameters['name']?.replaceAll('\x00', '').trim();
+        final name = (rawName != null && rawName.isNotEmpty) ? rawName : null;
         if (target.isNotEmpty) {
           final targetUri = Uri.tryParse(target);
           final targetScheme = targetUri?.scheme.toLowerCase() ?? '';
+          final validHttp =
+              (targetScheme == 'http' || targetScheme == 'https') &&
+                  (targetUri?.host.isNotEmpty ?? false);
+          final validMagnet = targetScheme == 'magnet';
+          final validTorrentFile =
+              (targetScheme == 'file' || targetScheme == 'content') &&
+                  isTorrentFileUrl(target);
           if (targetUri != null &&
-              (targetScheme == 'http' ||
-                  targetScheme == 'https' ||
-                  targetScheme == 'magnet')) {
-            _handleAddUrl(target, name: name);
+              (validHttp || validMagnet || validTorrentFile)) {
+            _runWhenNavigatorReady(() => _handleAddUrl(target, name: name));
           } else {
             _log.warning(
                 'Rejected deep link with invalid target URL scheme: $targetScheme');
@@ -158,11 +206,11 @@ class WidgetDeepLinkHandler {
         break;
       case 'pause_all':
       case 'pause-all':
-        _toggleAll(pause: true);
+        _runWhenNavigatorReady(() => _toggleAll(pause: true));
         break;
       case 'resume_all':
       case 'resume-all':
-        _toggleAll(pause: false);
+        _runWhenNavigatorReady(() => _toggleAll(pause: false));
         break;
       default:
         _log.fine('Unhandled dmx:// route: ${uri.host}');
@@ -307,10 +355,12 @@ class WidgetDeepLinkHandler {
   static void _showMessage(String message) {
     final ctx = navigatorKey?.currentContext;
     if (ctx == null) return;
+    final isDark = Theme.of(ctx).brightness == Brightness.dark;
     ThemedSnackbar.show(
       ctx,
       message: message,
-      color: AppTheme.neonGreen,
+      color: isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+      isDarkMode: isDark,
     );
   }
 }

@@ -64,14 +64,53 @@ class _BrowserShieldSheetState extends State<BrowserShieldSheet>
   @override
   void initState() {
     super.initState();
-    _isAllowlisted = _adBlocker.isAllowListed(widget.currentUrl);
+    _isAllowlisted = _adBlocker.isUserAllowListed(widget.currentUrl);
+    _adBlocker.addListener(_onAdBlockerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant BrowserShieldSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentUrl != widget.currentUrl) {
+      _isAllowlisted = _adBlocker.isUserAllowListed(widget.currentUrl);
+    }
+  }
+
+  @override
+  void dispose() {
+    _adBlocker.removeListener(_onAdBlockerChanged);
+    super.dispose();
+  }
+
+  void _onAdBlockerChanged() {
+    if (mounted) {
+      setState(() {
+        _isAllowlisted = _adBlocker.isUserAllowListed(widget.currentUrl);
+      });
+    }
+  }
+
+  void _safePop(BuildContext context) {
+    if (!context.mounted) return;
+    final nav = Navigator.maybeOf(context);
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+    }
   }
 
   String get _domain {
-    if (widget.currentUrl.isEmpty) return '';
+    final trimmed = widget.currentUrl.trim();
+    if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('about:') ||
+        lower.startsWith('file:') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('javascript:')) {
+      return '';
+    }
     try {
-      final uri = Uri.parse(widget.currentUrl);
-      return uri.host;
+      final candidate = trimmed.contains('://') ? trimmed : 'https://$trimmed';
+      return Uri.parse(candidate).host.toLowerCase();
     } catch (e, st) {
       LoggingService.logger('BrowserShieldSheet')
           .warning('Operation failed with fallback', e, st);
@@ -79,17 +118,20 @@ class _BrowserShieldSheetState extends State<BrowserShieldSheet>
     }
   }
 
-  bool get _isHttps => widget.currentUrl.toLowerCase().startsWith('https://');
+  bool get _isHttps =>
+      widget.currentUrl.trim().toLowerCase().startsWith('https://');
 
   void _toggleAllowlist(SettingsProvider settings, bool allowlisted) {
+    final domain = _domain;
+    if (domain.isEmpty) return;
     HapticHelper.triggerHaptic(settings);
-    setState(() => _isAllowlisted = allowlisted);
     final filterUpdater = AdBlockFilterUpdater.instance;
     if (allowlisted) {
-      filterUpdater.addAllowListDomain(_domain);
+      filterUpdater.addAllowListDomain(domain);
     } else {
-      filterUpdater.removeAllowListDomain(_domain);
+      filterUpdater.removeAllowListDomain(domain);
     }
+    setState(() => _isAllowlisted = allowlisted);
     widget.onReloadTab?.call();
   }
 
@@ -103,16 +145,24 @@ class _BrowserShieldSheetState extends State<BrowserShieldSheet>
     final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
     final green = isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
     final amber = isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
-    final shieldColor = _isAllowlisted ? amber : green;
+    final globalEnabled = _adBlocker.isEnabled;
+    final isSiteProtected = globalEnabled && !_isAllowlisted;
+    final shieldColor = isSiteProtected ? green : amber;
     final textPrimary = AppTheme.textPrimaryOf(isDark);
     final textSecondary = AppTheme.textSecondaryOf(isDark);
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
 
     final hostTitle = _domain.isNotEmpty
         ? _domain
-        : (widget.currentUrl.isEmpty
+        : (widget.currentUrl.trim().isEmpty
             ? (isRtl ? 'صفحة محلية' : 'Local Page')
-            : widget.currentUrl);
+            : widget.currentUrl.trim());
+
+    final statusLabel = !globalEnabled
+        ? (isRtl ? 'متوقف' : 'Shield Off')
+        : (_isAllowlisted
+            ? (isRtl ? 'مستثنى' : 'Whitelisted')
+            : (isRtl ? 'محمي' : 'Protected'));
 
     return Directionality(
       textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
@@ -124,17 +174,19 @@ class _BrowserShieldSheetState extends State<BrowserShieldSheet>
         header: DmxSheetHeader(
           isDark: isDark,
           accentColor: shieldColor,
-          icon: _isAllowlisted ? Icons.shield_outlined : Icons.shield_rounded,
+          icon: isSiteProtected ? Icons.shield_rounded : Icons.shield_outlined,
           title: hostTitle,
           subtitle: _isHttps
               ? (isRtl
                   ? 'اتصال آمن ومشفّر (HTTPS)'
                   : 'Connection is secure (HTTPS)')
               : (isRtl ? 'غير مشفّر بـ HTTPS' : 'Not encrypted with HTTPS'),
+          onClose: () {
+            HapticHelper.triggerHaptic(settings);
+            _safePop(context);
+          },
           trailing: _StatusPill(
-            label: _isAllowlisted
-                ? (isRtl ? 'مستثنى' : 'Whitelisted')
-                : (isRtl ? 'محمي' : 'Protected'),
+            label: statusLabel,
             icon: _isHttps ? Icons.lock_rounded : Icons.warning_amber_rounded,
             color: shieldColor,
             isDark: isDark,
@@ -144,6 +196,45 @@ class _BrowserShieldSheetState extends State<BrowserShieldSheet>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Global Ad Blocker disabled notice
+            if (!globalEnabled) ...[
+              DmxSheetSection(
+                isDark: isDark,
+                isAmoled: isAmoled,
+                accentColor: amber,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.shield_outlined, color: amber, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        isRtl
+                            ? 'مانع الإعلانات العام متوقف حالياً'
+                            : 'Global Ad Blocker is currently turned off',
+                        style: TextStyle(
+                          fontFamily: AppTheme.fontBody,
+                          fontSize: DmxTokens.textSm,
+                          color: textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        HapticHelper.triggerHaptic(settings);
+                        _adBlocker.setEnabled(true);
+                        widget.onReloadTab?.call();
+                      },
+                      child: Text(isRtl ? 'تفعيل' : 'Enable'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: DmxTokens.sheetSectionGap),
+            ],
+
             // Prominent shield toggle card (guarded by _domain.isNotEmpty)
             if (_domain.isNotEmpty) ...[
               DmxSheetSection(
@@ -170,7 +261,7 @@ class _BrowserShieldSheetState extends State<BrowserShieldSheet>
                         ),
                       ),
                       child: Icon(
-                        _isAllowlisted
+                        !isSiteProtected
                             ? Icons.gpp_maybe_outlined
                             : Icons.verified_user_rounded,
                         color: shieldColor,
@@ -197,9 +288,13 @@ class _BrowserShieldSheetState extends State<BrowserShieldSheet>
                                 ? (isRtl
                                     ? 'تم إيقاف الحجب لهذا الموقع'
                                     : 'Ad blocking disabled for this site')
-                                : (isRtl
-                                    ? 'الحجب نشط لهذا الموقع'
-                                    : 'Ad blocking active on this site'),
+                                : (globalEnabled
+                                    ? (isRtl
+                                        ? 'الحجب نشط لهذا الموقع'
+                                        : 'Ad blocking active on this site')
+                                    : (isRtl
+                                        ? 'يتطلب تفعيل مانع الإعلانات العام'
+                                        : 'Paused while global Ad Blocker is off')),
                             style: TextStyle(
                               fontFamily: AppTheme.fontBody,
                               fontSize: DmxTokens.textSm,
@@ -249,58 +344,64 @@ class _BrowserShieldSheetState extends State<BrowserShieldSheet>
                 ),
               ],
             ),
-            const SizedBox(height: DmxTokens.sheetSectionGap),
 
             // Site-specific controls
-            DmxSheetSection(
-              title: isRtl ? 'أدوات الصفحة' : 'SITE CONTROLS',
-              isDark: isDark,
-              isAmoled: isAmoled,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _ShieldActionTile(
-                    icon: Icons.touch_app_rounded,
-                    label:
-                        isRtl ? 'اختر عنصراً لحجبه' : 'Pick Element to Block',
-                    subtitle: isRtl
-                        ? 'إخفاء عنصر مزعج من الصفحة الحالية'
-                        : 'Hide an unwanted element on this page',
-                    accent: accent,
-                    isDark: isDark,
-                    isRtl: isRtl,
-                    onTap: () {
-                      HapticHelper.triggerHaptic(settings);
-                      Navigator.pop(context);
-                      widget.onStartElementPicker?.call();
-                    },
-                  ),
-                  if (widget.onReloadTab != null) ...[
-                    Divider(
-                      height: 1,
-                      thickness: DmxTokens.borderThin,
-                      color: borderClr,
-                    ),
-                    _ShieldActionTile(
-                      icon: Icons.refresh_rounded,
-                      label: isRtl ? 'إعادة تحميل الصفحة' : 'Reload Page',
-                      subtitle: isRtl
-                          ? 'تطبيق إعدادات الحماية فوراً'
-                          : 'Re-apply shield rules on this tab',
-                      accent: green,
-                      isDark: isDark,
-                      isRtl: isRtl,
-                      onTap: () {
-                        HapticHelper.triggerHaptic(settings);
-                        Navigator.pop(context);
-                        widget.onReloadTab?.call();
-                      },
-                    ),
+            if (widget.onStartElementPicker != null ||
+                widget.onReloadTab != null) ...[
+              const SizedBox(height: DmxTokens.sheetSectionGap),
+              DmxSheetSection(
+                title: isRtl ? 'أدوات الصفحة' : 'SITE CONTROLS',
+                isDark: isDark,
+                isAmoled: isAmoled,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.onStartElementPicker != null)
+                      _ShieldActionTile(
+                        icon: Icons.touch_app_rounded,
+                        label: isRtl
+                            ? 'اختر عنصراً لحجبه'
+                            : 'Pick Element to Block',
+                        subtitle: isRtl
+                            ? 'إخفاء عنصر مزعج من الصفحة الحالية'
+                            : 'Hide an unwanted element on this page',
+                        accent: accent,
+                        isDark: isDark,
+                        isRtl: isRtl,
+                        onTap: () {
+                          HapticHelper.triggerHaptic(settings);
+                          _safePop(context);
+                          widget.onStartElementPicker?.call();
+                        },
+                      ),
+                    if (widget.onStartElementPicker != null &&
+                        widget.onReloadTab != null)
+                      Divider(
+                        height: 1,
+                        thickness: DmxTokens.borderThin,
+                        color: borderClr,
+                      ),
+                    if (widget.onReloadTab != null)
+                      _ShieldActionTile(
+                        icon: Icons.refresh_rounded,
+                        label: isRtl ? 'إعادة تحميل الصفحة' : 'Reload Page',
+                        subtitle: isRtl
+                            ? 'تطبيق إعدادات الحماية فوراً'
+                            : 'Re-apply shield rules on this tab',
+                        accent: green,
+                        isDark: isDark,
+                        isRtl: isRtl,
+                        onTap: () {
+                          HapticHelper.triggerHaptic(settings);
+                          _safePop(context);
+                          widget.onReloadTab?.call();
+                        },
+                      ),
                   ],
-                ],
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -323,31 +424,34 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: isDark ? 0.14 : 0.10),
-        borderRadius: BorderRadius.circular(DmxTokens.radiusFull),
-        border: Border.all(
-          color: color.withValues(alpha: isDark ? 0.30 : 0.24),
-          width: DmxTokens.borderThin,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: AppTheme.fontDisplay,
-              fontSize: DmxTokens.textXs,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
+    return Semantics(
+      label: label,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: isDark ? 0.14 : 0.10),
+          borderRadius: BorderRadius.circular(DmxTokens.radiusFull),
+          border: Border.all(
+            color: color.withValues(alpha: isDark ? 0.30 : 0.24),
+            width: DmxTokens.borderThin,
           ),
-        ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: AppTheme.fontDisplay,
+                fontSize: DmxTokens.textXs,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -373,58 +477,65 @@ class _ShieldStatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textSecondary = AppTheme.textSecondaryOf(isDark);
-    return Container(
-      padding: const EdgeInsets.all(DmxTokens.cardPadding),
-      decoration: BoxDecoration(
-        color:
-            AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: true),
-        borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
-        border: Border.all(
-          color: AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
-          width: DmxTokens.borderThin,
+    return Semantics(
+      label: '$label: $count',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.all(DmxTokens.cardPadding),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceColor(
+            isDark,
+            isAmoled: isAmoled,
+            elevated: true,
+          ),
+          borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
+          border: Border.all(
+            color: AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
+            width: DmxTokens.borderThin,
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: isDark ? 0.14 : 0.10),
-                  borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: isDark ? 0.14 : 0.10),
+                    borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                  ),
+                  child: Icon(icon, size: 15, color: color),
                 ),
-                child: Icon(icon, size: 15, color: color),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppTheme.fontBody,
-                    fontSize: DmxTokens.textSm,
-                    fontWeight: FontWeight.w500,
-                    color: textSecondary,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTheme.fontBody,
+                      fontSize: DmxTokens.textSm,
+                      fontWeight: FontWeight.w500,
+                      color: textSecondary,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '$count',
-            style: AppTheme.dataStyle(
-              isDark: isDark,
-              size: 24,
-              weight: FontWeight.w700,
-              color: color,
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 10),
+            Text(
+              '$count',
+              style: AppTheme.dataStyle(
+                isDark: isDark,
+                size: 24,
+                weight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -455,62 +566,72 @@ class _ShieldActionTile extends StatelessWidget {
     final textSecondary = AppTheme.textSecondaryOf(isDark);
     final textMuted = AppTheme.textMutedOf(isDark);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
-                  borderRadius: BorderRadius.circular(DmxTokens.badgeRadius),
-                ),
-                child: Icon(icon, size: 18, color: accent),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: AppTheme.fontDisplay,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: textPrimary,
-                      ),
+    return Semantics(
+      button: true,
+      label: '$label. $subtitle',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: DmxTokens.touchTargetMin,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
+                      borderRadius:
+                          BorderRadius.circular(DmxTokens.badgeRadius),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: AppTheme.fontBody,
-                        fontSize: DmxTokens.textXs,
-                        color: textSecondary,
-                      ),
+                    child: Icon(icon, size: 18, color: accent),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontDisplay,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontBody,
+                            fontSize: DmxTokens.textXs,
+                            color: textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  Icon(
+                    isRtl
+                        ? Icons.chevron_left_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 18,
+                    color: textMuted,
+                  ),
+                ],
               ),
-              Icon(
-                isRtl
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
-                size: 18,
-                color: textMuted,
-              ),
-            ],
+            ),
           ),
         ),
       ),

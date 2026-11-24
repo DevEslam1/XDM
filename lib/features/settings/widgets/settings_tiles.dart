@@ -67,21 +67,10 @@ class SettingsSectionGroup extends StatelessWidget {
               : (isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle),
           width: 1,
         ),
-        boxShadow: [
-          if (glow)
-            BoxShadow(
-              color: accentColor!.withValues(alpha: isDark ? 0.08 : 0.04),
-              blurRadius: 16,
-              spreadRadius: 1,
-              offset: const Offset(0, 4),
-            )
-          else
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-        ],
+        boxShadow: AppTheme.cardShadow(
+          isDark,
+          glowColor: glow ? accentColor : null,
+        ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -184,7 +173,7 @@ class SwitchTile extends StatelessWidget {
                     Text(
                       'Battery Saver',
                       style: TextStyle(
-                        fontSize: 9,
+                        fontSize: 11,
                         color: AppTheme.neonAmber,
                         fontWeight: FontWeight.bold,
                       ),
@@ -411,6 +400,23 @@ class DropdownTile<T> extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final disabled = onChanged == null || batterySaverOverride;
 
+    // Deduplicate while preserving caller order, and always include `value`
+    // so Flutter's DropdownButton never hits its single-match assertion on
+    // legacy, migrated, or out-of-range persisted values.
+    final effectiveItems = <T>[];
+    final seen = <T>{};
+    for (final item in items) {
+      if (seen.add(item)) {
+        effectiveItems.add(item);
+      }
+    }
+    if (value != null && !seen.contains(value)) {
+      effectiveItems.add(value);
+      if (value is num) {
+        effectiveItems.sort((a, b) => (a as num).compareTo(b as num));
+      }
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
       child: Row(
@@ -528,7 +534,7 @@ class DropdownTile<T> extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                     selectedItemBuilder: (BuildContext context) {
-                      return items.map((item) {
+                      return effectiveItems.map((item) {
                         final itemText = itemLabels != null
                             ? (itemLabels![item] ?? item.toString())
                             : item.toString();
@@ -548,7 +554,7 @@ class DropdownTile<T> extends StatelessWidget {
                         );
                       }).toList();
                     },
-                    items: items.map((item) {
+                    items: effectiveItems.map((item) {
                       final isSelected = item == value;
                       final itemText = itemLabels != null
                           ? (itemLabels![item] ?? item.toString())
@@ -873,7 +879,7 @@ class ActionSettingTile extends StatelessWidget {
                       color:
                           isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
                       fontFamily: 'Inter',
-                      fontSize: 10.0,
+                      fontSize: 11.0,
                       height: 1.1,
                     ),
                   ),

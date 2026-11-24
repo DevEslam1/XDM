@@ -192,6 +192,17 @@ void main() {
       expect(updater.shouldBlock('ads.example.com/path'), isTrue);
       expect(updater.shouldBlock('https://allowed.com/x'), isFalse);
       expect(updater.shouldBlock('https://sub.allowed.com/x'), isFalse);
+      // Allowlist precedence (#12): allowlisted host must NOT be blocked even if path matches /adserver/track!
+      expect(updater.shouldBlock('https://allowed.com/adserver/track'), isFalse);
+      expect(
+        updater.shouldBlock(
+          'https://ads.example.com/banner.js',
+          pageUrl: 'https://sub.allowed.com/article',
+        ),
+        isFalse,
+      );
+      expect(updater.isUserAllowListed('https://sub.allowed.com/page'), isTrue);
+      expect(updater.isUserAllowListed('https://safe.example.com/'), isFalse);
       expect(updater.shouldBlock('https://other.com/x'), isFalse);
       expect(updater.shouldBlock('https://example.com/adserver/track'), isTrue);
     });

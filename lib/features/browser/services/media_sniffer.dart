@@ -18,6 +18,12 @@ import 'browser_detector.dart';
 /// [onStateChanged] and renders FABs/sheets from the exposed maps.
 class MediaSniffer extends ChangeNotifier {
   static final _log = Logger('MediaSniffer');
+
+  /// Hard bounds per tab to prevent unbounded RAM growth on long streaming sessions.
+  static const int maxSourcesPerTab = 50;
+  static const int maxTrackedUrlsPerTab = 100;
+  static const int maxTrackedTabs = 60;
+
   MediaSniffer({
     required this.isActive,
     required this.containsTab,
@@ -61,6 +67,11 @@ class MediaSniffer extends ChangeNotifier {
   /// tabId -> set of scanned URLs.
   final Map<String, Set<String>> _tabUrls = {};
 
+  /// tabId -> last scanned page URL to clear stale streams upon navigation.
+  final Map<String, String> _lastTabPageUrl = {};
+
+  bool _isDisposed = false;
+
   int get totalDetectedCount =>
       detectedDownloadUrls.length +
       detectedMediaSources.values
@@ -75,6 +86,7 @@ class MediaSniffer extends ChangeNotifier {
       detectedPlaylistUrls.clear();
       mediaScanFailed.clear();
       _tabUrls.clear();
+      _lastTabPageUrl.clear();
     });
   }
 
@@ -87,10 +99,156 @@ class MediaSniffer extends ChangeNotifier {
         host == 'youtu.be';
   }
 
+  /// Extracts a human-readable quality hint (e.g. `1080p`, `720p`, `4K`, `320kbps`)
+  /// from [url] or [label] when available.
+  static String? parseQualityHint(String url, {String label = ''}) {
+    final combined = '$label $url';
+    final resMatch = RegExp(
+      r'(?:^|[^\d])(4320p|2160p|1440p|1080p|720p|540p|480p|360p|240p|144p)(?:[^\d]|$)',
+      caseSensitive: false,
+    ).firstMatch(combined);
+    if (resMatch != null) return resMatch.group(1)!.toLowerCase();
+
+    if (RegExp(r'(?:^|[^a-z0-9])(4k|uhd)(?:[^a-z0-9]|$)', caseSensitive: false)
+        .hasMatch(combined)) {
+      return '4K';
+    }
+
+    final bitrateMatch = RegExp(
+      r'(?:^|[^\d])(320|256|192|160|128|96|64)\s*k(?:bps)?(?:[^a-z0-9]|$)',
+      caseSensitive: false,
+    ).firstMatch(combined);
+    if (bitrateMatch != null) return '${bitrateMatch.group(1)}kbps';
+
+    return null;
+  }
+
+  /// Extracts an estimated byte size from common CDN query parameters (`clen`, `size`, `contentlength`).
+  static int? parseSizeHint(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasQuery) return null;
+    for (final key in const ['clen', 'contentlength', 'content_length', 'size']) {
+      final raw = uri.queryParameters[key];
+      if (raw != null) {
+        final parsed = int.tryParse(raw);
+        if (parsed != null && parsed > 0) return parsed;
+      }
+    }
+    return null;
+  }
+
+  static bool _isImageOrChunkUrl(String url) {
+    final uri = Uri.tryParse(url);
+    final path = (uri?.path ?? url.split('?').first.split('#').first)
+        .toLowerCase();
+    const ignoredExts = [
+      '.png',
+      '.jpg',
+      '.jpeg',
+      '.gif',
+      '.svg',
+      '.webp',
+      '.ico',
+      '.bmp',
+      '.avif',
+      '.m4s',
+      '.vtt',
+      '.srt',
+      '.woff',
+      '.woff2',
+      '.ttf',
+      '.css',
+      '.js',
+    ];
+    if (ignoredExts.any(path.endsWith)) return true;
+
+    // Filter individual HLS transport stream segments (.ts) so live streams
+    // don't flood the picker with hundreds of 2-second chunks instead of the .m3u8 manifest.
+    if (path.endsWith('.ts')) return true;
+
+    return false;
+  }
+
+  static String _inferMediaType(String url, {String mime = '', String label = ''}) {
+    final lUrl = url.toLowerCase();
+    final lMime = mime.toLowerCase();
+    final lLabel = label.toLowerCase();
+    if (lUrl.contains('.m3u8') ||
+        lUrl.contains('.mpd') ||
+        lMime.contains('mpegurl') ||
+        lMime.contains('dash+xml') ||
+        lLabel.contains('hls') ||
+        lLabel.contains('dash')) {
+      return 'stream';
+    }
+    if (lMime.startsWith('audio/') ||
+        lLabel.contains('audio') ||
+        lUrl.contains('.mp3') ||
+        lUrl.contains('.m4a') ||
+        lUrl.contains('.aac') ||
+        lUrl.contains('.flac') ||
+        lUrl.contains('.ogg') ||
+        lUrl.contains('.opus') ||
+        lUrl.contains('.wav')) {
+      return 'audio';
+    }
+    return 'video';
+  }
+
+  static String _buildDefaultLabel(String url, {String mime = ''}) {
+    final lower = url.toLowerCase();
+    final lowerMime = mime.toLowerCase();
+    String base;
+    if (lower.contains('.m3u8') || lowerMime.contains('mpegurl')) {
+      base = 'HLS Adaptive Stream';
+    } else if (lower.contains('.mpd') || lowerMime.contains('dash+xml')) {
+      base = 'DASH Adaptive Stream';
+    } else if (lower.contains('.mp4') || lowerMime == 'video/mp4') {
+      base = 'MP4 Video';
+    } else if (lower.contains('.mkv')) {
+      base = 'MKV Video';
+    } else if (lower.contains('.webm') || lowerMime == 'video/webm') {
+      base = 'WebM Video';
+    } else if (lower.contains('.mp3') ||
+        lower.contains('.m4a') ||
+        lower.contains('.aac') ||
+        lower.contains('.flac') ||
+        lower.contains('.ogg') ||
+        lower.contains('.opus') ||
+        lower.contains('.wav') ||
+        lowerMime.startsWith('audio/')) {
+      base = 'Audio Stream';
+    } else {
+      base = 'Media Stream';
+    }
+    final quality = parseQualityHint(url);
+    if (quality != null && !base.toLowerCase().contains(quality.toLowerCase())) {
+      return '$base ($quality)';
+    }
+    return base;
+  }
+
+  void _enforceTabCap(String tabId) {
+    final list = detectedMediaSources[tabId];
+    if (list != null && list.length > maxSourcesPerTab) {
+      list.removeRange(0, list.length - maxSourcesPerTab);
+    }
+    if (detectedMediaSources.length > maxTrackedTabs) {
+      final oldestTab = detectedMediaSources.keys.firstWhere(
+        (k) => k != tabId,
+        orElse: () => '',
+      );
+      if (oldestTab.isNotEmpty) {
+        cleanupTab(oldestTab);
+      }
+    }
+  }
+
   /// Mutates detection state and notifies the host, mirroring the original
   /// `setState(() {...})` calls.
   void _update(VoidCallback fn) {
     fn();
+    if (_isDisposed) return;
     notifyListeners();
     onStateChanged?.call();
   }
@@ -105,6 +263,7 @@ class MediaSniffer extends ChangeNotifier {
     detectedPlaylistUrls.remove(tabId);
     lastYoutubeAuthTimes.remove(tabId);
     mediaScanFailed.remove(tabId);
+    _lastTabPageUrl.remove(tabId);
 
     final urls = _tabUrls.remove(tabId);
     if (urls != null) {
@@ -140,6 +299,7 @@ class MediaSniffer extends ChangeNotifier {
 
   /// Schedules a debounced media scan for the given tab.
   void scheduleScan(BrowserTab tab, {List<BrowserTab>? tabs}) {
+    if (_isDisposed) return;
     mediaScanTimers[tab.id]?.cancel();
     // Prevent using media sniffer on YouTube — always delegate to backend extraction
     if (isYoutubeHost(tab.url) || YoutubeService.isYoutubeUrl(tab.url)) {
@@ -154,6 +314,7 @@ class MediaSniffer extends ChangeNotifier {
     }
     mediaScanTimers[tab.id] = Timer(const Duration(milliseconds: 800), () {
       mediaScanTimers.remove(tab.id);
+      if (_isDisposed) return;
       scanPageMedia(tab, tabs: tabs ?? [tab]);
     });
   }
@@ -161,6 +322,7 @@ class MediaSniffer extends ChangeNotifier {
   /// Cancels all pending scan timers and clears detection state.
   @override
   void dispose() {
+    _isDisposed = true;
     for (final timer in mediaScanTimers.values) {
       timer.cancel();
     }
@@ -172,6 +334,7 @@ class MediaSniffer extends ChangeNotifier {
     mediaScanFailed.clear();
     lastYoutubeAuthTimes.clear();
     _tabUrls.clear();
+    _lastTabPageUrl.clear();
     super.dispose();
   }
 
@@ -179,7 +342,11 @@ class MediaSniffer extends ChangeNotifier {
     BrowserTab tab, {
     required List<BrowserTab> tabs,
   }) async {
-    if (!isActive() || !containsTab(tab) || tab.isHome || !isSnifferEnabled()) {
+    if (_isDisposed ||
+        !isActive() ||
+        !containsTab(tab) ||
+        tab.isHome ||
+        !isSnifferEnabled()) {
       return;
     }
     mediaScanFailed.remove(tab.id);
@@ -196,7 +363,15 @@ class MediaSniffer extends ChangeNotifier {
       return;
     }
 
-    _tabUrls.putIfAbsent(tab.id, () => <String>{}).add(scannedUrl);
+    final trackedUrls = _tabUrls.putIfAbsent(tab.id, () => <String>{});
+    if (trackedUrls.length >= maxTrackedUrlsPerTab) {
+      trackedUrls.remove(trackedUrls.first);
+    }
+    trackedUrls.add(scannedUrl);
+
+    final previousPageUrl = _lastTabPageUrl[tab.id];
+    final pageChanged = previousPageUrl != null && previousPageUrl != scannedUrl;
+    _lastTabPageUrl[tab.id] = scannedUrl;
 
     // FIX-INTEL: Check for known streaming sites for specialized sniffing
     final analysis = SiteIntelligenceService().analyzeUrl(scannedUrl);
@@ -217,17 +392,33 @@ class MediaSniffer extends ChangeNotifier {
       detectedPlaylistUrls.remove(key);
       mediaScanFailed.remove(key);
       lastYoutubeAuthTimes.remove(key);
+      _lastTabPageUrl.remove(key);
+      _tabUrls.remove(key);
     }
+
     try {
       final result = await tab.controller?.evaluateJavascript(source: '''
 (function() {
+  function resolveUrl(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    var trimmed = raw.trim();
+    if (!trimmed || trimmed.indexOf('blob:') === 0 || trimmed.indexOf('data:') === 0 || trimmed.indexOf('javascript:') === 0) {
+      return '';
+    }
+    try {
+      return new URL(trimmed, window.location.href).href;
+    } catch (e) {
+      return trimmed;
+    }
+  }
+
   var hasMediaTags = document.querySelector('video, audio, iframe, [data-src], [data-video-src]');
   var hasPerf = false;
   try {
     var res = window.performance.getEntriesByType('resource');
     for (var k = 0; k < res.length; k++) {
-      var n = res[k].name;
-      if (n && (n.indexOf('.m3u8') !== -1 || n.indexOf('.mpd') !== -1 || n.indexOf('.mp4') !== -1)) {
+      var n = res[k].name ? res[k].name.toLowerCase() : '';
+      if (n && (n.indexOf('.m3u8') !== -1 || n.indexOf('.mpd') !== -1 || n.indexOf('.mp4') !== -1 || n.indexOf('.webm') !== -1 || n.indexOf('.mp3') !== -1 || n.indexOf('.m4a') !== -1)) {
         hasPerf = true;
         break;
       }
@@ -235,66 +426,106 @@ class MediaSniffer extends ChangeNotifier {
   } catch(e) {}
   if (!hasMediaTags && !hasPerf) return '[]';
 
+  var seen = Object.create(null);
   var sources = [];
+  function pushSource(rawSrc, label, extra) {
+    var resolved = resolveUrl(rawSrc);
+    if (!resolved || seen[resolved]) return;
+    seen[resolved] = true;
+    var item = { src: resolved, label: label };
+    if (extra) {
+      if (extra.quality) item.quality = extra.quality;
+      if (extra.size && extra.size > 0) item.size = extra.size;
+      if (extra.mime) item.mime = extra.mime;
+      if (extra.type) item.type = extra.type;
+    }
+    sources.push(item);
+  }
+
   var videos = document.getElementsByTagName('video');
   for (var i = 0; i < videos.length; i++) {
     var v = videos[i];
-    if (v.src && v.src.trim() !== '') {
-      var type = v.src.includes('.m3u8') ? 'HLS Stream' : (v.src.includes('.mpd') ? 'DASH Stream' : 'Video Stream');
-      sources.push({ src: v.src, label: type });
+    var vQuality = v.videoHeight > 0 ? (v.videoHeight + 'p') : '';
+    var vSrc = v.currentSrc || v.src;
+    if (vSrc && vSrc.trim() !== '') {
+      var lSrc = vSrc.toLowerCase();
+      var type = lSrc.indexOf('.m3u8') !== -1 ? 'HLS Stream' : (lSrc.indexOf('.mpd') !== -1 ? 'DASH Stream' : (vQuality ? 'Video (' + vQuality + ')' : 'Video Stream'));
+      pushSource(vSrc, type, { quality: vQuality, type: (lSrc.indexOf('.m3u8') !== -1 || lSrc.indexOf('.mpd') !== -1) ? 'stream' : 'video' });
     }
     var childSources = v.getElementsByTagName('source');
     for (var j = 0; j < childSources.length; j++) {
       var s = childSources[j];
-      if (s.src && s.src.trim() !== '') {
-        var stype = s.src.includes('.m3u8') ? 'HLS Source' : (s.src.includes('.mpd') ? 'DASH Source' : (s.getAttribute('label') || 'Source ' + (j + 1)));
-        sources.push({ src: s.src, label: stype });
+      var rawS = s.src || s.getAttribute('src') || s.getAttribute('data-src');
+      if (rawS && rawS.trim() !== '') {
+        var ls = rawS.toLowerCase();
+        var sQual = s.getAttribute('res') || s.getAttribute('size') || s.getAttribute('data-quality') || '';
+        var sMime = s.getAttribute('type') || '';
+        var stype = ls.indexOf('.m3u8') !== -1 ? 'HLS Source' : (ls.indexOf('.mpd') !== -1 ? 'DASH Source' : (s.getAttribute('label') || (sQual ? sQual + 'p' : 'Source ' + (j + 1))));
+        pushSource(rawS, stype, { quality: sQual, mime: sMime, type: 'video' });
       }
     }
-    var poster = v.getAttribute('poster');
-    if (poster && poster.trim() !== '') {
-      sources.push({ src: poster, label: 'Video Poster Image' });
-    }
   }
+
   var audios = document.getElementsByTagName('audio');
   for (var i = 0; i < audios.length; i++) {
     var a = audios[i];
-    if (a.src && a.src.trim() !== '') {
-      sources.push({ src: a.src, label: 'Audio Stream' });
+    var aSrc = a.currentSrc || a.src;
+    if (aSrc && aSrc.trim() !== '') {
+      pushSource(aSrc, 'Audio Stream', { type: 'audio' });
+    }
+    var aSources = a.getElementsByTagName('source');
+    for (var j = 0; j < aSources.length; j++) {
+      var as = aSources[j];
+      var rawAs = as.src || as.getAttribute('src');
+      if (rawAs && rawAs.trim() !== '') {
+        pushSource(rawAs, as.getAttribute('label') || 'Audio Source ' + (j + 1), { mime: as.getAttribute('type') || '', type: 'audio' });
+      }
     }
   }
+
   var lazyVideos = document.querySelectorAll('[data-src],[data-video-src]');
   for (var i = 0; i < lazyVideos.length; i++) {
-    var src = lazyVideos[i].getAttribute('data-src') || lazyVideos[i].getAttribute('data-video-src');
-    if (src && src.trim() !== '' && (src.includes('.mp4') || src.includes('.webm') || src.includes('.m3u8') || src.includes('.mpd'))) {
-      var label = src.includes('.m3u8') ? 'HLS Stream (Lazy)' : (src.includes('.mpd') ? 'DASH Stream (Lazy)' : 'Lazy Video');
-      sources.push({ src: src, label: label });
+    var src = lazyVideos[i].getAttribute('data-video-src') || lazyVideos[i].getAttribute('data-src');
+    if (src && src.trim() !== '') {
+      var lLazy = src.toLowerCase();
+      if (lLazy.indexOf('.mp4') !== -1 || lLazy.indexOf('.webm') !== -1 || lLazy.indexOf('.mkv') !== -1 || lLazy.indexOf('.m3u8') !== -1 || lLazy.indexOf('.mpd') !== -1) {
+        var label = lLazy.indexOf('.m3u8') !== -1 ? 'HLS Stream (Lazy)' : (lLazy.indexOf('.mpd') !== -1 ? 'DASH Stream (Lazy)' : 'Lazy Video');
+        pushSource(src, label, { type: (lLazy.indexOf('.m3u8') !== -1 || lLazy.indexOf('.mpd') !== -1) ? 'stream' : 'video' });
+      }
     }
   }
+
   var iframes = document.getElementsByTagName('iframe');
   for (var i = 0; i < iframes.length; i++) {
     var src = iframes[i].src;
     if (src && src.trim() !== '') {
-      if (src.includes('youtube.com/embed/') || src.includes('player.vimeo.com/video/') || src.includes('.mp4') || src.includes('.m3u8') || src.includes('.mpd')) {
-        sources.push({ src: src, label: 'Embedded Media' });
+      var lIf = src.toLowerCase();
+      if (lIf.indexOf('player.vimeo.com/video/') !== -1 || lIf.indexOf('.mp4') !== -1 || lIf.indexOf('.m3u8') !== -1 || lIf.indexOf('.mpd') !== -1) {
+        pushSource(src, 'Embedded Media', { type: 'video' });
       }
     }
   }
+
   try {
     var resources = window.performance.getEntriesByType('resource');
     var maxEntries = Math.min(resources.length, 200);
     for (var r = 0; r < maxEntries; r++) {
-      var rUrl = resources[r].name;
-      if (rUrl && (rUrl.includes('.m3u8') || rUrl.includes('.mpd') || rUrl.includes('.m4s'))) {
-        var label = rUrl.includes('.m3u8') ? 'HLS Manifest (Network)' : (rUrl.includes('.mpd') ? 'DASH Manifest (Network)' : 'DASH Segment');
-        sources.push({ src: rUrl, label: label });
+      var entry = resources[r];
+      var rUrl = entry.name || '';
+      var lr = rUrl.toLowerCase();
+      if (rUrl && (lr.indexOf('.m3u8') !== -1 || lr.indexOf('.mpd') !== -1 || lr.indexOf('.mp4') !== -1 || lr.indexOf('.webm') !== -1 || lr.indexOf('.mp3') !== -1 || lr.indexOf('.m4a') !== -1)) {
+        var label = lr.indexOf('.m3u8') !== -1 ? 'HLS Manifest (Network)' : (lr.indexOf('.mpd') !== -1 ? 'DASH Manifest (Network)' : 'Network Media');
+        var byteSize = entry.encodedBodySize || entry.transferSize || 0;
+        pushSource(rUrl, label, { size: byteSize });
       }
     }
   } catch(e) {}
   return JSON.stringify(sources);
 })();
 ''').catchError((_) => null).timeout(const Duration(seconds: 8));
-      if (!isActive() || !containsTab(tab)) return;
+      if (_isDisposed || !isActive() || !containsTab(tab)) return;
+      if (tab.url != scannedUrl) return;
+
       if (result is String && result.isNotEmpty && result != 'null') {
         var cleanResult = result;
         if (cleanResult.startsWith('"') && cleanResult.endsWith('"')) {
@@ -309,29 +540,75 @@ class MediaSniffer extends ChangeNotifier {
           }
         }
         final List<dynamic> parsed = jsonDecode(cleanResult);
-        final safeSources = parsed
-            .where((e) {
-              final src = (e as Map)['src'] as String? ?? '';
-              final uri = Uri.tryParse(src);
-              return uri != null &&
-                  (uri.scheme == 'http' || uri.scheme == 'https') &&
-                  uri.host.isNotEmpty;
-            })
-            .map((e) => e as Map)
-            .toList();
+        final seenUrls = <String>{};
+        final safeSources = <Map<String, dynamic>>[];
+
+        // Preserve any streams already captured via real-time network hooks for this same URL
+        if (!pageChanged) {
+          final existing = detectedMediaSources[tab.id];
+          if (existing != null) {
+            for (final item in existing) {
+              final existingSrc = (item['src'] as String?)?.trim() ?? '';
+              if (existingSrc.isNotEmpty && seenUrls.add(existingSrc)) {
+                safeSources.add(Map<String, dynamic>.from(item));
+              }
+            }
+          }
+        }
+
+        for (final raw in parsed) {
+          if (raw is! Map) continue;
+          final src = (raw['src'] as String?)?.trim() ?? '';
+          if (src.isEmpty || _isImageOrChunkUrl(src)) continue;
+          final uri = Uri.tryParse(src);
+          if (uri == null ||
+              (uri.scheme != 'http' && uri.scheme != 'https') ||
+              uri.host.isEmpty) {
+            continue;
+          }
+          if (!seenUrls.add(src)) continue;
+
+          final rawLabel = (raw['label'] as String?)?.trim() ?? '';
+          final mime = (raw['mime'] as String?)?.trim() ?? '';
+          final quality = (raw['quality'] as String?)?.trim().isNotEmpty == true
+              ? (raw['quality'] as String).trim()
+              : parseQualityHint(src, label: rawLabel);
+          final size = (raw['size'] is num && (raw['size'] as num) > 0)
+              ? (raw['size'] as num).toInt()
+              : parseSizeHint(src);
+          final effectiveLabel =
+              rawLabel.isNotEmpty ? rawLabel : _buildDefaultLabel(src, mime: mime);
+
+          safeSources.add({
+            'src': src,
+            'label': effectiveLabel,
+            'type': (raw['type'] as String?) ??
+                _inferMediaType(src, mime: mime, label: effectiveLabel),
+            if (mime.isNotEmpty) 'mime': mime,
+            if (quality != null && quality.isNotEmpty) 'quality': quality,
+            if (size != null && size > 0) 'size': size,
+          });
+        }
+
         if (safeSources.isNotEmpty) {
           _update(() {
-            detectedMediaSources[tab.id] =
-                safeSources.map((e) => Map<String, dynamic>.from(e)).toList();
-            if (detectedDownloadUrls[tab.id] == null) {
-              // FIX(D11): Prefer known CDN media URLs (googlevideo.com,
-              // fbcdn.net, etc.) as the primary download source.
-              final cdnSources = safeSources.where((e) {
+            if (safeSources.length > maxSourcesPerTab) {
+              detectedMediaSources[tab.id] = safeSources
+                  .sublist(safeSources.length - maxSourcesPerTab);
+            } else {
+              detectedMediaSources[tab.id] = safeSources;
+            }
+            if (detectedDownloadUrls[tab.id] == null || pageChanged) {
+              // FIX(D11): Prefer known CDN media URLs or adaptive manifests as primary source.
+              final preferred = safeSources.where((e) {
                 final src = e['src'] as String? ?? '';
-                return BrowserDetector.isCdnMediaUrl(src);
+                final lower = src.toLowerCase();
+                return BrowserDetector.isCdnMediaUrl(src) ||
+                    lower.contains('.m3u8') ||
+                    lower.contains('.mpd');
               }).toList();
               final primary =
-                  cdnSources.isNotEmpty ? cdnSources.first : safeSources.first;
+                  preferred.isNotEmpty ? preferred.first : safeSources.first;
               detectedDownloadUrls[tab.id] = primary['src'] as String;
             }
           });
@@ -340,7 +617,7 @@ class MediaSniffer extends ChangeNotifier {
     } on TimeoutException {
       _log.warning(
           '[DMX Browser] Media scan JS injection timed out for tab ${tab.id}');
-      if (isActive() && containsTab(tab)) {
+      if (!_isDisposed && isActive() && containsTab(tab)) {
         _update(() {
           mediaScanFailed[tab.id] = true;
         });
@@ -348,7 +625,7 @@ class MediaSniffer extends ChangeNotifier {
     } catch (e) {
       if (e is MissingPluginException) return;
       _log.warning('[DMX Browser] Failed to run media scan JavaScript: $e');
-      if (isActive() && containsTab(tab)) {
+      if (!_isDisposed && isActive() && containsTab(tab)) {
         _update(() {
           mediaScanFailed[tab.id] = true;
         });
@@ -363,71 +640,61 @@ class MediaSniffer extends ChangeNotifier {
     String mime = '',
     String label = '',
     String pageTitle = '',
+    int? size,
   }) {
-    if (!isActive() || !isSnifferEnabled()) return;
+    if (_isDisposed || !isActive() || !isSnifferEnabled()) return;
     final trimmedUrl = url.trim();
     if (trimmedUrl.isEmpty) return;
 
-    // Filter out data URLs, javascript, and image files
-    if (trimmedUrl.startsWith('data:') ||
-        trimmedUrl.startsWith('javascript:') ||
-        trimmedUrl.startsWith('about:')) {
+    // Filter out non-HTTP downloadable schemes (blob:, data:, javascript:, about:)
+    // so un-downloadable in-memory blob URLs never poison detectedDownloadUrls.
+    final lower = trimmedUrl.toLowerCase();
+    if (lower.startsWith('data:') ||
+        lower.startsWith('javascript:') ||
+        lower.startsWith('about:') ||
+        lower.startsWith('blob:')) {
       return;
     }
-    final lower = trimmedUrl.toLowerCase();
-    if (lower.endsWith('.png') ||
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.gif') ||
-        lower.endsWith('.svg') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.ico')) {
+
+    if (_isImageOrChunkUrl(trimmedUrl)) {
       return;
     }
 
     final uri = Uri.tryParse(trimmedUrl);
     if (uri == null ||
-        (uri.scheme != 'http' &&
-            uri.scheme != 'https' &&
-            uri.scheme != 'blob')) {
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return;
+    }
+
+    if (isYoutubeHost(trimmedUrl) || YoutubeService.isYoutubeUrl(trimmedUrl)) {
       return;
     }
 
     _update(() {
-      final currentList =
-          detectedMediaSources.putIfAbsent(tabId, () => <Map<String, dynamic>>[]);
+      final currentList = detectedMediaSources.putIfAbsent(
+        tabId,
+        () => <Map<String, dynamic>>[],
+      );
       final alreadyExists =
           currentList.any((item) => item['src'] == trimmedUrl);
       if (!alreadyExists) {
-        String effectiveLabel = label;
-        if (effectiveLabel.isEmpty) {
-          if (lower.contains('.m3u8')) {
-            effectiveLabel = 'HLS Adaptive Stream';
-          } else if (lower.contains('.mpd')) {
-            effectiveLabel = 'DASH Adaptive Stream';
-          } else if (lower.contains('.mp4')) {
-            effectiveLabel = 'MP4 Video Stream';
-          } else if (lower.contains('.mkv')) {
-            effectiveLabel = 'MKV Video';
-          } else if (lower.contains('.webm')) {
-            effectiveLabel = 'WebM Video';
-          } else if (lower.contains('.mp3') ||
-              lower.contains('.m4a') ||
-              lower.contains('.aac') ||
-              lower.contains('.flac') ||
-              lower.contains('.ogg')) {
-            effectiveLabel = 'Audio Stream';
-          } else {
-            effectiveLabel = 'Media Stream';
-          }
-        }
+        final effectiveLabel = label.trim().isNotEmpty
+            ? label.trim()
+            : _buildDefaultLabel(trimmedUrl, mime: mime);
+        final quality = parseQualityHint(trimmedUrl, label: effectiveLabel);
+        final resolvedSize = size ?? parseSizeHint(trimmedUrl);
         currentList.add({
           'src': trimmedUrl,
           'label': effectiveLabel,
+          'type': _inferMediaType(trimmedUrl, mime: mime, label: effectiveLabel),
           'mime': mime,
           'title': pageTitle,
+          if (quality != null && quality.isNotEmpty) 'quality': quality,
+          if (resolvedSize != null && resolvedSize > 0) 'size': resolvedSize,
           'timestamp': DateTime.now().millisecondsSinceEpoch,
         });
+        _enforceTabCap(tabId);
 
         if (detectedDownloadUrls[tabId] == null ||
             lower.contains('.m3u8') ||

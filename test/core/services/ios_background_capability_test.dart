@@ -13,7 +13,6 @@ DownloadTask _task() => DownloadTask(
       localFilePath: '/tmp/file.bin',
       tempFilePath: '/tmp/file.bin.dmx',
       threadCount: 1,
-      chunks: const [],
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       status: DownloadStatus.queued,

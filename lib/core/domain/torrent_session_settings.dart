@@ -16,6 +16,10 @@ class TorrentSessionSettings {
   final bool enableUtp;
   final int diskCacheSizeBytes;
 
+  /// Creates a [TorrentSessionSettings] value object.
+  ///
+  /// For runtime bounds checking that behaves consistently in both debug and
+  /// release builds, prefer [TorrentSessionSettings.validated].
   const TorrentSessionSettings({
     this.enableDht = true,
     this.enableUpnp = true,
@@ -28,17 +32,7 @@ class TorrentSessionSettings {
     this.maxSeedingTimeMinutes = 0,
     this.enableUtp = true,
     this.diskCacheSizeBytes = 64 * 1024 * 1024,
-  })  : assert(torrentConnectionsLimit > 0,
-            'Connections limit must be greater than zero'),
-        assert(downloadRateLimitKbps >= 0,
-            'Download rate limit cannot be negative'),
-        assert(
-            uploadRateLimitKbps >= 0, 'Upload rate limit cannot be negative'),
-        assert(shareRatioLimit >= 0.0, 'Share ratio limit cannot be negative'),
-        assert(
-            maxSeedingTimeMinutes >= 0, 'Max seeding time cannot be negative'),
-        assert(diskCacheSizeBytes > 0,
-            'Disk cache size must be greater than zero');
+  });
 
   // FIX(M4): validated factory that throws ArgumentError on negative limits or connectionsLimit <= 0
   factory TorrentSessionSettings.validated({
@@ -75,7 +69,7 @@ class TorrentSessionSettings {
         'Upload rate limit cannot be negative',
       );
     }
-    if (shareRatioLimit < 0.0) {
+    if (shareRatioLimit.isNaN || shareRatioLimit < 0.0) {
       throw ArgumentError.value(
         shareRatioLimit,
         'shareRatioLimit',

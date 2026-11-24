@@ -174,5 +174,48 @@ void main() {
       );
       expect(expiry.toUtc().year, 2030);
     });
+
+    test('Max-Age=0 and negative Max-Age expire and evict immediately', () async {
+      final cache = CookieCache();
+      addTearDown(cache.dispose);
+
+      cache.put('https://e.com', 'sid=live; Path=/; Max-Age=300');
+      expect(cache.get('https://e.com', name: 'sid'), isNotNull);
+
+      cache.put('https://e.com', 'sid=; Path=/; Max-Age=0');
+      expect(cache.get('https://e.com', name: 'sid'), isNull);
+
+      cache.put('https://e.com', 'tok=1; Path=/; Max-Age=-10');
+      expect(cache.get('https://e.com', name: 'tok'), isNull);
+    });
+
+    test('incognito cookies are never cached and Domain/Secure rules hold',
+        () async {
+      final cache = CookieCache();
+      addTearDown(cache.dispose);
+
+      cache.put('https://e.com', 'secret=1; Path=/', isIncognito: true);
+      expect(cache.get('https://e.com'), isNull);
+
+      // Domain=.example.com matches subdomains, rejects suffix spoofs & cross-domain injection
+      cache.put(
+        'https://login.example.com',
+        'sso=ok; Domain=.example.com; Path=/; Secure',
+      );
+      expect(
+        cache.get('https://app.example.com', name: 'sso'),
+        contains('sso=ok'),
+      );
+      expect(cache.get('https://fakeexample.com', name: 'sso'), isNull);
+      // Secure cookie is withheld over insecure http://
+      expect(cache.get('http://app.example.com', name: 'sso'), isNull);
+
+      // Cross-origin cookie tossing rejected
+      cache.put(
+        'https://evil.com',
+        'poison=1; Domain=.example.com; Path=/',
+      );
+      expect(cache.get('https://app.example.com', name: 'poison'), isNull);
+    });
   });
 }

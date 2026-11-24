@@ -117,7 +117,7 @@ void main() {
   });
 
   group('Phase 4 H3: DownloadTask Immutability', () {
-    test('chunks and collections throw UnsupportedError on mutation attempt', () {
+    test('chunkDetails and collections throw UnsupportedError on mutation attempt', () {
       final now = DateTime.now();
       final task = DownloadTask(
         id: 'task_immut_test',
@@ -131,14 +131,22 @@ void main() {
         localFilePath: '/downloads/file.mp4',
         tempFilePath: '/downloads/file.mp4.tmp',
         threadCount: 2,
-        chunks: [0.1, 0.2],
+        chunkDetails: const [
+          ChunkDetail(index: 0, start: 0, end: 499, downloaded: 50, size: 500, ratio: 0.1),
+          ChunkDetail(index: 1, start: 500, end: 999, downloaded: 100, size: 500, ratio: 0.2),
+        ],
         createdAt: now,
         updatedAt: now,
         mirrorUrls: ['https://mirror1.example.com'],
         customHeaders: {'User-Agent': 'DMX'},
       );
 
-      expect(() => task.chunks.add(0.3), throwsUnsupportedError);
+      expect(
+        () => task.chunkDetails!.add(
+          const ChunkDetail(index: 2, start: 0, end: 1, downloaded: 0, size: 2, ratio: 0.0),
+        ),
+        throwsUnsupportedError,
+      );
       expect(() => task.mirrorUrls!.add('https://mirror2.com'), throwsUnsupportedError);
       expect(() => task.customHeaders!['Accept'] = '*/*', throwsUnsupportedError);
     });

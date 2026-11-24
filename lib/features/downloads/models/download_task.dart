@@ -2,12 +2,14 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../../../core/domain/cycle_state.dart';
+import '../../../core/domain/engine_types.dart' show ChunkDetail;
 import '../../../core/domain/pause_reason.dart';
 import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/url_utils.dart';
 import '../domain/state_machine/domain_state_machine.dart';
 
 export '../../../core/domain/cycle_state.dart';
+export '../../../core/domain/engine_types.dart' show ChunkDetail;
 export '../../../core/domain/pause_reason.dart';
 export '../domain/state_machine/domain_state_machine.dart';
 
@@ -229,7 +231,6 @@ class DownloadTask {
   final FailureCategory? failureCategory;
   final String? recoveryHint;
   final int threadCount;
-  final List<double> chunks;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? completedAt;
@@ -285,6 +286,7 @@ class DownloadTask {
 
   final bool isMergeInProgress; // runtime only, not persisted
   final bool resumeDataSaved;
+  final List<ChunkDetail>? chunkDetails; // runtime only, not persisted
 
   DownloadTask({
     required this.id,
@@ -304,7 +306,6 @@ class DownloadTask {
     this.failureCategory,
     this.recoveryHint,
     required this.threadCount,
-    List<double> chunks = const [],
     required this.createdAt,
     required this.updatedAt,
     this.completedAt,
@@ -356,7 +357,9 @@ class DownloadTask {
     this.downloadedFileBytes,
     this.torrentId,
     this.infoHash,
-  })  : chunks = List.unmodifiable(chunks.map((c) => (c.isNaN || c.isInfinite) ? 0.0 : c.clamp(0.0, 1.0))),
+    List<ChunkDetail>? chunkDetails,
+  })  : chunkDetails =
+            chunkDetails != null ? List.unmodifiable(chunkDetails) : null,
         torrentFiles = torrentFiles != null
             ? List.unmodifiable(torrentFiles.map((m) => Map<String, dynamic>.unmodifiable(m)))
             : null,
@@ -383,19 +386,29 @@ class DownloadTask {
 
   double get progressRatio => progress < 0 ? 0.0 : progress;
 
-  DownloadTaskProgress get progressSnapshot => DownloadTaskProgress(
-        downloadedBytes: downloadedBytes,
-        speed: speed,
-        eta: eta,
-        status: status,
-        cycleState: cycleState,
-        pauseReason: pauseReason,
-        statusMessage: statusMessage,
-        errorMessage: errorMessage,
-        totalChunks: chunks.length,
-        completedChunks: chunks.where((c) => c >= 1.0).length,
-        progressRatio: progressRatio,
-      );
+  DownloadTaskProgress get progressSnapshot {
+    final details = chunkDetails;
+    final hasDetails = details != null && details.isNotEmpty;
+    final count = hasDetails
+        ? details.length
+        : (threadCount > 0 ? threadCount : 0);
+    final completed = hasDetails
+        ? details.where((c) => c.isComplete || c.ratio >= 1.0).length
+        : (status == DownloadStatus.completed ? count : 0);
+    return DownloadTaskProgress(
+      downloadedBytes: downloadedBytes,
+      speed: speed,
+      eta: eta,
+      status: status,
+      cycleState: cycleState,
+      pauseReason: pauseReason,
+      statusMessage: statusMessage,
+      errorMessage: errorMessage,
+      totalChunks: count,
+      completedChunks: completed,
+      progressRatio: progressRatio,
+    );
+  }
 
   bool get isTorrent => isTorrentUrl(url, fileName: fileName);
 
@@ -577,7 +590,10 @@ class DownloadTask {
   }
 
   // BUG-19: Track original physical chunk thread count
-  int get originalThreadCount => chunks.isNotEmpty ? chunks.length : threadCount;
+  int get originalThreadCount =>
+      (chunkDetails != null && chunkDetails!.isNotEmpty)
+          ? chunkDetails!.length
+          : threadCount;
 
   // FIX-S8: Sanitized chunk progress ratios matching current threadCount with NaN/Inf guards
   List<double> get sanitizedChunks {
@@ -585,27 +601,29 @@ class DownloadTask {
     double safe(double c) =>
         (c.isNaN || c.isInfinite) ? 0.0 : c.clamp(0.0, 1.0);
 
-    if (chunks.length == count) return chunks.map(safe).toList();
-    if (chunks.isEmpty) {
-      final frac = fileSize > 0
-          ? (displayDownloadedBytes / fileSize).clamp(0.0, 1.0)
-          : 0.0;
-      return List.filled(count, frac);
+    final details = chunkDetails;
+    if (details != null && details.isNotEmpty) {
+      final ratios = details.map((c) => safe(c.ratio)).toList();
+      if (ratios.length == count) return ratios;
+      if (ratios.length < count) {
+        final avg = ratios.reduce((a, b) => a + b) / ratios.length;
+        return [
+          ...ratios,
+          ...List.filled(count - ratios.length, avg.clamp(0.0, 1.0)),
+        ];
+      }
+      // details.length > threadCount → redistribute proportionally
+      final totalProgress = ratios.fold<double>(0, (s, c) => s + c);
+      final perChunk = totalProgress / count;
+      return List.generate(count, (_) => perChunk.clamp(0.0, 1.0));
     }
-    if (chunks.length < count) {
-      final existing = chunks.map(safe).toList();
-      final avg = existing.isEmpty
-          ? 0.0
-          : existing.reduce((a, b) => a + b) / existing.length;
-      return [
-        ...existing,
-        ...List.filled(count - existing.length, avg.clamp(0.0, 1.0))
-      ];
-    }
-    // chunks.length > threadCount → redistribute proportionally
-    final totalProgress = chunks.fold<double>(0, (s, c) => s + safe(c));
-    final perChunk = totalProgress / count;
-    return List.generate(count, (_) => perChunk.clamp(0.0, 1.0));
+
+    final frac = status == DownloadStatus.completed
+        ? 1.0
+        : (fileSize > 0
+            ? (displayDownloadedBytes / fileSize).clamp(0.0, 1.0)
+            : 0.0);
+    return List.filled(count, safe(frac));
   }
 
   /// Downloaded bytes clamped to total size for safe display / ratio math.
@@ -846,7 +864,6 @@ class DownloadTask {
     String? recoveryHint,
     bool clearRecoveryHint = false,
     int? threadCount,
-    List<double>? chunks,
     DateTime? updatedAt,
     DateTime? completedAt,
     bool clearCompletedAt = false,
@@ -929,6 +946,8 @@ class DownloadTask {
     String? infoHash,
     bool clearInfoHash = false,
     bool? resumeDataSaved,
+    List<ChunkDetail>? chunkDetails,
+    bool clearChunkDetails = false,
   }) {
     final effectiveFileSize = clearFileSize
         ? (this.status == DownloadStatus.downloading && this.fileSize > 0
@@ -970,13 +989,6 @@ class DownloadTask {
       recoveryHint:
           clearRecoveryHint ? null : (recoveryHint ?? this.recoveryHint),
       threadCount: threadCount ?? this.threadCount,
-      chunks: (chunks != null
-              ? List<double>.from(chunks)
-              : List<double>.from(this.chunks))
-          .map((c) {
-        if (c.isNaN || c.isInfinite) return 0.0;
-        return c.clamp(0.0, 1.0);
-      }).toList(),
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
@@ -1061,6 +1073,11 @@ class DownloadTask {
       torrentId: clearTorrentId ? null : (torrentId ?? this.torrentId),
       infoHash: clearInfoHash ? null : (infoHash ?? this.infoHash),
       resumeDataSaved: resumeDataSaved ?? this.resumeDataSaved,
+      chunkDetails: clearChunkDetails
+          ? null
+          : (chunkDetails != null
+              ? List<ChunkDetail>.from(chunkDetails)
+              : this.chunkDetails),
     );
   }
 
@@ -1088,7 +1105,6 @@ class DownloadTask {
       'failureCategory': failureCategory?.name,
       'recoveryHint': recoveryHint,
       'threadCount': threadCount,
-      'chunks': chunks,
       'createdAt': createdAt.millisecondsSinceEpoch,
       'updatedAt': updatedAt.millisecondsSinceEpoch,
       'completedAt': completedAt?.millisecondsSinceEpoch,
@@ -1169,45 +1185,7 @@ class DownloadTask {
     final matched = DownloadStatus.values.where((v) => v.name == statusName);
     final status = matched.isNotEmpty ? matched.first : DownloadStatus.paused;
 
-    final rawChunks =
-        (map['chunks'] is List ? (map['chunks'] as List) : const [0.0])
-            .map((value) {
-      // FIX-M16: Guard against NaN / Infinity values that survive JSON
-      // round-trips (e.g. from `double.infinity` or `0/0` calculations).
-      final raw = (value as num?)?.toDouble() ?? 0.0;
-      if (raw.isNaN || raw.isInfinite) return 0.0;
-      return raw.clamp(0.0, 1.0);
-    }).toList();
-
-    final threadCount =
-        (map['threadCount'] as num?)?.toInt() ?? rawChunks.length;
-    final rawDownloadedBytes = (map['downloadedBytes'] as num?)?.toInt() ?? 0;
-    final fileSize = (map['fileSize'] as num?)?.toInt() ?? 0;
-    final downloadedBytes = (fileSize > 0 && rawDownloadedBytes > fileSize)
-        ? fileSize
-        : (rawDownloadedBytes < 0 ? 0 : rawDownloadedBytes);
-
-    List<double> chunks;
-    if (rawChunks.length == threadCount) {
-      chunks = rawChunks;
-    } else if (rawChunks.length < threadCount) {
-      chunks = [
-        ...rawChunks,
-        ...List<double>.filled(threadCount - rawChunks.length, 0.0),
-      ];
-    } else {
-      final safeThreadCount = threadCount > 0 ? threadCount : 1;
-      final sum = rawChunks.fold<double>(0.0, (s, c) => s + c);
-      final overallProgress = rawChunks.isNotEmpty
-          ? (sum / rawChunks.length).clamp(0.0, 1.0)
-          : (downloadedBytes > 0 && fileSize > 0
-              ? (downloadedBytes / fileSize).clamp(0.0, 1.0)
-              : 0.0);
-      chunks = List<double>.filled(safeThreadCount, overallProgress);
-    }
-    chunks = chunks
-        .map((c) => (c.isNaN || c.isInfinite) ? 0.0 : c.clamp(0.0, 1.0))
-        .toList();
+    final threadCount = (map['threadCount'] as num?)?.toInt() ?? 1;
 
     String? errorMessage = map['errorMessage'] as String?;
     if (matched.isEmpty && errorMessage == null) {
@@ -1281,7 +1259,6 @@ class DownloadTask {
           : null,
       recoveryHint: map['recoveryHint'] as String?,
       threadCount: threadCount,
-      chunks: chunks,
       createdAt: _parseFlexDate(map['createdAt']),
       updatedAt: _parseFlexDate(map['updatedAt']),
       completedAt: _parseNullableFlexDate(map['completedAt']),
@@ -1407,7 +1384,7 @@ class DownloadTask {
           other.seedingEnabled == seedingEnabled &&
           other.audioDownloadedBytes == audioDownloadedBytes &&
           other.audioProgress == audioProgress &&
-          listEquals(other.chunks, chunks) &&
+          listEquals(other.chunkDetails, chunkDetails) &&
           _torrentFilesEqual(other.torrentFiles, torrentFiles));
 
   DownloadTaskBuilder toBuilder() => DownloadTaskBuilder.fromTask(this);
@@ -1452,7 +1429,7 @@ class DownloadTaskBuilder {
   FailureCategory? failureCategory;
   String? recoveryHint;
   int threadCount;
-  List<double> chunks;
+  List<ChunkDetail>? chunkDetails;
   DateTime createdAt;
   DateTime updatedAt;
   DateTime? completedAt;
@@ -1523,7 +1500,8 @@ class DownloadTaskBuilder {
         failureCategory = task.failureCategory,
         recoveryHint = task.recoveryHint,
         threadCount = task.threadCount,
-        chunks = List.from(task.chunks),
+        chunkDetails =
+            task.chunkDetails != null ? List.from(task.chunkDetails!) : null,
         createdAt = task.createdAt,
         updatedAt = task.updatedAt,
         completedAt = task.completedAt,
@@ -1601,7 +1579,7 @@ class DownloadTaskBuilder {
       failureCategory: failureCategory,
       recoveryHint: recoveryHint,
       threadCount: threadCount,
-      chunks: chunks,
+      chunkDetails: chunkDetails,
       createdAt: createdAt,
       updatedAt: updatedAt,
       completedAt: completedAt,

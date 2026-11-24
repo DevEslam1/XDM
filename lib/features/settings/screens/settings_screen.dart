@@ -9,14 +9,11 @@ import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/design/dmx_design.dart';
 import '../../../shared/widgets/dmx_backdrop_filter.dart';
-import '../../../shared/widgets/empty_state_view.dart';
 import '../../../shared/widgets/geometric_grid_background.dart';
-import '../../browser/services/ad_blocker_service.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../subscription/screens/subscription_screen.dart';
 import '../provider/settings_provider.dart';
-import '../widgets/browser_extensions_sheet.dart';
-import '../widgets/settings_tiles.dart';
+import '../registry/settings_search_registry.dart';
 import 'advanced_settings_page.dart';
 import 'appearance_settings_page.dart';
 import 'downloads_settings_page.dart';
@@ -33,35 +30,6 @@ Color getSettingsTabColor(int tabIndex, bool isDark) {
     4 => isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
     _ => isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
   };
-}
-
-class _SettingSearchEntry {
-  final String categoryTitle;
-  final int categoryIndex;
-  final String settingTitle;
-  final String? subtitle;
-  final List<String> keywords;
-  final Widget Function(BuildContext context) builder;
-  final Color accentColor;
-
-  const _SettingSearchEntry({
-    required this.categoryTitle,
-    required this.categoryIndex,
-    required this.settingTitle,
-    this.subtitle,
-    this.keywords = const [],
-    required this.builder,
-    required this.accentColor,
-  });
-
-  bool matches(String query) {
-    if (query.isEmpty) return true;
-    final q = query.toLowerCase();
-    if (categoryTitle.toLowerCase().contains(q)) return true;
-    if (settingTitle.toLowerCase().contains(q)) return true;
-    if (subtitle?.toLowerCase().contains(q) ?? false) return true;
-    return keywords.any((k) => k.toLowerCase().contains(q));
-  }
 }
 
 class SettingsScreen extends StatefulWidget {
@@ -207,354 +175,10 @@ class _SettingsScreenState extends State<SettingsScreen>
     _searchFocusNode.dispose();
     _pageController.dispose();
     _chipScrollController.dispose();
-    // FIX-3.6: Clean up cached tab instances and search cache on dispose
+    // FIX-3.6: Clean up cached tab instances on dispose
     _cachedTabs.clear();
     _loadedTabs.clear();
-    _cachedSearchIndex = null;
     super.dispose();
-  }
-
-  List<_SettingSearchEntry>? _cachedSearchIndex;
-  bool? _cachedIsDark;
-  bool? _cachedIsRtl;
-
-  List<_SettingSearchEntry> _buildSearchIndex(
-    BuildContext context,
-    SettingsProvider settings,
-    bool isDark,
-    bool isRtl,
-  ) {
-    if (_cachedSearchIndex != null &&
-        _cachedIsDark == isDark &&
-        _cachedIsRtl == isRtl) {
-      return _cachedSearchIndex!;
-    }
-    _cachedIsDark = isDark;
-    _cachedIsRtl = isRtl;
-
-    final amber = isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
-    final orange = isDark ? AppTheme.neonOrange : AppTheme.lightNeonOrange;
-    final blue = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
-    final cyan = isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
-    final violet = isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet;
-    final green = isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
-    final red = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
-
-    final list = [
-      // Category 0: Appearance
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'المظهر والواجهة' : 'Appearance & UI',
-        categoryIndex: 0,
-        settingTitle: isRtl ? 'وضع المظهر' : 'Theme Mode',
-        subtitle: isRtl
-            ? 'فاتح / داكن / أسود (AMOLED) / تتبع النظام'
-            : 'Light / Dark / AMOLED / Follow System',
-        keywords: const [
-          'theme',
-          'dark',
-          'light',
-          'amoled',
-          'black',
-          'mode',
-          'system',
-          'color'
-        ],
-        accentColor: amber,
-        builder: (ctx) => DropdownTile<String>(
-          accentColor: amber,
-          title: isRtl ? 'وضع المظهر' : 'Theme Mode',
-          subtitle: isRtl
-              ? 'فاتح / داكن / أسود (AMOLED) / تتبع النظام'
-              : 'Light / Dark / AMOLED / Follow System',
-          value: settings.themeMode,
-          items: const ['light', 'dark', 'amoled', 'system'],
-          itemLabels: const {
-            'light': 'LIGHT',
-            'dark': 'DARK',
-            'amoled': 'AMOLED',
-            'system': 'SYSTEM',
-          },
-          onChanged: (val) => val != null ? settings.setThemeMode(val) : null,
-        ),
-      ),
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'المظهر والواجهة' : 'Appearance & UI',
-        categoryIndex: 0,
-        settingTitle: L10n.of(context, 'settings_classic_ui'),
-        subtitle: L10n.of(context, 'settings_classic_ui_sub'),
-        keywords: const ['classic', 'glass', 'ui', 'mode'],
-        accentColor: amber,
-        builder: (ctx) => SwitchTile(
-          accentColor: amber,
-          title: L10n.of(ctx, 'settings_classic_ui'),
-          subtitle: L10n.of(ctx, 'settings_classic_ui_sub'),
-          value: settings.classicUi,
-          batterySaverOverride: settings.batterySaverMode,
-          onChanged: (val) => settings.setClassicUi(val),
-        ),
-      ),
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'المظهر والواجهة' : 'Appearance & UI',
-        categoryIndex: 0,
-        settingTitle: 'Neon Glow Effects',
-        subtitle: 'Enable glowing neon accents on buttons',
-        keywords: const ['glow', 'neon', 'effect', 'visual'],
-        accentColor: amber,
-        builder: (ctx) => SwitchTile(
-          accentColor: amber,
-          title: 'Neon Glow Effects',
-          subtitle: 'Enable glowing neon accents on buttons',
-          value: settings.enableGlow,
-          onChanged: (val) => settings.setEnableGlow(val),
-        ),
-      ),
-
-      // Category 1: Downloads
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'التحميلات والتكامل' : 'Downloads & Plugins',
-        categoryIndex: 1,
-        settingTitle: isRtl
-            ? 'ملحقات المتصفح (Firefox & Safari)'
-            : 'Browser Plugins (Firefox & Safari)',
-        subtitle: isRtl
-            ? 'إلغاء تنزيلات المتصفح تلقائياً وتحويلها إلى XDM'
-            : 'Auto-intercept & redirect downloads from Firefox Android & Safari iOS',
-        keywords: const [
-          'firefox',
-          'safari',
-          'browser',
-          'extension',
-          'plugin',
-          'intercept',
-          'redirect',
-          'chrome',
-          'download'
-        ],
-        accentColor: blue,
-        builder: (ctx) => ActionTile(
-          accentColor: blue,
-          icon: Icons.extension_rounded,
-          title: isRtl
-              ? 'إعداد ملحقات المتصفح (Firefox & Safari)'
-              : 'Browser Plugins (Firefox & Safari)',
-          subtitle: isRtl
-              ? 'إلغاء تنزيلات المتصفح تلقائياً وتحويلها إلى XDM'
-              : 'Auto-intercept & redirect downloads from Firefox Android & Safari iOS',
-          onTap: () => BrowserExtensionsSheet.show(ctx),
-        ),
-      ),
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'التحميلات (المحرك)' : 'Downloads (Engine)',
-        categoryIndex: 1,
-        settingTitle: L10n.of(context, 'settings_auto_resume'),
-        subtitle: L10n.of(context, 'settings_auto_resume_sub'),
-        keywords: const ['auto', 'resume', 'start', 'reconnect'],
-        accentColor: blue,
-        builder: (ctx) => SwitchTile(
-          accentColor: blue,
-          title: L10n.of(ctx, 'settings_auto_resume'),
-          subtitle: L10n.of(ctx, 'settings_auto_resume_sub'),
-          value: settings.autoStart,
-          onChanged: (val) => settings.setAutoStart(val),
-        ),
-      ),
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'التحميلات (المحرك)' : 'Downloads (Engine)',
-        categoryIndex: 1,
-        settingTitle: L10n.of(context, 'settings_max_channels'),
-        subtitle: L10n.of(context, 'settings_max_channels_sub'),
-        keywords: const ['max', 'concurrent', 'downloads', 'channels'],
-        accentColor: blue,
-        builder: (ctx) => DropdownTile<int>(
-          accentColor: blue,
-          title: L10n.of(ctx, 'settings_max_channels'),
-          subtitle: L10n.of(ctx, 'settings_max_channels_sub'),
-          value: settings.maxDownloads,
-          items: const [1, 2, 3, 5, 8],
-          batterySaverOverride: settings.batterySaverMode,
-          onChanged: (val) =>
-              val != null ? settings.setMaxDownloads(val) : null,
-        ),
-      ),
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'التحميلات (المحرك)' : 'Downloads (Engine)',
-        categoryIndex: 1,
-        settingTitle: L10n.of(context, 'settings_speed_limit'),
-        subtitle: L10n.of(context, 'settings_speed_limit_sub'),
-        keywords: const ['speed', 'limit', 'bandwidth', 'throttle', 'mb'],
-        accentColor: blue,
-        builder: (ctx) => SliderTile(
-          accentColor: blue,
-          title: L10n.of(ctx, 'settings_speed_limit'),
-          subtitle: '${settings.speedLimitMb} MB/s',
-          value: settings.speedLimitMb,
-          min: 0,
-          max: 100,
-          divisions: 100,
-          onChanged: (val) => settings.setSpeedLimit(val),
-        ),
-      ),
-
-      // Category 3: Notifications
-      _SettingSearchEntry(
-        categoryTitle:
-            isRtl ? 'الإشعارات والتنبيهات' : 'Notifications & Alerts',
-        categoryIndex: 0,
-        settingTitle: 'Global Notifications',
-        subtitle: 'Show download progress bars in system tray',
-        keywords: const [
-          'notification',
-          'alert',
-          'chime',
-          'sound',
-          'haptics',
-          'quiet'
-        ],
-        accentColor: violet,
-        builder: (ctx) => SwitchTile(
-          accentColor: violet,
-          title: 'Global Notifications',
-          subtitle: 'Show download progress bars in system tray',
-          value: settings.notificationsEnabled,
-          onChanged: (val) => settings.setNotificationsEnabled(val),
-        ),
-      ),
-
-      // Category 4: Torrent
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'التورنت (Torrent)' : 'Torrent',
-        categoryIndex: 3,
-        settingTitle: 'Enable DHT',
-        subtitle: 'Peer discovery via decentralized DHT network',
-        keywords: const [
-          'torrent',
-          'dht',
-          'upnp',
-          'nat-pmp',
-          'pex',
-          'lpd',
-          'seeding',
-          'ratio',
-          'sequential'
-        ],
-        accentColor: green,
-        builder: (ctx) => SwitchTile(
-          accentColor: green,
-          title: 'Enable DHT',
-          subtitle: 'Peer discovery via decentralized DHT network',
-          value: settings.enableDht,
-          onChanged: (val) => settings.setEnableDht(val),
-        ),
-      ),
-
-      // Category 5: Power & Performance
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'الأداء والطاقة' : 'Power & Performance',
-        categoryIndex: 5,
-        settingTitle: isRtl ? 'مراقب النظام المباشر' : 'Live System Monitors',
-        subtitle: isRtl
-            ? 'عرض تفاصيل البطارية والحرارة والأداء والشبكة مباشرة'
-            : 'Live battery, thermal, UI jank/FPS, and network telemetry',
-        keywords: const [
-          'power',
-          'performance',
-          'battery',
-          'saver',
-          'jank',
-          'thermal',
-          'isolate',
-          'threads',
-          'monitor',
-          'telemetry',
-          'fps',
-          'live',
-          'cpu',
-          'gpu'
-        ],
-        accentColor: orange,
-        builder: (ctx) => SwitchTile(
-          accentColor: orange,
-          title: 'Battery Saver Mode',
-          subtitle:
-              'Limits downloads to 1, threads to 2, and forces Classic UI mode',
-          value: settings.batterySaverMode,
-          onChanged: (val) async {
-            if (val) {
-              final confirmed = await DmxConfirmDialog.show(
-                ctx,
-                title: 'Enable Battery Saver?',
-                message:
-                    'This will limit downloads to 1, threads to 2, and force Classic UI mode.',
-                confirmLabel: 'Enable',
-                cancelLabel: 'Cancel',
-              );
-              if (confirmed != true) return;
-            }
-            settings.setBatterySaverMode(val);
-          },
-        ),
-      ),
-
-      // Category 2: Network — AdBlocker entry
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'الشبكة والأمان' : 'Network & Security',
-        categoryIndex: 2,
-        settingTitle: L10n.of(context, 'settings_update_adblock_hosts'),
-        subtitle: L10n.of(context, 'settings_enable_adblock_sub'),
-        keywords: const [
-          'adblock',
-          'ad',
-          'block',
-          'hosts',
-          'filter',
-          'easylist',
-          'tracking',
-          'update'
-        ],
-        accentColor: cyan,
-        builder: (ctx) => StatefulBuilder(
-          builder: (context, setState) => SwitchTile(
-            accentColor: cyan,
-            title: L10n.of(context, 'settings_enable_adblock'),
-            subtitle: L10n.of(context, 'settings_enable_adblock_sub'),
-            value: AdBlockerService.instance.isEnabled,
-            onChanged: (val) async {
-              await AdBlockerService.instance.setEnabled(val);
-              triggerHaptic(settings);
-              setState(() {});
-            },
-          ),
-        ),
-      ),
-
-      // Category 6: Advanced
-      _SettingSearchEntry(
-        categoryTitle: isRtl ? 'متقدم وتطوير' : 'Advanced',
-        categoryIndex: 4,
-        settingTitle: 'Enable Developer Mode',
-        subtitle: 'Unlocks advanced debugging, SSL bypass, internal logs',
-        keywords: const [
-          'developer',
-          'dev',
-          'ssl',
-          'backend',
-          'yt-dlp',
-          'schedule',
-          'backup',
-          'reset'
-        ],
-        accentColor: red,
-        builder: (ctx) => SwitchTile(
-          accentColor: red,
-          title: 'Enable Developer Mode',
-          subtitle: 'Unlocks advanced debugging, SSL bypass, internal logs',
-          value: settings.developerMode,
-          onChanged: (val) => settings.toggleDeveloperMode(),
-        ),
-      ),
-    ];
-    _cachedSearchIndex = list;
-    return list;
   }
 
   @override
@@ -698,7 +322,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
-                      height: 48,
+                      constraints: const BoxConstraints(minHeight: 48),
                       decoration: BoxDecoration(
                         color:
                             isDark ? AppTheme.surface : AppTheme.lightSurface,
@@ -767,8 +391,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 // Search Overlay Mode vs Nav Mode
                 if (_searchQuery.isNotEmpty)
                   Expanded(
-                    child: _buildSearchResultsView(context,
-                        context.read<SettingsProvider>(), isDark, isRtl),
+                    child: _buildSearchResultsView(context),
                   )
                 else
                   Expanded(
@@ -925,7 +548,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                                 cat.icon,
                                                 size: 18,
                                                 color: selected
-                                                    ? Colors.white
+                                                    ? AppTheme.inkOn(cat.color)
                                                     : cat.color,
                                               ),
                                               const SizedBox(width: 8),
@@ -933,7 +556,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                                                 cat.title,
                                                 style: TextStyle(
                                                   color: selected
-                                                      ? Colors.white
+                                                      ? AppTheme.inkOn(
+                                                          cat.color)
                                                       : cat.color,
                                                   fontFamily: 'Space Grotesk',
                                                   fontSize: 13,
@@ -965,20 +589,15 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _buildSearchResultsView(
-    BuildContext context,
-    SettingsProvider settings,
-    bool isDark,
-    bool isRtl,
-  ) {
-    final results = _buildSearchIndex(context, settings, isDark, isRtl)
+  Widget _buildSearchResultsView(BuildContext context) {
+    final results = SettingsSearchRegistry.entries(context)
         .where((e) => e.matches(_searchQuery))
         .toList();
 
     if (results.isEmpty) {
       return Padding(
         padding: const EdgeInsets.all(24.0),
-        child: EmptyStateView(
+        child: DmxEmptyState(
           icon: Icons.search_off_rounded,
           title: 'No settings found for "$_searchQuery"',
           subtitle: 'Try keywords like "threads", "schedule", or "dht".',
@@ -1015,7 +634,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       Text(
                         entry.categoryTitle.toUpperCase(),
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 1.2,
                           color: entry.accentColor,

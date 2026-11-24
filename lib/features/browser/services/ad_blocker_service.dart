@@ -11,22 +11,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'adblock_filter_updater.dart';
 import 'browser_detector.dart';
 import 'custom_adblock_store.dart';
+import 'filter_line_parser.dart';
 
 /// Centralised ad-blocking engine for the XDM browser.
-///
-/// FIX NOTES (all browser bugs):
-///   1. intervalCleanupJs now ONLY clears intervals created by known ad
-///      scripts (tracked via a whitelist), never legitimate page timers.
-///   2. CSS selectors use exact class/id matching instead of substring
-///      wildcards that matched "download", "grad", "shadow", "read", etc.
-///   3. window.open is no longer globally overridden — only popup windows
-///      targeting known ad domains are blocked.
-///   4. MutationObserver is no longer wrapped — pages retain full DOM
-///      observation capability.
-///   5. fetch/XHR interceptors use exact hostname matching instead of
-///      substring matching.
-///   6. document.createElement override removed — no longer intercepts
-///      legitimate dynamic element creation.
 class AdBlockerService {
   AdBlockerService._();
   static final AdBlockerService instance = AdBlockerService._();
@@ -47,10 +34,6 @@ class AdBlockerService {
   final ValueNotifier<int> _blockedCountNotifier = ValueNotifier<int>(0);
   final Set<String> _blockedDomains = {};
 
-  // FIX(P7): Single merged set of all blockable domains (downloaded filter
-  // lists + custom user hosts + hardcoded ad hosts) so shouldBlockUrl performs
-  // ONE Set.contains lookup + parent-domain walk instead of three separate
-  // source-specific lookups.
   Set<String> _mergedBlockedDomains = {};
 
   bool get isEnabled => _enabled;
@@ -63,7 +46,6 @@ class AdBlockerService {
     _blockedCountNotifier.value = 0;
   }
 
-  // FIX(P7): Rebuild the merged blocked-domain set from all sources.
   void _rebuildMergedBlockedDomains() {
     final merged = <String>{}
       ..addAll(AdBlockFilterUpdater().allBlockedDomains)
@@ -79,15 +61,20 @@ class AdBlockerService {
     _notifyListeners();
   }
 
-  /// Normalizes any domain or URL input into a (host, path) tuple.
+  /// Normalizes any domain or URL input into a `(host, path)` tuple.
   static (String host, String path) extractHostAndPath(String input) {
     if (input.isEmpty) return ('', '');
     var s = input.trim();
-    String path = '';
+    if (s.isEmpty) return ('', '');
+    var path = '';
     if (s.contains('://')) {
       try {
         final uri = Uri.parse(s);
-        return (uri.host.toLowerCase(), uri.path);
+        var host = uri.host.toLowerCase();
+        while (host.endsWith('.')) {
+          host = host.substring(0, host.length - 1);
+        }
+        return (host, uri.path);
       } catch (e, st) {
         LoggingService.logger('AdBlockerService')
             .warning('Operation failed', e, st);
@@ -96,7 +83,11 @@ class AdBlockerService {
     if (s.startsWith('//')) {
       try {
         final uri = Uri.parse('https:$s');
-        return (uri.host.toLowerCase(), uri.path);
+        var host = uri.host.toLowerCase();
+        while (host.endsWith('.')) {
+          host = host.substring(0, host.length - 1);
+        }
+        return (host, uri.path);
       } catch (e, st) {
         LoggingService.logger('AdBlockerService')
             .warning('Operation failed', e, st);
@@ -107,25 +98,41 @@ class AdBlockerService {
       path = s.substring(slashIdx);
       s = s.substring(0, slashIdx);
     }
-    final colonIdx = s.indexOf(':');
-    if (colonIdx != -1) {
-      s = s.substring(0, colonIdx);
+    if (s.startsWith('[')) {
+      final closeIdx = s.indexOf(']');
+      if (closeIdx != -1) {
+        s = s.substring(0, closeIdx + 1);
+      }
+    } else {
+      final colonIdx = s.indexOf(':');
+      if (colonIdx != -1) {
+        s = s.substring(0, colonIdx);
+      }
     }
-    return (s.toLowerCase(), path);
+    s = s.toLowerCase();
+    while (s.endsWith('.')) {
+      s = s.substring(0, s.length - 1);
+    }
+    return (s, path);
   }
 
+  /// Returns `true` ONLY when the user explicitly disabled Site Shield for
+  /// [domainOrUrl] (or one of its parent domains).
+  bool isUserAllowListed(String domainOrUrl) =>
+      AdBlockFilterUpdater().isUserAllowListed(domainOrUrl);
+
+  /// Returns `true` when [domainOrUrl] is in either the user allowlist or
+  /// global filter-list `@@||host^` exceptions.
   bool isAllowListed(String domainOrUrl) {
     if (domainOrUrl.isEmpty) return false;
     final (host, _) = extractHostAndPath(domainOrUrl);
     if (host.isEmpty) return false;
 
     final allowList = AdBlockFilterUpdater().allowListedDomains;
+    if (allowList.isEmpty) return false;
 
-    // Check exact match first (O(1))
     if (allowList.contains(host)) return true;
 
-    // Walk up the domain tree to check parent domains (O(depth), typically < 5)
-    // Avoids O(N) iteration over the entire allowlist (which can be 50k+ domains)
     final parts = host.split('.');
     for (var i = 1; i < parts.length - 1; i++) {
       final parent = parts.sublist(i).join('.');
@@ -183,36 +190,29 @@ class AdBlockerService {
 
   static const _lastUpdateKey = 'last_adblock_update';
 
-  /// Guards the scheduler so repeated init() calls never start it twice.
   static bool? _schedulerStarted;
 
   Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       _enabled = prefs.getBool(_prefKey) ?? true;
-      // FIX: Load persisted custom rules on startup.
       await _loadCustomRules();
-      // FIX: Initialize the custom ad-block host store so user-defined
-      // hosts are loaded from disk.
       await CustomAdBlockStore.instance.init();
-      // FIX: Initialize the filter updater to load previously downloaded
-      // domains from disk. Without this, the adblocker relies only on
-      // hardcoded hosts until the next scheduled filter update.
       await AdBlockFilterUpdater().init();
-      // Start the auto-update scheduler once. It performs the same 7-day
-      // staleness check as autoUpdateFilters() but guarded by a single
-      // in-flight completer, so we start ONLY this path to avoid the
-      // double-download that running both would cause.
       if (_schedulerStarted != true) {
         _schedulerStarted = true;
         AdBlockFilterUpdater().startAutoUpdateScheduler(
           onUpdated: () {
+            SharedPreferences.getInstance().then((p) {
+              p.setInt(_lastUpdateKey, DateTime.now().millisecondsSinceEpoch);
+            }).catchError((_) {});
             bumpGen();
             refresh();
           },
         );
+      } else {
+        await autoUpdateFilters();
       }
-      await autoUpdateFilters();
     } catch (e) {
       _log.warning('AdBlocker init error: $e');
       _enabled = false;
@@ -233,13 +233,13 @@ class AdBlockerService {
         _log.info(
             'AdBlock filters ${hostCount == 0 ? "empty (0 hosts)" : "older than 7 days"}, running background update...');
         unawaited(
-          updateFilters(force: true).then((success) async {
+          updateFilters(force: false).then((success) async {
             if (success) {
               await prefs.setInt(
                   _lastUpdateKey, DateTime.now().millisecondsSinceEpoch);
               refresh();
             }
-          }).catchError((e) {
+          }).catchError((Object e) {
             _log.warning(
                 'Background filter update failed (keeping existing filters): $e');
           }),
@@ -291,9 +291,6 @@ class AdBlockerService {
   Future<bool> updateFilters({bool force = false}) async {
     try {
       await AdBlockFilterUpdater().updateIfNeeded(force: force);
-      // Bump the generation counter so _rebuildContentBlockers() actually
-      // regenerates the native iOS/macOS content blockers after a filter
-      // update (without this, the _lastBuiltGen guard skipped the rebuild).
       bumpGen();
       _rebuildMergedBlockedDomains();
       _rebuildContentBlockers();
@@ -311,7 +308,10 @@ class AdBlockerService {
     if (url == null || url.isEmpty) return false;
     try {
       final host = Uri.parse(url).host.toLowerCase();
-      return host.contains('youtube.com') || host.contains('youtu.be');
+      return host == 'youtube.com' ||
+          host.endsWith('.youtube.com') ||
+          host == 'youtu.be' ||
+          host.endsWith('.youtu.be');
     } catch (e, st) {
       LoggingService.logger('AdBlockerService')
           .warning('Operation failed with fallback', e, st);
@@ -356,13 +356,11 @@ class AdBlockerService {
   }
   
   function removeAds(root) {
-    if (!root) return;
+    if (!root || !root.querySelectorAll) return;
     adSelectors.forEach(sel => {
       try {
         root.querySelectorAll(sel).forEach(el => {
           if (isDownloadElement(el)) return;
-          // Bait elements like adsbygoogle should not be removed from DOM
-          // to prevent triggering site anti-adblock detection that hides download buttons
           if (el.classList.contains('adsbygoogle') || el.tagName.toLowerCase() === 'ins') {
             el.style.setProperty('display', 'none', 'important');
             return;
@@ -375,55 +373,61 @@ class AdBlockerService {
   
   removeAds(document);
   
-  const observer = new MutationObserver(mutations => {
-    mutations.forEach(m => {
-      m.addedNodes.forEach(node => {
-        if (node.nodeType === 1) removeAds(node);
+  var observeTarget = document.body || document.documentElement;
+  if (observeTarget) {
+    const observer = new MutationObserver(mutations => {
+      mutations.forEach(m => {
+        m.addedNodes.forEach(node => {
+          if (node.nodeType === 1) removeAds(node);
+        });
       });
     });
-  });
-  
-  observer.observe(document.body || document.documentElement, {
-    childList: true,
-    subtree: true
-  });
+    observer.observe(observeTarget, {
+      childList: true,
+      subtree: true
+    });
+  }
 })();
 ''';
 
-  /// Compiled regex cache for pattern matching.
-  // FIX(B4): Use a bounded LRU cache (remove-on-access map).
-  // Caps at 500 entries and evicts the oldest 250 to prevent unbounded growth.
+  /// Compiled regex cache for pattern matching (bounded LRU, eviction-safe).
   static const int _maxCompiledPatterns = 500;
   static const int _evictCompiledPatternsCount = 250;
   final Map<String, RegExp> _compiledPatterns = <String, RegExp>{};
 
+  static final RegExp _nestedQuantifierReDoS = RegExp(
+    r'\((?:[^()\\]|\\.)*(?:[+*]|\{\d+,?\d*\})(?:[^()\\]|\\.)*\)\s*(?:[+*?]|\{\d+,?\d*\})',
+  );
+  static final RegExp _adjacentGreedyWildcards = RegExp(
+    r'(?:\.\*|\.\+)\s*(?:\.\*|\.\+)',
+  );
+
+  /// Checks whether [pattern] is safe from catastrophic regex backtracking.
+  static bool isSafeRegexPattern(String pattern) {
+    if (pattern.isEmpty || pattern.length > 200) return false;
+    if ('*'.allMatches(pattern).length > 10) return false;
+    if (_nestedQuantifierReDoS.hasMatch(pattern)) return false;
+    if (_adjacentGreedyWildcards.hasMatch(pattern)) return false;
+    return true;
+  }
+
   RegExp? _compilePatternCached(String pattern) {
-    // FIX P1-11: ReDoS guard — reject overly long or nested-quantifier patterns
-    // that cause catastrophic backtracking on hasMatch (e.g., (a+)+$).
-    if (pattern.length > 200) {
+    if (!isSafeRegexPattern(pattern)) {
       LoggingService.logger('AdBlockerService')
-          .warning('Regex pattern too long (${pattern.length}), skipping');
-      return null;
-    }
-    if ('*'.allMatches(pattern).length > 10) {
-      LoggingService.logger('AdBlockerService')
-          .warning('Regex pattern too many wildcards, skipping: $pattern');
-      return null;
-    }
-    if (RegExp(r'\(\s*[^)]*[+*]\s*\)\s*[+*]').hasMatch(pattern)) {
-      LoggingService.logger('AdBlockerService')
-          .warning('Potential ReDoS pattern rejected: $pattern');
+          .warning('Unsafe or overly complex regex pattern rejected: $pattern');
       return null;
     }
     final cached = _compiledPatterns.remove(pattern);
     if (cached != null) {
-      // Refresh LRU position by re-inserting at the end.
       _compiledPatterns[pattern] = cached;
       return cached;
     }
     if (_compiledPatterns.length >= _maxCompiledPatterns) {
-      final keys = _compiledPatterns.keys.take(_evictCompiledPatternsCount);
-      for (final k in keys) {
+      // Materialize `.toList()` before mutating `_compiledPatterns` to avoid
+      // ConcurrentModificationError during eviction!
+      final keysToEvict =
+          _compiledPatterns.keys.take(_evictCompiledPatternsCount).toList();
+      for (final k in keysToEvict) {
         _compiledPatterns.remove(k);
       }
     }
@@ -453,7 +457,7 @@ class AdBlockerService {
     return false;
   }
 
-  /// Unblocks page scroll (injected at document_start).
+  /// Unblocks page scroll (injected at document_start / load).
   static const String scrollUnblockJs = '''
 (function() {
   try {
@@ -467,14 +471,12 @@ class AdBlockerService {
   int _lastDomainsGen = -1;
 
   /// JSON-encoded list of ad domains for dynamic blocking setup.
-  /// Cached per generation to avoid expensive JSON encoding on widget rebuilds.
   String get dynamicDomainsJson {
     if (_cachedDynamicDomainsJson != null &&
         _lastDomainsGen == _contentBlockerGen) {
       return _cachedDynamicDomainsJson!;
     }
     final custom = CustomAdBlockStore.instance.hosts;
-    // Cap at 2000 downloaded domains to keep the injected JS payload manageable.
     final filterDomains = AdBlockFilterUpdater().allBlockedDomains.take(2000);
     final all = <String>{...custom, ...filterDomains}.toList();
     _cachedDynamicDomainsJson = jsonEncode(all);
@@ -505,7 +507,6 @@ class AdBlockerService {
   }
 
   // ── Custom rules ─────────────────────────────────────────────────────────
-  /// User-defined CSS/JS rules (e.g. "#my-ad { display:none }").
   static const _customRulesKey = 'adblock_custom_rules';
   final List<String> _customRules = [];
 
@@ -514,7 +515,10 @@ class AdBlockerService {
   Future<void> _loadCustomRules() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _customRules.addAll(prefs.getStringList(_customRulesKey) ?? []);
+      final saved = prefs.getStringList(_customRulesKey) ?? [];
+      _customRules
+        ..clear()
+        ..addAll(saved);
     } catch (e) {
       _log.warning('Failed to load custom rules: $e');
     }
@@ -545,7 +549,6 @@ class AdBlockerService {
   }
 
   // ── URL blocking decision ─────────────────────────────────────────────────
-  /// Known ad hostnames for shouldBlockUrl checks.
   static const _adHostnames = <String>{
     'doubleclick.net',
     'googlesyndication.com',
@@ -603,13 +606,17 @@ class AdBlockerService {
   /// Returns the registrable base domain (e.g., example.com for sub.m.example.com).
   static String getRegistrableDomain(String host) {
     if (host.isEmpty) return '';
-    final lower = host.toLowerCase();
+    var lower = host.toLowerCase();
+    while (lower.endsWith('.')) {
+      lower = lower.substring(0, lower.length - 1);
+    }
     final parts = lower.split('.');
     if (parts.length <= 2) return lower;
 
     const twoPartTlds = {
-      'co.uk', 'com.au', 'co.nz', 'co.za', 'com.br', 'co.jp', 'com.tw',
-      'com.mx', 'com.tr', 'co.in', 'net.au', 'org.uk', 'gov.uk', 'ac.uk',
+      'co.uk', 'com.au', 'co.nz', 'co.za', 'com.br', 'com.jp', 'com.tw',
+      'com.mx', 'com.tr', 'com.in', 'net.au', 'org.uk', 'gov.uk', 'ac.uk',
+      'co.jp', 'co.in', 'co.kr',
     };
     final lastTwo = '${parts[parts.length - 2]}.${parts.last}';
     if (twoPartTlds.contains(lastTwo) && parts.length >= 3) {
@@ -633,16 +640,28 @@ class AdBlockerService {
   }
 
   /// Returns true if [url] should be blocked by the ad blocker.
-  bool shouldBlockUrl(String url) {
+  /// When [pageUrl] is supplied and the user disabled Site Shield for [pageUrl],
+  /// returns `false` immediately.
+  bool shouldBlockUrl(String url, {String? pageUrl}) {
     if (!_enabled || url.isEmpty) return false;
     try {
+      if (pageUrl != null && pageUrl.isNotEmpty && isUserAllowListed(pageUrl)) {
+        return false;
+      }
+
       final (host, path) = extractHostAndPath(url);
       if (host.isEmpty) return false;
 
       if (isAllowListed(host)) return false;
 
-      final customStore = CustomAdBlockStore.instance;
+      final updater = AdBlockFilterUpdater();
+      if (pageUrl != null &&
+          pageUrl.isNotEmpty &&
+          updater.isResourceExcepted(host, pageHost: pageUrl)) {
+        return false;
+      }
 
+      final customStore = CustomAdBlockStore.instance;
       if (customStore.useCustomOnly) {
         if (customStore.contains(host)) {
           _recordBlocked(host);
@@ -662,7 +681,7 @@ class AdBlockerService {
         return true;
       }
 
-      // 2. Merged blocked domains (50k+ domains) - O(1) set lookup + parent domain walk
+      // 2. Merged blocked domains (downloaded + custom + static) + parent walk
       if (_mergedBlockedDomains.contains(host)) {
         _recordBlocked(host);
         return true;
@@ -676,8 +695,16 @@ class AdBlockerService {
         }
       }
 
-      // 3. Path patterns evaluated LAST, only after domain checks passed
-      if (AdBlockFilterUpdater().matchesUrlPath(path)) {
+      // 3. Site-scoped `$domain=` network block rules
+      if (pageUrl != null &&
+          pageUrl.isNotEmpty &&
+          updater.isDomainScopedBlocked(host, pageHost: pageUrl)) {
+        _recordBlocked(host);
+        return true;
+      }
+
+      // 4. Path patterns evaluated LAST, only after domain checks passed
+      if (updater.matchesUrlPath(path)) {
         _recordBlocked(host);
         return true;
       }
@@ -709,24 +736,34 @@ class AdBlockerService {
     _blockedCountNotifier.value++;
   }
 
-  // ─────────────────────────────────────────────────────────────────────
-  // FIX #2: CSS rules use EXACT selectors instead of substring wildcards.
-  //
-  // OLD (BROKEN): [class*="ad-"], [id*="ad"]
-  //   → matched "download-btn", "grad-overlay", "shadow-layer",
-  //     "read-more", "loading-spinner", "header-ad", etc.
-  //
-  // NEW: Exact class names and specific known ad container IDs only.
-  // ─────────────────────────────────────────────────────────────────────
+  // ── Cosmetic CSS rules ────────────────────────────────────────────────────
   String get cssRules => _buildCssRules();
+
+  static String _chunkedCssBlocks(Iterable<String> selectors,
+      {int chunkSize = 25}) {
+    final buf = StringBuffer();
+    final batch = <String>[];
+    for (final sel in selectors) {
+      batch.add(sel);
+      if (batch.length >= chunkSize) {
+        buf
+          ..write(batch.join(',\n'))
+          ..writeln(' {\n  display: none !important;\n}');
+        batch.clear();
+      }
+    }
+    if (batch.isNotEmpty) {
+      buf
+        ..write(batch.join(',\n'))
+        ..writeln(' {\n  display: none !important;\n}');
+    }
+    return buf.toString();
+  }
 
   String _buildCssRules() {
     if (!_enabled) return '';
 
-    // Only block KNOWN ad container classes/IDs — never use substring
-    // wildcards like [class*="ad"] which match "download", "grad", etc.
-    final blockedSelectors = <String>[
-      // Known ad network containers (exact match)
+    const blockedSelectors = <String>[
       '.adsbygoogle',
       '.ad-container',
       '.ad-wrapper',
@@ -756,7 +793,6 @@ class AdBlockerService {
       '.rectangle-ad',
       '.native-ad',
       '.in-feed-ad',
-      // Known ad IDs (exact match)
       '#ad-container',
       '#ad-wrapper',
       '#ad-banner',
@@ -772,7 +808,6 @@ class AdBlockerService {
       '#overlay-ad',
       '#floating-ad',
       '#sticky-ad',
-      // YouTube specific
       'ytd-ad-slot-renderer',
       'ytd-promoted-sparkles-web-renderer',
       'ytd-merch-shelf-renderer',
@@ -801,13 +836,11 @@ class AdBlockerService {
       '.ytp-suggested-action-badge',
       'tp-yt-paper-dialog:has(yt-mealbar-promo-renderer)',
       'ytd-rich-section-renderer:has(ytd-ad-slot-renderer)',
-      // Streaming sites
       '[class*="ad-player-overlay"]',
       '[class*="pre-roll"]',
       '[class*="preroll"]',
       '[class*="midroll"]',
       '[class*="skip-ad"]',
-      // Cookie/newsletter popups
       '.cookie-consent',
       '.cookie-banner',
       '.newsletter-popup',
@@ -817,7 +850,6 @@ class AdBlockerService {
       '.exit-popup',
       '.welcome-ad',
       '.splash-ad',
-      // Anti-adblock overlays
       '.adblock-warning',
       '.adblock-overlay',
       '.adblock-modal',
@@ -831,22 +863,9 @@ class AdBlockerService {
       '#antiadblock',
     ];
 
-    // Custom user-defined CSS rules (e.g. element-picker rules) appended so
-    // they apply on every page load.
     final customCss = _customRules.join('\n');
-
-    final selectorBlock = blockedSelectors.join(',\n');
-    // Fix #13: Use display:none instead of visibility:hidden.
-    // visibility:hidden keeps elements in the layout flow (they still occupy
-    // space), and ad scripts can detect it. display:none is the standard used
-    // by uBlock Origin, AdGuard, and all major ad blockers.
-    return '''
-$selectorBlock {
-  display: none !important;
-}
-$customCss
-$downloadProtectionCss
-''';
+    final blocks = _chunkedCssBlocks(blockedSelectors);
+    return '$blocks$customCss\n$downloadProtectionCss';
   }
 
   /// High-priority CSS protection rules to ensure legitimate download buttons
@@ -893,10 +912,6 @@ $downloadProtectionCss
 }
 ''';
 
-  // ─────────────────────────────────────────────────────────────────────
-  // FIX #3: earlyJs — no longer globally overrides window.open or
-  // document.createElement. Only blocks popups targeting known ad domains.
-  // ─────────────────────────────────────────────────────────────────────
   String get earlyJs => _buildEarlyJs();
 
   String _buildEarlyJs() {
@@ -907,9 +922,6 @@ $downloadProtectionCss
   if (window.__xdmAdBlockEarly) return;
   window.__xdmAdBlockEarly = true;
 
-
-
-  // Intercept window.open popup requests ONLY for known ad URLs (BUG A3)
   var _origOpen = window.open;
   window.open = function(url, name, features) {
     if (url && typeof url === 'string' && url.trim() !== '' && url !== 'about:blank') {
@@ -930,24 +942,10 @@ $downloadProtectionCss
     }
     return _origOpen.call(window, url, name, features);
   };
-
-  // FIX #6: Do NOT override document.createElement.
-  // The old version intercepted ALL element creation, breaking pages
-  // that dynamically create download buttons.
-
-  // Do NOT override setInterval/setTimeout — scanning callback source
-  // for patterns like 'ad' is too broad. The word 'ad' appears in
-  // 'download', 'load', 'ready', 'upload', etc. and kills legitimate
-  // countdown timers like the one on liteapks.com.
-  // intervalCleanupJs is effectively a no-op (clears empty list).
 })();
 ''';
   }
 
-  // ─────────────────────────────────────────────────────────────────────
-  // FIX #4: antiDetectJs — no longer wraps MutationObserver.
-  // FIX #5: fetch/XHR interceptors use exact hostname matching.
-  // ─────────────────────────────────────────────────────────────────────
   String get antiDetectJs => _buildAntiDetectJs();
 
   String _buildAntiDetectJs() {
@@ -979,10 +977,6 @@ $downloadProtectionCss
     'undertone.com', 'viglink.com', 'xad.com', 'yieldmo.com', 'zedo.com'
   ];
 
-  // FIX #5: Exact hostname check instead of substring match.
-  // Old code: url.indexOf('adnxs.com') !== -1
-  //   → blocked "https://my-adnxs.com-backup.example.com/api/data"
-  // New code: checks if the hostname IS the ad domain or a subdomain of it.
   function _isAdUrl(url) {
     if (!url || typeof url !== 'string') return false;
     try {
@@ -990,7 +984,6 @@ $downloadProtectionCss
       var host = u.hostname.toLowerCase();
       for (var i = 0; i < _adDomains.length; i++) {
         var d = _adDomains[i];
-        // Exact match or subdomain match
         if (host === d || host.endsWith('.' + d)) {
           return true;
         }
@@ -999,21 +992,21 @@ $downloadProtectionCss
     return false;
   }
 
-  // FIX #5: Intercept fetch — only block requests to exact ad domains
   var _origFetch = window.fetch;
-  window.fetch = function(input, init) {
-    var url = (typeof input === 'string') ? input : (input && input.url) || '';
-    if (_isAdUrl(url)) {
-      return Promise.resolve(new Response('', {
-        status: 200,
-        statusText: 'OK',
-        headers: { 'Content-Type': 'text/plain' }
-      }));
-    }
-    return _origFetch.apply(window, arguments);
-  };
+  if (typeof _origFetch === 'function') {
+    window.fetch = function(input, init) {
+      var url = (typeof input === 'string') ? input : (input && input.url) || '';
+      if (_isAdUrl(url)) {
+        return Promise.resolve(new Response('', {
+          status: 200,
+          statusText: 'OK',
+          headers: { 'Content-Type': 'text/plain' }
+        }));
+      }
+      return _origFetch.apply(window, arguments);
+    };
+  }
 
-  // FIX #5: Intercept XHR — only block requests to exact ad domains
   var _origOpen = XMLHttpRequest.prototype.open;
   var _origSend = XMLHttpRequest.prototype.send;
 
@@ -1049,11 +1042,6 @@ $downloadProtectionCss
     return _origSend.apply(this, arguments);
   };
 
-  // FIX #4: Do NOT wrap MutationObserver.
-  // The old version filtered DOM mutations, breaking SPAs that rely on
-  // MutationObserver for UI updates, download button rendering, etc.
-
-  // Fake ad SDK globals so anti-adblock scripts think ads loaded.
   try {
     if (!window.adsbygoogle) {
       window.adsbygoogle = [];
@@ -1108,59 +1096,163 @@ $downloadProtectionCss
 ''';
   }
 
-  // ─────────────────────────────────────────────────────────────────────
-  // FIX #3: scriptletJs — implements common uBlock/AdGuard scriptlets.
-  // Filter lists (##+js rules) were previously parsed but never executed.
-  // ─────────────────────────────────────────────────────────────────────
-  String get scriptletJs => _buildScriptletJs();
+  // ── Scriptlet engine & argument sandboxing ────────────────────────────────
+  static final RegExp _validScriptletTargetRegex = RegExp(
+    r'^[a-zA-Z_$][a-zA-Z0-9_$]*(?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)*$',
+  );
 
-  String _buildScriptletJs() {
+  /// Validates that [target] is a clean JS property chain and never touches
+  /// prototype-pollution vectors (`__proto__`, `prototype`, `constructor`).
+  static bool isValidScriptletTarget(String target) {
+    final trimmed = target.trim();
+    if (trimmed.isEmpty || trimmed.length > 150) return false;
+    if (!_validScriptletTargetRegex.hasMatch(trimmed)) return false;
+    for (final part in trimmed.split('.')) {
+      if (part == '__proto__' ||
+          part == 'prototype' ||
+          part == 'constructor') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Splits a uBlock/AdGuard scriptlet rule into `[name, ...args]` while
+  /// respecting `\,` escaped commas and quoted string arguments.
+  static List<String> splitScriptletArgs(String rule) {
+    final out = <String>[];
+    final buf = StringBuffer();
+    int? quote;
+    var escaped = false;
+    for (var i = 0; i < rule.length; i++) {
+      final c = rule.codeUnitAt(i);
+      if (escaped) {
+        if (c != 44) {
+          buf.writeCharCode(92);
+        }
+        buf.writeCharCode(c);
+        escaped = false;
+        continue;
+      }
+      if (c == 92) {
+        escaped = true;
+        continue;
+      }
+      if (quote != null) {
+        buf.writeCharCode(c);
+        if (c == quote) quote = null;
+        continue;
+      }
+      if (c == 34 || c == 39) {
+        quote = c;
+        buf.writeCharCode(c);
+      } else if (c == 44) {
+        // ','
+        out.add(buf.toString().trim());
+        buf.clear();
+      } else {
+        buf.writeCharCode(c);
+      }
+    }
+    final tail = buf.toString().trim();
+    if (tail.isNotEmpty || out.isNotEmpty) {
+      out.add(tail);
+    }
+    return out;
+  }
+
+  String get scriptletJs => _buildScriptletJsFromSet(
+        AdBlockFilterUpdater().scriptletRules,
+      );
+
+  /// Builds active global + site-specific scriptlet JS for [url].
+  /// Returns `''` when disabled or when Site Shield is turned off for [url].
+  String scriptletJsForUrl(String url) {
     if (!_enabled) return '';
+    if (url.isNotEmpty && isUserAllowListed(url)) return '';
+    final rules = AdBlockFilterUpdater().scriptletRulesForHost(url);
+    return _buildScriptletJsFromSet(rules);
+  }
 
-    final parsedRules = AdBlockFilterUpdater().scriptletRules;
-    if (parsedRules.isEmpty) return '';
+  String _buildScriptletJsFromSet(Set<String> parsedRules) {
+    if (!_enabled || parsedRules.isEmpty) return '';
 
     final calls = <String>[];
-    for (final rule in parsedRules.take(100)) {
-      final parts = rule.split(',').map((s) => s.trim()).toList();
-      if (parts.isEmpty) continue;
+    for (final rule in parsedRules.take(150)) {
+      final parts = splitScriptletArgs(rule);
+      if (parts.isEmpty || parts[0].isEmpty) continue;
       final name = parts[0].toLowerCase();
       final args = parts.sublist(1);
       String? call;
       switch (name) {
         case 'abort-on-property-read':
+        case 'aopr':
         case 'aopw':
-          if (args.isNotEmpty) call = '_xdmAbortOnRead(${_jsStr(args[0])});';
+          if (args.isNotEmpty && isValidScriptletTarget(args[0])) {
+            call = '_xdmAbortOnRead(${_jsStr(args[0])});';
+          }
           break;
         case 'abort-on-property-write':
         case 'aopb':
-          if (args.isNotEmpty) call = '_xdmAbortOnWrite(${_jsStr(args[0])});';
+          if (args.isNotEmpty && isValidScriptletTarget(args[0])) {
+            call = '_xdmAbortOnWrite(${_jsStr(args[0])});';
+          }
           break;
         case 'set-constant':
-          if (args.length >= 2) {
-            call =
-                '_xdmSetConstant(${_jsStr(args[0])}, ${_jsConstant(args[1])});';
+        case 'set':
+          if (args.length >= 2 && isValidScriptletTarget(args[0])) {
+            final jsConst = _jsConstant(args[1]);
+            if (jsConst != null) {
+              call = '_xdmSetConstant(${_jsStr(args[0])}, $jsConst);';
+            }
           }
           break;
         case 'no-settimeout-if':
-          if (args.isNotEmpty) call = '_xdmNoTimeoutIf(${_jsStr(args[0])});';
+        case 'nostif':
+        case 'settimeout-defuser':
+          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 200) {
+            call = '_xdmNoTimeoutIf(${_jsStr(args[0])});';
+          }
+          break;
+        case 'no-setinterval-if':
+        case 'nosi':
+        case 'nosiif':
+          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 200) {
+            call = '_xdmNoIntervalIf(${_jsStr(args[0])});';
+          }
           break;
         case 'addeventlistener-defuser':
-          if (args.length >= 2) {
-            call =
-                '_xdmDefuseListener(${_jsStr(args[0])}, ${_jsStr(args[1])});';
+        case 'aeld':
+          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 120) {
+            final pattern = args.length >= 2 ? args[1] : '';
+            if (pattern.length <= 200) {
+              call = '_xdmDefuseListener(${_jsStr(args[0])}, ${_jsStr(pattern)});';
+            }
           }
           break;
         case 'json-prune':
           if (args.isNotEmpty) {
-            call = '_xdmJsonPrune(${_jsStr(args.join(' '))});';
+            final joined = args.join(' ').trim();
+            if (joined.isNotEmpty && joined.length <= 200) {
+              call = '_xdmJsonPrune(${_jsStr(joined)});';
+            }
           }
           break;
         case 'noeval':
+        case 'noeval-if':
           call = '_xdmNoEval();';
           break;
         case 'prevent-fetch':
-          if (args.isNotEmpty) call = '_xdmPreventFetch(${_jsStr(args[0])});';
+        case 'no-fetch-if':
+          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 200) {
+            call = '_xdmPreventFetch(${_jsStr(args[0])});';
+          }
+          break;
+        case 'no-xhr-if':
+        case 'prevent-xhr':
+          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 200) {
+            call = '_xdmPreventXhr(${_jsStr(args[0])});';
+          }
           break;
       }
       if (call != null) calls.add(call);
@@ -1171,18 +1263,42 @@ $downloadProtectionCss
     return '$_scriptletPreamble  $callsJs\n})();\n';
   }
 
-  // The raw preamble is stored in a separate field so the interpolated
-  // final return string can reference it without triggering the
-  // prefer_adjacent_string_concatenation lint.
   static const String _scriptletPreamble = r'''(function() {
   if (window.__xdmScriptlets) return;
   window.__xdmScriptlets = true;
 
-  // ── Scriptlet runtime helpers ─────────────────────────────────────────
+  var _FORBIDDEN_KEYS = { '__proto__': true, 'prototype': true, 'constructor': true };
+
+  function _xdmSafeParts(prop) {
+    if (!prop || typeof prop !== 'string') return null;
+    var parts = prop.split('.');
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i] || _FORBIDDEN_KEYS[parts[i]]) return null;
+    }
+    return parts;
+  }
+
+  function _xdmToRegExp(pattern) {
+    if (!pattern || typeof pattern !== 'string' || pattern.length > 200) return null;
+    try {
+      if (pattern.length >= 2 && pattern.charAt(0) === '/') {
+        var lastSlash = pattern.lastIndexOf('/');
+        if (lastSlash > 0) {
+          var body = pattern.slice(1, lastSlash);
+          var flags = pattern.slice(lastSlash + 1).replace(/[^gimsuy]/g, '');
+          return new RegExp(body, flags);
+        }
+      }
+      return new RegExp(pattern);
+    } catch(e) {
+      return null;
+    }
+  }
 
   function _xdmAbortOnRead(prop) {
     try {
-      var parts = prop.split('.');
+      var parts = _xdmSafeParts(prop);
+      if (!parts) return;
       var obj = window;
       for (var i = 0; i < parts.length - 1; i++) {
         obj = obj[parts[i]];
@@ -1198,7 +1314,8 @@ $downloadProtectionCss
 
   function _xdmAbortOnWrite(prop) {
     try {
-      var parts = prop.split('.');
+      var parts = _xdmSafeParts(prop);
+      if (!parts) return;
       var obj = window;
       for (var i = 0; i < parts.length - 1; i++) {
         obj = obj[parts[i]];
@@ -1215,24 +1332,28 @@ $downloadProtectionCss
 
   function _xdmSetConstant(prop, val) {
     try {
-      var parts = prop.split('.');
+      var parts = _xdmSafeParts(prop);
+      if (!parts) return;
       var obj = window;
       for (var i = 0; i < parts.length - 1; i++) {
-        if (!obj[parts[i]]) obj[parts[i]] = {};
+        if (!obj[parts[i]] || typeof obj[parts[i]] !== 'object') {
+          obj[parts[i]] = {};
+        }
         obj = obj[parts[i]];
       }
       var last = parts[parts.length - 1];
       Object.defineProperty(obj, last, {
         get: function() { return val; },
         set: function() {},
-        configurable: false
+        configurable: true
       });
     } catch(e) {}
   }
 
   function _xdmNoTimeoutIf(pattern) {
     try {
-      var re = new RegExp(pattern);
+      var re = _xdmToRegExp(pattern);
+      if (!re) return;
       var orig = window.setTimeout;
       window.setTimeout = function(fn, delay) {
         var src = (typeof fn === 'function') ? fn.toString() : String(fn);
@@ -1242,14 +1363,30 @@ $downloadProtectionCss
     } catch(e) {}
   }
 
+  function _xdmNoIntervalIf(pattern) {
+    try {
+      var re = _xdmToRegExp(pattern);
+      if (!re) return;
+      var orig = window.setInterval;
+      window.setInterval = function(fn, delay) {
+        var src = (typeof fn === 'function') ? fn.toString() : String(fn);
+        if (re.test(src)) return 0;
+        return orig.apply(window, arguments);
+      };
+    } catch(e) {}
+  }
+
   function _xdmDefuseListener(eventName, pattern) {
     try {
-      var re = new RegExp(pattern);
+      var typeRe = eventName ? _xdmToRegExp(eventName) : null;
+      var fnRe = pattern ? _xdmToRegExp(pattern) : null;
       var origAdd = EventTarget.prototype.addEventListener;
       EventTarget.prototype.addEventListener = function(type, fn) {
-        if (type === eventName) {
+        var typeMatches = !typeRe || type === eventName || typeRe.test(String(type));
+        if (typeMatches) {
+          if (!fnRe) return;
           var src = (typeof fn === 'function') ? fn.toString() : String(fn);
-          if (re.test(src)) return;
+          if (fnRe.test(src)) return;
         }
         return origAdd.apply(this, arguments);
       };
@@ -1258,19 +1395,23 @@ $downloadProtectionCss
 
   function _xdmJsonPrune(keysStr) {
     try {
-      var keys = keysStr.split(/\s+/).filter(Boolean);
+      var keys = keysStr.split(/\s+/).filter(Boolean).filter(function(k) { return !_FORBIDDEN_KEYS[k]; });
+      if (!keys.length) return;
       var origParse = JSON.parse;
       JSON.parse = function(text) {
         var obj = origParse.apply(this, arguments);
-        function prune(o) {
-          if (!o || typeof o !== 'object') return o;
-          keys.forEach(function(k) { delete o[k]; });
-          Object.values(o).forEach(function(v) {
-            if (v && typeof v === 'object') prune(v);
-          });
+        function prune(o, depth) {
+          if (!o || typeof o !== 'object' || depth > 12) return o;
+          for (var i = 0; i < keys.length; i++) {
+            delete o[keys[i]];
+          }
+          var vals = Object.values(o);
+          for (var j = 0; j < vals.length; j++) {
+            if (vals[j] && typeof vals[j] === 'object') prune(vals[j], depth + 1);
+          }
           return o;
         }
-        return prune(obj);
+        return prune(obj, 0);
       };
     } catch(e) {}
   }
@@ -1281,7 +1422,8 @@ $downloadProtectionCss
 
   function _xdmPreventFetch(pattern) {
     try {
-      var re = new RegExp(pattern);
+      var re = _xdmToRegExp(pattern);
+      if (!re || typeof window.fetch !== 'function') return;
       var origFetch = window.fetch;
       window.fetch = function(input) {
         var url = (typeof input === 'string') ? input : (input && input.url) || '';
@@ -1293,12 +1435,30 @@ $downloadProtectionCss
     } catch(e) {}
   }
 
+  function _xdmPreventXhr(pattern) {
+    try {
+      var re = _xdmToRegExp(pattern);
+      if (!re) return;
+      var origOpen = XMLHttpRequest.prototype.open;
+      var origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__xdmScriptletBlocked = re.test(String(url || ''));
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function() {
+        if (this.__xdmScriptletBlocked) return;
+        return origSend.apply(this, arguments);
+      };
+    } catch(e) {}
+  }
+
 ''';
 
   String _jsStr(String s) => jsonEncode(s);
 
-  String _jsConstant(String val) {
-    switch (val.toLowerCase()) {
+  String? _jsConstant(String val) {
+    final trimmed = val.trim();
+    switch (trimmed.toLowerCase()) {
       case 'true':
         return 'true';
       case 'false':
@@ -1307,25 +1467,43 @@ $downloadProtectionCss
         return 'null';
       case 'undefined':
         return 'undefined';
+      case 'emptyobj':
+        return '{}';
+      case 'emptyarr':
+        return '[]';
       case 'noopfunc':
+        return 'function(){}';
       case 'truefunc':
         return 'function(){return true;}';
       case 'falsefunc':
         return 'function(){return false;}';
+      case "''":
+      case '""':
+        return '""';
       default:
-        final n = num.tryParse(val);
-        if (n != null) return n.toString();
-        return jsonEncode(val);
+        final n = num.tryParse(trimmed);
+        if (n != null && n.isFinite) return n.toString();
+        if (trimmed.length >= 2 &&
+            ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+                (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
+          final inner = trimmed.substring(1, trimmed.length - 1);
+          return jsonEncode(inner);
+        }
+        if (trimmed.length <= 100 &&
+            !trimmed.contains(';') &&
+            !trimmed.contains('(') &&
+            !trimmed.contains(')') &&
+            !trimmed.contains('`')) {
+          return jsonEncode(trimmed);
+        }
+        return null;
     }
   }
 
-  // ─────────────────────────────────────────────────────────────────────
-  // Native ContentBlockers for WebView-level blocking
-  // ─────────────────────────────────────────────────────────────────────
+  // ── Native ContentBlockers for WebView-level blocking ────────────────────
   List<ContentBlocker> _buildContentBlockers() {
     if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
       final blockers = <ContentBlocker>[
-        // DoubleClick / Google Ads
         ContentBlocker(
           trigger: ContentBlockerTrigger(
             urlFilter: '.*doubleclick\\.net.*',
@@ -1355,7 +1533,6 @@ $downloadProtectionCss
               ContentBlockerTrigger(urlFilter: '.*google-analytics\\.com.*'),
           action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
         ),
-        // Major Ad Networks
         ContentBlocker(
           trigger: ContentBlockerTrigger(urlFilter: '.*adnxs\\.com.*'),
           action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
@@ -1396,7 +1573,6 @@ $downloadProtectionCss
           trigger: ContentBlockerTrigger(urlFilter: '.*adform\\.net.*'),
           action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
         ),
-        // Popup / Redirect Ad Networks
         ContentBlocker(
           trigger: ContentBlockerTrigger(urlFilter: '.*popads\\.net.*'),
           action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
@@ -1474,7 +1650,6 @@ $downloadProtectionCss
           trigger: ContentBlockerTrigger(urlFilter: '.*adskeeper\\.com.*'),
           action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
         ),
-        // Tracking / Analytics
         ContentBlocker(
           trigger:
               ContentBlockerTrigger(urlFilter: '.*scorecardresearch\\.com.*'),
@@ -1510,7 +1685,6 @@ $downloadProtectionCss
         ),
       ];
 
-      // Add downloaded domains to native blockers (limit to 2500 high-priority domains to maintain engine performance)
       final downloadedDomains = AdBlockFilterUpdater().allBlockedDomains;
       for (final domain in downloadedDomains.take(2500)) {
         blockers.add(
@@ -1527,20 +1701,12 @@ $downloadProtectionCss
     return [];
   }
 
-  // JS injected at page start to clear leftover ad intervals. Per the FIX
-  // notes on the setInterval overrides (see earlyJs below), the cleanup list
-  // is now empty — the snippet is kept as an explicit no-op because the
-  // browser screen still injects it on every navigation.
   static const String intervalCleanupJs = '''
 (function() {
   try { if (window.__xdmIntervalCleanup) { return; } window.__xdmIntervalCleanup = true; } catch (e) {}
 })();
 ''';
 
-  // YouTube-specific UserScript injected at AT_DOCUMENT_START.
-  // Uses a Proxy-based approach that is safer than Object.defineProperty
-  // and degrades gracefully if YouTube's scripts have already set the
-  // property as non-configurable.
   static const String youtubeEarlyJs = '''
 (function() {
   if (window.__xdmYtEarly) return;
@@ -1550,14 +1716,25 @@ $downloadProtectionCss
   }
   window.__xdmYtEarly = true;
 
-  // Stealth bait elements to fool client-side adblock detection
+  function stripAds(v) {
+    if (!v || typeof v !== 'object') return v;
+    try {
+      if (v.adPlacements) { v.adPlacements = []; }
+      if (v.playerAds) { v.playerAds = []; }
+      if (v.adSlots) { v.adSlots = []; }
+      if (v.auxiliaryUi && v.auxiliaryUi.messageRenderers) {
+        v.auxiliaryUi.messageRenderers = {};
+      }
+    } catch(e) {}
+    return v;
+  }
+
   try {
     window.yt = window.yt || {};
     window.yt.config_ = window.yt.config_ || {};
     window.yt.config_.ADS_DATA_BAIT = false;
   } catch(e) {}
 
-  // Force ytcfg settings to disable enforcement
   try {
     function hookYtcfg(ytcfg) {
       if (!ytcfg || ytcfg.__xdmHooked) return;
@@ -1593,23 +1770,7 @@ $downloadProtectionCss
     }
   } catch(e) {}
 
-  // Strip ad slots from ytInitialPlayerResponse using a polling approach
-  // instead of Object.defineProperty, which can throw if the property is
-  // already non-configurable and would halt YouTube's bootstrap scripts.
   try {
-    function stripAds(v) {
-      if (!v || typeof v !== 'object') return v;
-      try {
-        if (v.adPlacements) { v.adPlacements = []; }
-        if (v.playerAds) { v.playerAds = []; }
-        if (v.adSlots) { v.adSlots = []; }
-        if (v.auxiliaryUi && v.auxiliaryUi.messageRenderers) {
-          v.auxiliaryUi.messageRenderers = {};
-        }
-      } catch(e) {}
-      return v;
-    }
-    // Poll for ytInitialPlayerResponse and strip ads once it appears.
     var stripTries = 0;
     var stripInterval = setInterval(function() {
       stripTries++;
@@ -1622,26 +1783,21 @@ $downloadProtectionCss
 })();
 ''';
 
-  /// Returns ad-block CSS for the given [url].
-  /// FIX #2: Now merges hardcoded selectors with per-host cosmetic rules
-  /// from the downloaded filter lists (EasyList/uBlock cosmetic rules),
-  /// strictly excluding any selectors that could target download buttons/links.
+  /// Returns ad-block CSS for the given [url], or `''` when disabled or when
+  /// the user turned off Site Shield for [url].
   String cssRulesForUrl(String url) {
+    if (!_enabled) return '';
+    if (url.isNotEmpty && isUserAllowListed(url)) return '';
     final base = cssRules;
-    if (!_enabled || url.isEmpty) return base;
+    if (url.isEmpty) return base;
     try {
       final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
       if (host.isEmpty) return base;
       final extra = AdBlockFilterUpdater().cosmeticRulesForHost(host);
       if (extra.isEmpty) return base;
 
-      // Fix #12: Narrowed the exclusion list — old filter dropped legitimate
-      // ad selectors like .ad-button, .ad-link, .ad-play-button, .sponsor-btn
-      // because it excluded ANY selector containing "button", "link", "play",
-      // "stream", "action", etc. Now we only exclude words that are genuinely
-      // risky (download/file prompts, executable installers) which have no
-      // business appearing in ad-blocking selectors.
       final safeSelectors = extra.where((s) {
+        if (!FilterLineParser.isValidCssSelector(s)) return false;
         final lower = s.toLowerCase();
         if (lower.contains('download') ||
             lower.contains('apk') ||
@@ -1660,12 +1816,11 @@ $downloadProtectionCss
           return false;
         }
         return true;
-      }).take(500); // Fix #12: Increased from 200 to 500.
+      }).take(500);
 
       if (safeSelectors.isEmpty) return '$base\n$downloadProtectionCss\n';
-      final cappedSelectors = safeSelectors.join(',\n');
-      // Fix #13: Use display:none (consistent with _buildCssRules).
-      return '$base\n$cappedSelectors {\n  display: none !important;\n}\n$downloadProtectionCss\n';
+      final chunkedExtra = _chunkedCssBlocks(safeSelectors);
+      return '$base\n$chunkedExtra$downloadProtectionCss\n';
     } catch (e, st) {
       LoggingService.logger('AdBlockerService')
           .warning('Operation failed with fallback', e, st);

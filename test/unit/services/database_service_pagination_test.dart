@@ -26,7 +26,6 @@ void main() {
           url: 'https://example.com/file_$i.zip',
           category: 'other',
           threadCount: 4,
-          chunks: const [],
           fileSize: 1024 * i,
           downloadedBytes: 1024 * i,
           status: DownloadStatus.completed,

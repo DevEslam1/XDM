@@ -391,7 +391,6 @@ mixin DownloadBackupMixin {
             localFilePath: '',
             tempFilePath: '',
             threadCount: 1,
-            chunks: [0.0],
             createdAt: DateTime.now(),
             updatedAt: DateTime.now(),
           );
@@ -436,7 +435,6 @@ mixin DownloadBackupMixin {
           localFilePath: '',
           tempFilePath: '',
           threadCount: 1,
-          chunks: [0.0],
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         );
@@ -484,7 +482,6 @@ mixin DownloadBackupMixin {
               localFilePath: '',
               tempFilePath: '',
               threadCount: 1,
-              chunks: [0.0],
               createdAt: DateTime.now(),
               updatedAt: DateTime.now(),
             );

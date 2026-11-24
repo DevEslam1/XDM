@@ -350,7 +350,6 @@ void main() {
       final task = createTestTask(
         id: 'single-chunk',
         threadCount: 1,
-        chunks: [0.5],
         progress: 0.5,
       );
 

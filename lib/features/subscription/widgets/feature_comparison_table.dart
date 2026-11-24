@@ -4,6 +4,8 @@ import '../../../core/app_theme.dart';
 import '../../../core/domain/subscription/entitlement.dart';
 import '../../../core/domain/subscription/subscription_tier.dart';
 import '../../../core/utils/localization.dart';
+import '../../../shared/design/dmx_design.dart';
+import '../../../shared/design/dmx_tokens.dart';
 
 /// Side-by-side feature comparison table for Free vs Premium tiers.
 class FeatureComparisonTable extends StatelessWidget {
@@ -12,6 +14,11 @@ class FeatureComparisonTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.neonCyan : AppTheme.lightNeonCyan;
+    final textPrimary = AppTheme.textPrimaryOf(isDark);
+    final textSecondary = AppTheme.textSecondaryOf(isDark);
+    final borderColor = AppTheme.hairlineBorder(isDark);
+
     const freeTier = SubscriptionTier.free;
     const premiumTier = SubscriptionTier.premium;
     final freeEntitlements = Entitlement.forTier(freeTier);
@@ -22,35 +29,30 @@ class FeatureComparisonTable extends StatelessWidget {
       children: [
         Text(
           L10n.of(context, 'subscription_compare_plans'),
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-        ),
-        const SizedBox(height: 16),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.03)
-                : Colors.black.withValues(alpha: 0.03),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.08),
-            ),
+          style: TextStyle(
+            fontFamily: AppTheme.fontDisplay,
+            fontSize: DmxTokens.textLg,
+            fontWeight: FontWeight.w700,
+            color: textPrimary,
           ),
+        ),
+        const SizedBox(height: DmxTokens.spaceLg),
+        DmxCardShell(
+          radius: DmxTokens.radiusMd,
+          showRail: false,
           child: Column(
             children: [
               // Header row
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: DmxTokens.spaceLg,
+                  vertical: DmxTokens.spaceMd,
+                ),
                 decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: 0.08)
-                          : Colors.black.withValues(alpha: 0.08),
+                      color: borderColor,
+                      width: DmxTokens.borderThin,
                     ),
                   ),
                 ),
@@ -61,9 +63,10 @@ class FeatureComparisonTable extends StatelessWidget {
                       child: Text(
                         L10n.of(context, 'subscription_feature'),
                         style: TextStyle(
+                          fontFamily: AppTheme.fontDisplay,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey[400],
-                          fontSize: 12,
+                          color: textSecondary,
+                          fontSize: DmxTokens.textSm,
                         ),
                       ),
                     ),
@@ -71,10 +74,13 @@ class FeatureComparisonTable extends StatelessWidget {
                       child: Center(
                         child: Text(
                           L10n.of(context, 'subscription_free'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
+                            fontFamily: AppTheme.fontDisplay,
                             fontWeight: FontWeight.w600,
-                            color: Colors.grey[400],
-                            fontSize: 11,
+                            color: textSecondary,
+                            fontSize: DmxTokens.textXs,
                           ),
                         ),
                       ),
@@ -83,10 +89,13 @@ class FeatureComparisonTable extends StatelessWidget {
                       child: Center(
                         child: Text(
                           L10n.of(context, 'subscription_premium'),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.neonCyan,
-                            fontSize: 11,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontDisplay,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
+                            fontSize: DmxTokens.textXs,
                           ),
                         ),
                       ),
@@ -118,15 +127,20 @@ class FeatureComparisonTable extends StatelessWidget {
     bool isDark,
     bool showBorder,
   ) {
+    final textPrimary = AppTheme.textPrimaryOf(isDark);
+    final borderColor = AppTheme.hairlineBorder(isDark);
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: DmxTokens.spaceLg,
+        vertical: DmxTokens.spaceMd,
+      ),
       decoration: showBorder
           ? BoxDecoration(
               border: Border(
                 bottom: BorderSide(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Colors.black.withValues(alpha: 0.05),
+                  color: borderColor,
+                  width: DmxTokens.borderThin,
                 ),
               ),
             )
@@ -138,19 +152,20 @@ class FeatureComparisonTable extends StatelessWidget {
             child: Text(
               freeEntitlement.displayName,
               style: TextStyle(
-                fontSize: 13,
-                color: isDark ? Colors.white70 : Colors.black87,
+                fontFamily: AppTheme.fontBody,
+                fontSize: DmxTokens.textMd,
+                color: textPrimary,
               ),
             ),
           ),
           Expanded(
             child: Center(
-              child: _buildStatusIcon(freeEntitlement.isEnabled),
+              child: _buildStatusIcon(freeEntitlement.isEnabled, isDark),
             ),
           ),
           Expanded(
             child: Center(
-              child: _buildStatusIcon(premiumEntitlement.isEnabled),
+              child: _buildStatusIcon(premiumEntitlement.isEnabled, isDark),
             ),
           ),
         ],
@@ -158,11 +173,14 @@ class FeatureComparisonTable extends StatelessWidget {
     );
   }
 
-  Widget _buildStatusIcon(bool enabled) {
+  Widget _buildStatusIcon(bool enabled, bool isDark) {
+    final green = isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
+    final muted = AppTheme.textMutedOf(isDark);
+
     return Icon(
       enabled ? Icons.check_circle_rounded : Icons.cancel_rounded,
       size: 18,
-      color: enabled ? AppTheme.neonGreen : Colors.grey.withValues(alpha: 0.3),
+      color: enabled ? green : muted.withValues(alpha: 0.45),
     );
   }
 }

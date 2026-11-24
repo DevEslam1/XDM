@@ -81,7 +81,6 @@ void main() {
         localFilePath: '/downloads/file.zip',
         tempFilePath: '/downloads/repo-task-1.tmp',
         threadCount: 2,
-        chunks: const [0.0, 0.0],
         createdAt: now,
         updatedAt: now,
       );

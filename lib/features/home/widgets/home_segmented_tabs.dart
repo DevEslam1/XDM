@@ -119,8 +119,8 @@ class _SegmentPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selectedFg = AppTheme.inkOn(accentClr);
     final unselectedFg = AppTheme.textSecondaryOf(isDark);
+    final selectedFg = accentClr;
 
     return Expanded(
       child: Semantics(
@@ -135,22 +135,26 @@ class _SegmentPill extends StatelessWidget {
             child: AnimatedContainer(
               duration: AppTheme.motionBase,
               curve: AppTheme.motionCurve,
-              constraints: const BoxConstraints(minHeight: 42),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              constraints: const BoxConstraints(minHeight: 40),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: isSelected ? accentClr : Colors.transparent,
-                borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                boxShadow: isSelected
-                    ? [
-                        BoxShadow(
-                          color:
-                              accentClr.withValues(alpha: isDark ? 0.28 : 0.20),
-                          blurRadius: 10,
-                          spreadRadius: -2,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
+                gradient: isSelected
+                    ? LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          accentClr.withValues(alpha: isDark ? 0.24 : 0.16),
+                          accentClr.withValues(alpha: isDark ? 0.11 : 0.08),
+                        ],
+                      )
                     : null,
+                borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                border: Border.all(
+                  color: isSelected
+                      ? accentClr.withValues(alpha: isDark ? 0.42 : 0.34)
+                      : Colors.transparent,
+                  width: 1.0,
+                ),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -178,8 +182,10 @@ class _SegmentPill extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: isSelected
-                            ? selectedFg.withValues(alpha: 0.20)
-                            : accentClr.withValues(alpha: isDark ? 0.14 : 0.10),
+                            ? accentClr.withValues(alpha: isDark ? 0.20 : 0.14)
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.07)
+                                : Colors.black.withValues(alpha: 0.06)),
                         borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
                       ),
                       child: Text(
@@ -190,7 +196,7 @@ class _SegmentPill extends StatelessWidget {
                           isDark: isDark,
                           size: 11,
                           weight: FontWeight.w700,
-                          color: isSelected ? selectedFg : accentClr,
+                          color: isSelected ? selectedFg : unselectedFg,
                         ),
                       ),
                     ),

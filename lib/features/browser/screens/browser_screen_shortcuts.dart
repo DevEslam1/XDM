@@ -4,73 +4,35 @@ part of 'browser_screen.dart';
 mixin _ShortcutsMixin on _BrowserScreenStateBase {
   @override
   Future<void> _showAddShortcutDialog() async {
-    final titleC = TextEditingController();
-    final urlC = TextEditingController();
     final isDark = context.read<SettingsProvider>().isDarkMode;
     final isRtl = L10n.isRtl(context);
 
-    final res = await showDialog<bool>(
+    final result = await showDialog<Map<String, String>>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            isRtl ? 'إضافة اختصار جديد' : 'Add Custom Shortcut',
-            style: TextStyle(
-                color:
-                    isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleC,
-                decoration: InputDecoration(
-                  labelText: isRtl ? 'العنوان' : 'Title',
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: urlC,
-                decoration: InputDecoration(
-                  labelText: isRtl ? 'الرابط (URL)' : 'URL',
-                ),
-                keyboardType: TextInputType.url,
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(isRtl ? 'إلغاء' : 'Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(isRtl ? 'إضافة' : 'Add'),
-            ),
-          ],
-        );
-      },
+      builder: (context) => _AddShortcutDialog(isDark: isDark, isRtl: isRtl),
     );
 
-    if (res == true) {
-      final title = titleC.text.trim();
-      var url = urlC.text.trim();
-      if (url.isNotEmpty) {
-        if (!url.startsWith('http://') && !url.startsWith('https://')) {
-          url = 'https://$url';
-        }
-        setState(() {
-          _userCustomShortcuts.add({
-            'title': title.isNotEmpty ? title : url,
-            'url': url,
-          });
-        });
-        _saveCustomShortcuts(); // Bug #8 fix: persist to SharedPreferences
-      }
+    if (!mounted || result == null) return;
+    final title = result['title']?.trim() ?? '';
+    var url = result['url']?.trim() ?? '';
+    if (url.isEmpty) return;
+
+    final lower = url.toLowerCase();
+    if (lower.startsWith('javascript:') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('vbscript:')) {
+      return;
     }
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      url = 'https://$url';
+    }
+    setState(() {
+      _userCustomShortcuts.add({
+        'title': title.isNotEmpty ? title : url,
+        'url': url,
+      });
+    });
+    await _saveCustomShortcuts(); // Bug #8 fix: persist to SharedPreferences
   }
 
   Future<void> _saveCustomShortcuts() async {
@@ -157,69 +119,105 @@ mixin _ShortcutsMixin on _BrowserScreenStateBase {
                   ElevatedButton.styleFrom(backgroundColor: AppTheme.neonRed),
               onPressed: () => Navigator.of(context).pop(true),
               child: Text(isRtl ? 'حذف' : 'Remove',
-                  style: const TextStyle(color: Colors.white)),
+                  style: TextStyle(color: AppTheme.inkOn(AppTheme.neonRed))),
             ),
           ],
         );
       },
     );
 
-    if (confirm == true) {
+    if (confirm == true && mounted) {
       setState(() {
         _userCustomShortcuts.remove(shortcut);
       });
-      _saveCustomShortcuts(); // Bug #8 fix: persist removal to SharedPreferences
+      await _saveCustomShortcuts(); // Bug #8 fix: persist removal to SharedPreferences
     }
+  }
+}
+
+class _AddShortcutDialog extends StatefulWidget {
+  final bool isDark;
+  final bool isRtl;
+
+  const _AddShortcutDialog({
+    required this.isDark,
+    required this.isRtl,
+  });
+
+  @override
+  State<_AddShortcutDialog> createState() => _AddShortcutDialogState();
+}
+
+class _AddShortcutDialogState extends State<_AddShortcutDialog> {
+  late final TextEditingController _titleController = TextEditingController();
+  late final TextEditingController _urlController = TextEditingController();
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final url = _urlController.text.trim();
+    if (url.isEmpty) return;
+    Navigator.of(context).pop(<String, String>{
+      'title': _titleController.text.trim(),
+      'url': url,
+    });
   }
 
   @override
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-
-    final hw = HardwareKeyboard.instance;
-    final ctrl = hw.isControlPressed || hw.isMetaPressed;
-
-    if (!ctrl) return KeyEventResult.ignored;
-
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.keyT:
-        _openInNewTab('about:blank', switchToTab: true);
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyW:
-        final active = _tabManager.activeTab;
-        if (active != null) {
-          _tabManager.closeTab(active.id);
-        }
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyR:
-        final active = _tabManager.activeTab;
-        if (active != null) {
-          _safeReloadTab(active);
-        }
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyL:
-        _focusNode.requestFocus();
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyD:
-        _openBookmarks();
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.keyH:
-        _openHistory();
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.arrowLeft:
-        if (hw.isAltPressed) {
-          _tabManager.activeTab?.controller?.goBack();
-          return KeyEventResult.handled;
-        }
-        break;
-      case LogicalKeyboardKey.arrowRight:
-        if (hw.isAltPressed) {
-          _tabManager.activeTab?.controller?.goForward();
-          return KeyEventResult.handled;
-        }
-        break;
-    }
-
-    return KeyEventResult.ignored;
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor:
+          widget.isDark ? AppTheme.surface : AppTheme.lightSurface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(
+        widget.isRtl ? 'إضافة اختصار جديد' : 'Add Custom Shortcut',
+        style: TextStyle(
+          color: widget.isDark
+              ? AppTheme.textPrimary
+              : AppTheme.lightTextPrimary,
+        ),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _titleController,
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(
+                labelText: widget.isRtl ? 'العنوان' : 'Title',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _urlController,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: widget.isRtl ? 'الرابط (URL)' : 'URL',
+                hintText: 'https://example.com',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(widget.isRtl ? 'إلغاء' : 'Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.isRtl ? 'إضافة' : 'Add'),
+        ),
+      ],
+    );
   }
 }

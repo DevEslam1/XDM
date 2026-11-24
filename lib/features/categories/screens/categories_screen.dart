@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_design.dart';
+import '../../../shared/design/dmx_semantics.dart';
 import '../../../shared/widgets/dmx_backdrop_filter.dart';
 import '../../../shared/widgets/geometric_grid_background.dart';
 import '../../downloads/provider/download_provider.dart';
@@ -34,37 +35,37 @@ class CategoriesScreen extends StatelessWidget {
       {
         'name': 'Video',
         'icon': Icons.movie_outlined,
-        'color': isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+        'color': DmxSemantics.categoryColorForDark('Video', isDark),
         'description': 'MP4, MKV, AVI, MOV',
       },
       {
         'name': 'Audio',
         'icon': Icons.audiotrack_outlined,
-        'color': isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet,
+        'color': DmxSemantics.categoryColorForDark('Audio', isDark),
         'description': 'MP3, WAV, FLAC, AAC',
       },
       {
         'name': 'Document',
         'icon': Icons.description_outlined,
-        'color': isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+        'color': DmxSemantics.categoryColorForDark('Document', isDark),
         'description': 'PDF, DOCX, XLSX, TXT',
       },
       {
         'name': 'Archive',
         'icon': Icons.folder_zip_outlined,
-        'color': isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+        'color': DmxSemantics.categoryColorForDark('Archive', isDark),
         'description': 'ZIP, RAR, 7Z, TAR',
       },
       {
         'name': 'APK',
         'icon': Icons.android_outlined,
-        'color': const Color(0xFFF15BB5),
+        'color': DmxSemantics.categoryColorForDark('APK', isDark),
         'description': isRtl ? 'ملفات تطبيقات أندرويد' : 'Android App Packages',
       },
       {
         'name': 'Other',
         'icon': Icons.insert_drive_file_outlined,
-        'color': isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary,
+        'color': DmxSemantics.categoryColorForDark('Other', isDark),
         'description': isRtl ? 'ملفات بيانات متنوعة' : 'Miscellaneous Data',
       },
     ];

@@ -1,5 +1,7 @@
 import 'package:dmx/core/app_theme.dart';
+import 'package:dmx/core/utils/haptic_helper.dart';
 import 'package:dmx/features/settings/provider/settings_provider.dart';
+import 'package:dmx/shared/design/dmx_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ShortcutsGridWidget extends StatelessWidget {
@@ -28,55 +30,127 @@ class ShortcutsGridWidget extends StatelessWidget {
     required this.onNavigate,
   });
 
+  String _extractShortHost(String url) {
+    if (url.isEmpty) return '';
+    final uri = Uri.tryParse(url);
+    var host = uri?.host ?? '';
+    if (host.startsWith('www.')) host = host.substring(4);
+    return host;
+  }
+
   Widget _buildShortcutCard(
     BuildContext context, {
     required String title,
     required String url,
     required IconData icon,
     required Color color,
+    String? subtitle,
+    String? longPressHint,
     VoidCallback? onTap,
     VoidCallback? onLongPress,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap ?? () => onNavigate(url),
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: isDark ? AppTheme.surface : AppTheme.lightSurface,
+    final isAmoled = isDark && settings.isAmoledMode;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final textPrimary = AppTheme.textPrimaryOf(isDark);
+    final textMuted = AppTheme.textMutedOf(isDark);
+
+    final effectiveTap = onTap ??
+        (url.trim().isNotEmpty
+            ? () {
+                HapticHelper.triggerHaptic(settings);
+                onNavigate(url.trim());
+              }
+            : null);
+
+    return Semantics(
+      button: true,
+      label: subtitle != null && subtitle.isNotEmpty
+          ? '$title, $subtitle'
+          : title,
+      onLongPressHint: longPressHint,
+      child: Tooltip(
+        message: longPressHint != null ? '$title ($longPressHint)' : title,
+        child: Material(
+          color: AppTheme.surfaceColor(isDark, isAmoled: isAmoled),
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? AppTheme.glassBorder : AppTheme.lightGlassBorder,
-              width: 1,
+            side: BorderSide(
+              color: highContrast
+                  ? (isDark ? AppTheme.hcBorderDark : AppTheme.hcBorderLight)
+                  : AppTheme.hairlineBorder(
+                      isDark,
+                      isAmoled: isAmoled,
+                      strong: true,
+                    ),
+              width: highContrast ? 1.4 : 1.0,
             ),
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, size: 20, color: color),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: effectiveTap != null
+                ? () {
+                    if (onTap != null) HapticHelper.triggerHaptic(settings);
+                    effectiveTap();
+                  }
+                : null,
+            onLongPress: onLongPress != null
+                ? () {
+                    HapticHelper.triggerHaptic(settings);
+                    onLongPress();
+                  }
+                : null,
+            borderRadius: BorderRadius.circular(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: DmxTokens.touchTargetMin,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(icon, size: 20, color: color),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (subtitle != null && subtitle.isNotEmpty)
+                            Text(
+                              subtitle,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: textMuted,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -85,14 +159,36 @@ class ShortcutsGridWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isTablet = MediaQuery.of(context).size.shortestSide > 600;
-    return GridView.count(
-      crossAxisCount: isTablet ? 3 : 2,
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final crossAxisCount = screenWidth >= 840
+        ? 4
+        : screenWidth > 600
+            ? 3
+            : (screenWidth < 300 ? 1 : 2);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final cardHeight = (58.0 * textScale.clamp(1.0, 1.35)).roundToDouble();
+
+    // Deduplicate custom shortcuts by normalized URL while preserving order
+    final seenUrls = <String>{};
+    final validCustomShortcuts = <Map<String, String>>[];
+    for (final sc in customShortcuts) {
+      final rawUrl = (sc['url'] ?? '').trim();
+      if (rawUrl.isEmpty) continue;
+      final key = rawUrl.toLowerCase();
+      if (seenUrls.add(key)) {
+        validCustomShortcuts.add(sc);
+      }
+    }
+
+    return GridView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: isTablet ? 3.0 : 2.5,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        mainAxisExtent: cardHeight,
+      ),
       children: [
         _buildShortcutCard(
           context,
@@ -127,13 +223,23 @@ class ShortcutsGridWidget extends StatelessWidget {
             color: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
             onTap: onAddShortcut,
           ),
-        ...customShortcuts.map((sc) {
+        ...validCustomShortcuts.map((sc) {
+          final url = (sc['url'] ?? '').trim();
+          final title = (sc['title'] ?? '').trim();
+          final shortHost = _extractShortHost(url);
           return _buildShortcutCard(
             context,
-            title: sc['title'] ?? 'Shortcut',
-            url: sc['url'] ?? '',
-            icon: Icons.link,
+            title: title.isNotEmpty
+                ? title
+                : (shortHost.isNotEmpty ? shortHost : 'Shortcut'),
+            subtitle: shortHost.isNotEmpty && shortHost != title
+                ? shortHost
+                : null,
+            url: url,
+            icon: Icons.link_rounded,
             color: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+            longPressHint:
+                isRtl ? 'اضغط مطولاً للحذف' : 'Long-press to remove',
             onLongPress: () => onRemoveShortcut(sc),
           );
         }),

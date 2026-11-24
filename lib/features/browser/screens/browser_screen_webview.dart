@@ -5,12 +5,13 @@ part of 'browser_screen.dart';
 mixin _WebViewMixin on _BrowserScreenStateBase {
   @override
   Future<void> _safeReloadTab(BrowserTab tab) async {
-    if (!mounted) return;
+    if (!mounted || tab.isDisposed) return;
 
     if (tab.hasCrashed) {
       setState(() {
         tab.hasCrashed = false;
         tab.hasError = false;
+        tab.errorDescription = null;
         tab.isTimedOut = false;
         tab.isLoading = true;
         tab.controller = null;
@@ -20,6 +21,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
 
     setState(() {
       tab.hasError = false;
+      tab.errorDescription = null;
       tab.isTimedOut = false;
       tab.isLoading = true;
     });
@@ -32,7 +34,9 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       } catch (e) {
         _log.warning('[Browser] controller.reload() failed: $e');
         try {
-          if (tab.url.isNotEmpty && tab.url != 'about:blank') {
+          if (!tab.isDisposed &&
+              tab.url.isNotEmpty &&
+              tab.url != 'about:blank') {
             await controller.loadUrl(
               urlRequest: URLRequest(url: WebUri(tab.url)),
             );
@@ -44,7 +48,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       }
     }
 
-    if (mounted) {
+    if (mounted && !tab.isDisposed) {
       setState(() {
         tab.controller = null;
       });
@@ -57,11 +61,12 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
 
     // Keep the native indicator visible until loading completes or at most 3 seconds.
     int elapsed = 0;
-    while (tab.isLoading && elapsed < 3000) {
+    while (mounted && !tab.isDisposed && tab.isLoading && elapsed < 3000) {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       elapsed += 200;
     }
 
+    if (tab.isDisposed) return;
     final pullToRefresh = tab.pullToRefreshController;
     if (pullToRefresh != null) {
       try {
@@ -73,24 +78,39 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
   }
 
   Future<void> _applySiteSettings(BrowserTab tab, String url) async {
-    if (tab.controller == null) return;
+    if (!mounted || tab.isDisposed || tab.controller == null) return;
     final settings = _settings;
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
     final siteSettings = await _siteSettingsStore.getForHost(host);
+    if (!mounted || tab.isDisposed || tab.controller == null) return;
     final isDesktop = siteSettings.desktopMode ?? settings.desktopMode;
+    final isUserAllowListed = _adBlocker.isUserAllowListed(url);
     final isAdBlock =
-        siteSettings.adBlockEnabled ?? AdBlockerService.instance.isEnabled;
+        (siteSettings.adBlockEnabled ?? AdBlockerService.instance.isEnabled) &&
+            !isUserAllowListed;
     final userAgent = isDesktop
         ? FingerprintManager.desktopUserAgent
         : _resolveUserAgent(isIncognito: tab.isIncognito, settings: settings);
     final pinchZoom = isDesktop || settings.pinchToZoom;
+    final preferredContentMode = isDesktop
+        ? UserPreferredContentMode.DESKTOP
+        : UserPreferredContentMode.RECOMMENDED;
+    final desiredBlockers =
+        isAdBlock ? _adBlocker.contentBlockers : <ContentBlocker>[];
     try {
       final currentSettings = await tab.controller?.getSettings();
+      if (!mounted || tab.isDisposed || tab.controller == null) return;
       if (currentSettings != null) {
-        // Fast-path: Avoid disruptive mid-load setSettings() calls if settings are unchanged!
+        final hasBlockers =
+            currentSettings.contentBlockers?.isNotEmpty ?? false;
+        final wantsBlockers = desiredBlockers.isNotEmpty;
+        // Fast-path: Avoid disruptive mid-load setSettings() calls only when
+        // all effective settings (including ad-blocker & desktop content mode) match.
         if (currentSettings.userAgent == userAgent &&
             currentSettings.supportZoom == pinchZoom &&
             currentSettings.incognito == tab.isIncognito &&
+            currentSettings.preferredContentMode == preferredContentMode &&
+            hasBlockers == wantsBlockers &&
             currentSettings.useShouldInterceptRequest == true) {
           return;
         }
@@ -99,10 +119,10 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         currentSettings.useHybridComposition = true;
         currentSettings.useShouldInterceptRequest = true;
         currentSettings.userAgent = userAgent;
+        currentSettings.preferredContentMode = preferredContentMode;
         currentSettings.supportZoom = pinchZoom;
         currentSettings.incognito = tab.isIncognito;
-        currentSettings.contentBlockers =
-            isAdBlock ? _adBlocker.contentBlockers : <ContentBlocker>[];
+        currentSettings.contentBlockers = desiredBlockers;
         currentSettings.javaScriptEnabled = true;
         currentSettings.domStorageEnabled = true;
         currentSettings.databaseEnabled = true;
@@ -117,9 +137,10 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
             useHybridComposition: true,
             useShouldInterceptRequest: true,
             userAgent: userAgent,
+            preferredContentMode: preferredContentMode,
             supportZoom: pinchZoom,
             incognito: tab.isIncognito,
-            contentBlockers: isAdBlock ? _adBlocker.contentBlockers : [],
+            contentBlockers: desiredBlockers,
             javaScriptEnabled: true,
             domStorageEnabled: true,
             databaseEnabled: true,
@@ -135,12 +156,14 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
 
   @override
   void _configureController(BrowserTab tab, InAppWebViewController controller) {
+    if (tab.isDisposed) return;
     tab.controller = controller;
 
     // Register JS handlers (channels)
     controller.addJavaScriptHandler(
       handlerName: _longPressChannel,
       callback: (args) {
+        if (!mounted || tab.isDisposed) return;
         final msg = args.isNotEmpty ? args.first.toString() : '';
         _handleLongPressMessageForTab(tab, BrowserJsMessage(message: msg));
       },
@@ -148,6 +171,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     controller.addJavaScriptHandler(
       handlerName: _popupsChannel,
       callback: (args) {
+        if (!mounted || tab.isDisposed) return;
         final msg = args.isNotEmpty ? args.first.toString() : '';
         _handlePopupMessageForTab(tab, BrowserJsMessage(message: msg));
       },
@@ -155,13 +179,8 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     controller.addJavaScriptHandler(
       handlerName: _pickerChannel,
       callback: (args) {
+        if (!mounted || tab.isDisposed) return;
         final msg = args.isNotEmpty ? args.first.toString() : '';
-        if (msg == 'cancel') {
-          setState(() {
-            _isPickerModeActive = false;
-          });
-          return;
-        }
         _handlePickerMessageForTab(tab, BrowserJsMessage(message: msg));
       },
     );
@@ -170,6 +189,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     controller.addJavaScriptHandler(
       handlerName: _autofillChannel,
       callback: (args) {
+        if (!mounted || tab.isDisposed) return;
         final msg = args.isNotEmpty ? args.first.toString() : '';
         _handleAutofillMessage(tab, msg);
       },
@@ -179,6 +199,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     controller.addJavaScriptHandler(
       handlerName: 'DMX_MediaDetected',
       callback: (args) {
+        if (!mounted || tab.isDisposed) return;
         final msg = args.isNotEmpty ? args.first.toString() : '';
         if (msg.isEmpty) return;
         try {
@@ -188,6 +209,9 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
           final label = data['label'] as String? ?? '';
           final title = data['pageTitle'] as String? ?? '';
           if (url.isNotEmpty) {
+            if (label == 'HTML5 Video/Audio') {
+              tab.isPlayingAudio = true;
+            }
             _sniffer.recordDetectedMedia(
               tab.id,
               url: url,
@@ -204,8 +228,15 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
   }
 
   Future<void> _handleAutofillMessage(BrowserTab tab, String message) async {
+    if (!mounted || tab.isDisposed) return;
     final settings = _settings;
-    if (!settings.formAutofill || message.isEmpty) return;
+    // Privacy guard: NEVER persist form autofill data in Incognito mode.
+    if (!settings.formAutofill ||
+        tab.isIncognito ||
+        settings.incognitoEnabled ||
+        message.isEmpty) {
+      return;
+    }
     try {
       final data = jsonDecode(message) as Map<String, dynamic>;
       final fields = data['fields'] as Map<String, dynamic>?;
@@ -259,6 +290,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
 
   @override
   void _onPageStart(BrowserTab tab, String url) async {
+    if (!mounted || tab.isDisposed) return;
     // Do NOT reset (_navigatingBackForwardTabIds[tab.id] ?? false) here. Page lifecycle callbacks
     // (onLoadStart/onLoadStop/onUrlChange) fire BEFORE client-side redirects
     // (e.g. Google search meta-refresh / JS redirects). Resetting the flag
@@ -272,7 +304,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       if (await tab.controller?.canGoBack() == true) {
         await tab.controller?.goBack();
       }
-      if (mounted) {
+      if (mounted && !tab.isDisposed) {
         setState(() {
           tab.isLoading = false;
         });
@@ -281,12 +313,24 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       return;
     }
     tab.hasCrashed = false;
+    tab.hasError = false;
+    tab.errorDescription = null;
     tab.isTimedOut = false;
+
+    // Exit reader mode overlay if navigating to a normal web URL on the reader tab.
+    if (_readerTabId == tab.id &&
+        (url.startsWith('http://') || url.startsWith('https://'))) {
+      _readerControlsVisible = false;
+      _readerArticle = null;
+      _readerTabId = null;
+      _readerOriginalUrl = null;
+    }
+
     _loadingTimeoutTimers[tab.id]?.cancel();
     _loadingTimeoutTimers[tab.id] = Timer(
       const Duration(seconds: 25),
       () {
-        if (mounted && tab.isLoading) {
+        if (mounted && !tab.isDisposed && tab.isLoading) {
           setState(() {
             tab.isTimedOut = true;
           });
@@ -294,21 +338,24 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       },
     );
 
-    // Watchdog: If Chromium reaches >= 50% progress but stalls waiting for
+    // Watchdog: If Chromium reaches >= 45% progress but stalls waiting for
     // non-critical lingering subresources, check if the DOM is already ready.
     _stallCheckTimers[tab.id]?.cancel();
     _stallCheckTimers[tab.id] = Timer(
       const Duration(seconds: 5),
       () async {
-        if (!mounted || !tab.isLoading || tab.progress < 0.45) return;
+        if (!mounted || tab.isDisposed || !tab.isLoading || tab.progress < 0.45) {
+          return;
+        }
         try {
           final state = await tab.controller?.evaluateJavascript(
             source: 'document.readyState',
           );
           if (state == 'interactive' || state == 'complete') {
-            if (mounted && tab.isLoading) {
+            if (mounted && !tab.isDisposed && tab.isLoading) {
               setState(() {
                 tab.isLoading = false;
+                tab.isTimedOut = false;
                 tab.progress = 1.0;
               });
             }
@@ -322,7 +369,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         url.contains('google.com/accounts')) {
       try {
         final currentSettings = await tab.controller?.getSettings();
-        if (currentSettings != null) {
+        if (mounted && !tab.isDisposed && currentSettings != null) {
           currentSettings.userAgent =
               'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
           currentSettings.incognito = tab.isIncognito;
@@ -331,6 +378,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       } catch (e, st) {
         _log.warning('[Browser] Failed to apply Google accounts UA: $e', e, st);
       }
+      if (!mounted || tab.isDisposed) return;
       unawaited(_hideWebViewFingerprints(tab));
     } else {
       // Fix #20: Restore the correct UA when navigating away from Google login
@@ -340,7 +388,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       unawaited(_applyUserAgent(tab, settings));
     }
 
-    if (mounted) {
+    if (mounted && !tab.isDisposed) {
       final downloadProvider = context.read<DownloadProvider>();
       setState(() {
         tab.isLoading = true;
@@ -349,7 +397,8 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         tab.updateUrl(_cleanUrl(url));
         if (_currentTabIndex >= 0 &&
             _currentTabIndex < _tabs.length &&
-            _tabs[_currentTabIndex].id == tab.id) {
+            _tabs[_currentTabIndex].id == tab.id &&
+            !_isFocused) {
           _urlController.text = tab.url;
         }
         _detectedDownloadUrls.remove(tab.id);
@@ -359,6 +408,8 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         _mediaScanTimers[tab.id]?.cancel();
       });
       downloadProvider.setNavbarVisible(true);
+    } else {
+      return;
     }
 
     tab.controller
@@ -383,12 +434,15 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
 
   @override
   void _onPageStop(BrowserTab tab, String url) {
+    if (!mounted || tab.isDisposed) return;
     _navStateDebounceTimer?.cancel();
     _navStateDebounceTimer = Timer(const Duration(milliseconds: 400), () {
       if (mounted) _updateNavState();
     });
     _loadingTimeoutTimers[tab.id]?.cancel();
     _stallCheckTimers[tab.id]?.cancel();
+    _backForwardResetTimers[tab.id]?.cancel();
+    _backForwardResetTimers.remove(tab.id);
     _navigatingBackForwardTabIds[tab.id] = false;
     final settings = _settings;
     unawaited(_injectAllScripts(tab, url));
@@ -406,13 +460,14 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       _notifyScriptsInjected();
     }
 
-    if (mounted) {
+    if (mounted && !tab.isDisposed) {
       setState(() {
         tab.isLoading = false;
         tab.isTimedOut = false;
+        tab.progress = 1.0;
       });
       tab.controller?.getTitle().then((t) {
-        if (!mounted) return;
+        if (!mounted || tab.isDisposed) return;
         final effectiveTitle = (t != null && t.trim().isNotEmpty)
             ? t.trim()
             : (Uri.tryParse(url)?.host.isNotEmpty == true
@@ -427,7 +482,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
           _recordHistory(url, title: effectiveTitle);
         }
       }).catchError((_) {
-        if (!mounted) return;
+        if (!mounted || tab.isDisposed) return;
         final fallbackTitle = Uri.tryParse(url)?.host.isNotEmpty == true
             ? Uri.tryParse(url)!.host
             : (tab.title.isNotEmpty ? tab.title : url);
@@ -495,6 +550,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
 
   @override
   void _onUrlChange(BrowserTab tab, String url) {
+    if (!mounted || tab.isDisposed) return;
     if (url.startsWith('magnet:') || isMagnetUrl(url)) return;
     final cleanUrl = _cleanUrl(url);
     if (tab.url == cleanUrl) return;
@@ -511,7 +567,8 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         }
         if (_currentTabIndex >= 0 &&
             _currentTabIndex < _tabs.length &&
-            _tabs[_currentTabIndex].id == tab.id) {
+            _tabs[_currentTabIndex].id == tab.id &&
+            !_isFocused) {
           _urlController.text = tab.url;
         }
       });
@@ -527,15 +584,15 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       }
 
       _delayed(const Duration(milliseconds: 1000), () {
-        if (mounted) {
+        if (mounted && !tab.isDisposed) {
           tab.controller?.getTitle().then((t) {
-            if (t != null && t.isNotEmpty && mounted) {
+            if (t != null && t.isNotEmpty && mounted && !tab.isDisposed) {
               setState(() {
                 tab.title = t;
               });
               _saveTabs();
             }
-          });
+          }).catchError((_) {});
         }
       });
     }
@@ -601,7 +658,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
 
   @override
   void _resumeTab(BrowserTab tab) {
-    if (!tab.isSuspended) return;
+    if (!mounted || tab.isDisposed || !tab.isSuspended) return;
     tab.isSuspended = false;
     try {
       tab.pullToRefreshController ??= PullToRefreshController(
@@ -614,7 +671,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     setState(() {
       _restoringTabId = tab.id;
     });
-    Future.delayed(const Duration(milliseconds: 300), () {
+    _delayed(const Duration(milliseconds: 300), () {
       if (mounted) {
         setState(() {
           _restoringTabId = null;
@@ -623,6 +680,348 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     });
 
     _safeReloadTab(tab);
+  }
+
+  @override
+  Future<void> _enterFullscreenVideo(BrowserTab tab) async {
+    if (!mounted || tab.isDisposed) return;
+    _isFullscreenVideo = true;
+    _fullscreenTabId = tab.id;
+    _showBarsNotifier.value = false;
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+        DeviceOrientation.portraitUp,
+      ]);
+    } catch (e) {
+      _log.fine('[Browser] Failed to enter fullscreen system UI: $e');
+    }
+  }
+
+  @override
+  Future<void> _exitFullscreenVideo({bool exitDomFullscreen = false}) async {
+    final tabId = _fullscreenTabId;
+    _isFullscreenVideo = false;
+    _fullscreenTabId = null;
+    if (mounted) {
+      _showBarsNotifier.value = true;
+    }
+    if (exitDomFullscreen && tabId != null) {
+      final idx = _tabs.indexWhere((t) => t.id == tabId);
+      if (idx != -1 && !_tabs[idx].isDisposed) {
+        try {
+          await _tabs[idx].controller?.evaluateJavascript(source: '''
+            try {
+              if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen();
+              } else if (document.webkitExitFullscreen) {
+                document.webkitExitFullscreen();
+              }
+            } catch (e) {}
+          ''');
+        } catch (_) {}
+      }
+    }
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await SystemChrome.setPreferredOrientations(const []);
+    } catch (e) {
+      _log.fine('[Browser] Failed to restore system UI after fullscreen: $e');
+    }
+  }
+
+  @override
+  Future<bool> _promptSslTrust(String host, String errorSummary) async {
+    if (!mounted) return false;
+    final cleanHost = host.trim().toLowerCase();
+    if (cleanHost.isNotEmpty && _sessionAllowedSslHosts.contains(cleanHost)) {
+      return true;
+    }
+    if (cleanHost.isNotEmpty && _pendingSslPrompts.containsKey(cleanHost)) {
+      return _pendingSslPrompts[cleanHost]!;
+    }
+
+    final completer = Completer<bool>();
+    if (cleanHost.isNotEmpty) {
+      _pendingSslPrompts[cleanHost] = completer.future;
+    }
+
+    try {
+      final isDark = _settings.isDarkMode;
+      final isRtl = L10n.isRtl(context);
+      final red = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
+      final decision = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return AlertDialog(
+            backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: Row(
+              children: [
+                Icon(Icons.gpp_bad_rounded, color: red, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isRtl
+                        ? 'تحذير: الاتصال غير خاص'
+                        : 'Connection is not private',
+                    style: TextStyle(
+                      color: isDark
+                          ? AppTheme.textPrimary
+                          : AppTheme.lightTextPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isRtl
+                        ? 'شهادة الأمان (SSL/TLS) الخاصة بـ "${cleanHost.isEmpty ? "هذا الموقع" : cleanHost}" غير صالحة أو غير موثوقة. قد يحاول مهاجمون سرقة معلوماتك.'
+                        : 'The security certificate for "${cleanHost.isEmpty ? "this site" : cleanHost}" is not trusted. Attackers might be trying to steal your information.',
+                    style: TextStyle(
+                      color: isDark
+                          ? AppTheme.textSecondary
+                          : AppTheme.lightTextSecondary,
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                  if (errorSummary.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: red.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: red.withValues(alpha: 0.25)),
+                      ),
+                      child: Text(
+                        errorSummary,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: red,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(
+                  isRtl ? 'المتابعة على مسؤوليتي' : 'Proceed anyway (unsafe)',
+                  style: TextStyle(color: red, fontSize: 12),
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor:
+                      isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+                  foregroundColor: AppTheme.inkOn(
+                      isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue),
+                ),
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: Text(isRtl ? 'العودة للأمان' : 'Go back to safety'),
+              ),
+            ],
+          );
+        },
+      );
+      final allow = decision == true;
+      if (allow && cleanHost.isNotEmpty) {
+        _sessionAllowedSslHosts.add(cleanHost);
+      }
+      completer.complete(allow);
+      return allow;
+    } catch (_) {
+      completer.complete(false);
+      return false;
+    } finally {
+      if (cleanHost.isNotEmpty) {
+        _pendingSslPrompts.remove(cleanHost);
+      }
+    }
+  }
+
+  @override
+  Future<PermissionResponse> _handleWebPermissionRequest(
+    BrowserTab tab,
+    PermissionRequest request,
+  ) async {
+    if (!mounted || tab.isDisposed) {
+      return PermissionResponse(
+        resources: request.resources,
+        action: PermissionResponseAction.DENY,
+      );
+    }
+
+    // Auto-allow Protected Media ID (EME/DRM playback) for non-incognito tabs
+    // when that is the sole requested resource, otherwise ask user explicitly.
+    if (request.resources.length == 1 &&
+        request.resources.first == PermissionResourceType.PROTECTED_MEDIA_ID &&
+        !tab.isIncognito &&
+        !_settings.incognitoEnabled) {
+      return PermissionResponse(
+        resources: request.resources,
+        action: PermissionResponseAction.GRANT,
+      );
+    }
+
+    final isDark = _settings.isDarkMode;
+    final isRtl = L10n.isRtl(context);
+    final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
+    final originHost = request.origin.host.isNotEmpty
+        ? request.origin.host
+        : request.origin.toString();
+    final labels = request.resources.map((r) {
+      if (r == PermissionResourceType.CAMERA) {
+        return isRtl ? 'الكاميرا' : 'Camera';
+      }
+      if (r == PermissionResourceType.MICROPHONE) {
+        return isRtl ? 'الميكروفون' : 'Microphone';
+      }
+      if (r == PermissionResourceType.CAMERA_AND_MICROPHONE) {
+        return isRtl ? 'الكاميرا والميكروفون' : 'Camera & Microphone';
+      }
+      if (r == PermissionResourceType.PROTECTED_MEDIA_ID) {
+        return isRtl ? 'تشغيل الوسائط المحمية (DRM)' : 'Protected media (DRM)';
+      }
+      if (r == PermissionResourceType.MIDI_SYSEX) {
+        return 'MIDI devices';
+      }
+      return r.toString();
+    }).join(', ');
+
+    final granted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.perm_device_information_rounded,
+                color: accent, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isRtl ? 'طلب إذن للموقع' : 'Site permission request',
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          isRtl
+              ? 'يريد "$originHost" الوصول إلى: $labels'
+              : '"$originHost" wants to access: $labels',
+          style: TextStyle(
+            color:
+                isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary,
+            fontSize: 13,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(isRtl ? 'رفض' : 'Deny'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: accent),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(isRtl ? 'سماح' : 'Allow'),
+          ),
+        ],
+      ),
+    );
+
+    return PermissionResponse(
+      resources: request.resources,
+      action: granted == true
+          ? PermissionResponseAction.GRANT
+          : PermissionResponseAction.DENY,
+    );
+  }
+
+  @override
+  Future<GeolocationPermissionShowPromptResponse> _handleGeolocationPrompt(
+    BrowserTab tab,
+    String origin,
+  ) async {
+    if (!mounted || tab.isDisposed) {
+      return GeolocationPermissionShowPromptResponse(
+        origin: origin,
+        allow: false,
+        retain: false,
+      );
+    }
+    final isDark = _settings.isDarkMode;
+    final isRtl = L10n.isRtl(context);
+    final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
+    final host = Uri.tryParse(origin)?.host.isNotEmpty == true
+        ? Uri.parse(origin).host
+        : origin;
+
+    final granted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.location_on_outlined, color: accent, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isRtl ? 'الوصول إلى الموقع الجغرافي' : 'Location access',
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          isRtl
+              ? 'هل تسمح لـ "$host" بمعرفة موقعك الجغرافي؟'
+              : 'Allow "$host" to access your device location?',
+          style: TextStyle(
+            color:
+                isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary,
+            fontSize: 13,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(isRtl ? 'رفض' : 'Deny'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: accent),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(isRtl ? 'سماح' : 'Allow'),
+          ),
+        ],
+      ),
+    );
+
+    return GeolocationPermissionShowPromptResponse(
+      origin: origin,
+      allow: granted == true,
+      retain: false,
+    );
   }
 
   Future<void> _injectAllScripts(BrowserTab tab, String url) async {

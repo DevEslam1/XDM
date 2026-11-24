@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:dmx/core/services/logging_service.dart';
 import 'package:dmx/core/utils/localization.dart';
@@ -347,19 +348,13 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
                         child: RepaintBoundary(
                           child: IgnorePointer(
                             ignoring: !isBarShowing,
-                            child: screenType == ScreenType.phone
-                                ? _PhoneBottomNavBar(
-                                    settingsTuple: settingsTuple,
-                                    isDark: isDark,
-                                    isRtl: isRtl,
-                                    navState: navState,
-                                  )
-                                : _TabletFloatingNavBar(
-                                    settingsTuple: settingsTuple,
-                                    isDark: isDark,
-                                    isRtl: isRtl,
-                                    navState: navState,
-                                  ),
+                            child: _DmxFloatingDock(
+                              settingsTuple: settingsTuple,
+                              isDark: isDark,
+                              isRtl: isRtl,
+                              isTabletLayout: screenType != ScreenType.phone,
+                              navState: navState,
+                            ),
                           ),
                         ),
                       ),
@@ -454,7 +449,7 @@ class _FadeIndexedStackState extends State<_FadeIndexedStack>
   }
 }
 
-class _PhoneBottomNavBar extends StatelessWidget {
+class _DmxFloatingDock extends StatelessWidget {
   final ({
     bool isDark,
     bool isAmoled,
@@ -468,30 +463,174 @@ class _PhoneBottomNavBar extends StatelessWidget {
   }) navState;
   final bool isDark;
   final bool isRtl;
+  final bool isTabletLayout;
 
-  const _PhoneBottomNavBar({
+  const _DmxFloatingDock({
     required this.settingsTuple,
     required this.navState,
     required this.isDark,
     required this.isRtl,
+    required this.isTabletLayout,
   });
 
   @override
   Widget build(BuildContext context) {
-    final currentIndex = navState.activeTabIndex;
+    final currentIndex = navState.activeTabIndex.clamp(0, 2);
+    final isShowing = navState.isNavbarVisible &&
+        currentIndex != 1 &&
+        !navState.isSelectionMode;
+
+    final activeColor = switch (currentIndex) {
+      0 => context.select(
+          (DownloadProvider p) => getActiveFilterColor(p, isDark),
+        ),
+      2 => context.select(
+          (SettingsProvider s) =>
+              getSettingsTabColor(s.activeSettingsTabIndex, isDark),
+        ),
+      _ => isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+    };
+
     final navBg = AppTheme.surfaceColor(
       isDark,
       isAmoled: settingsTuple.isAmoled,
       elevated: true,
     );
-    final borderColor = AppTheme.hairlineBorder(
+    final borderStrong = AppTheme.hairlineBorder(
       isDark,
       isAmoled: settingsTuple.isAmoled,
+      strong: true,
     );
-    final isShowing = navState.isNavbarVisible &&
-        currentIndex != 1 &&
-        !navState.isSelectionMode;
-    final useSolid = settingsTuple.classicUi || PowerMonitor.isLowEndDevice;
+
+    final dockHeight = isTabletLayout ? 68.0 : 64.0;
+    final maxWidth = isTabletLayout ? 440.0 : 420.0;
+    const outerRadius = 24.0;
+    const innerPad = 6.0;
+    const innerRadius = 18.0;
+    const itemGap = 6.0;
+
+    final dockContent = Container(
+      height: dockHeight,
+      decoration: BoxDecoration(
+        color: settingsTuple.classicUi ? navBg : null,
+        borderRadius: BorderRadius.circular(outerRadius),
+        gradient: settingsTuple.classicUi
+            ? null
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.white.withValues(alpha: isDark ? 0.08 : 0.35),
+                  navBg.withValues(
+                    alpha:
+                        settingsTuple.isAmoled ? 0.54 : (isDark ? 0.46 : 0.60),
+                  ),
+                ],
+              ),
+        border: Border.all(
+          color: isDark ? Colors.white.withValues(alpha: 0.13) : borderStrong,
+          width: 1.0,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(innerPad),
+        child: Directionality(
+          textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const count = 3;
+              const totalGap = itemGap * (count - 1);
+              final slotWidth = (constraints.maxWidth - totalGap) / count;
+              final visualIndex =
+                  isRtl ? (count - 1 - currentIndex) : currentIndex;
+              final indicatorLeft = visualIndex * (slotWidth + itemGap);
+
+              return Stack(
+                children: [
+                  // Sliding translucent glass active squircle
+                  AnimatedPositioned(
+                    duration: AppTheme.motionBase,
+                    curve: Curves.easeOutCubic,
+                    left: indicatorLeft,
+                    top: 0,
+                    bottom: 0,
+                    width: slotWidth,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(innerRadius),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              activeColor.withValues(
+                                alpha: isDark ? 0.26 : 0.18,
+                              ),
+                              activeColor.withValues(
+                                alpha: isDark ? 0.12 : 0.08,
+                              ),
+                            ],
+                          ),
+                          border: Border.all(
+                            color: activeColor.withValues(
+                              alpha: isDark ? 0.45 : 0.34,
+                            ),
+                            width: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Interactive tab items
+                  Row(
+                    children: [
+                      _NavItem(
+                        index: 0,
+                        icon: Icons.file_download_outlined,
+                        activeIcon: Icons.file_download,
+                        label: L10n.of(
+                          context,
+                          'title_transmissions',
+                        ),
+                        settingsTuple: settingsTuple,
+                        isDark: isDark,
+                        currentIndex: currentIndex,
+                        activeColor: activeColor,
+                        isTabletLayout: isTabletLayout,
+                      ),
+                      const SizedBox(width: itemGap),
+                      _NavItem(
+                        index: 1,
+                        icon: Icons.language_outlined,
+                        activeIcon: Icons.language,
+                        label: L10n.of(context, 'title_browser'),
+                        settingsTuple: settingsTuple,
+                        isDark: isDark,
+                        currentIndex: currentIndex,
+                        activeColor: activeColor,
+                        isTabletLayout: isTabletLayout,
+                      ),
+                      const SizedBox(width: itemGap),
+                      _NavItem(
+                        index: 2,
+                        icon: Icons.settings_outlined,
+                        activeIcon: Icons.settings_rounded,
+                        label: L10n.of(context, 'title_config'),
+                        settingsTuple: settingsTuple,
+                        isDark: isDark,
+                        currentIndex: currentIndex,
+                        activeColor: activeColor,
+                        isTabletLayout: isTabletLayout,
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
 
     return AnimatedSlide(
       offset: isShowing ? Offset.zero : const Offset(0, 1.8),
@@ -501,199 +640,37 @@ class _PhoneBottomNavBar extends StatelessWidget {
         child: SafeArea(
           top: false,
           child: Container(
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            margin: EdgeInsets.fromLTRB(
+              isTabletLayout ? 28 : 14,
+              0,
+              isTabletLayout ? 28 : 14,
+              isTabletLayout ? 18 : 10,
+            ),
             alignment: Alignment.bottomCenter,
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 460),
-              decoration: BoxDecoration(
-                color: useSolid
-                    ? navBg
-                    : navBg.withValues(
-                        alpha: settingsTuple.isAmoled
-                            ? 0.96
-                            : (isDark ? 0.88 : 0.94),
-                      ),
-                borderRadius: BorderRadius.circular(DmxTokens.radius2xl),
-                border: Border.all(
-                  color: borderColor,
-                  width: DmxTokens.borderThin,
-                ),
-                boxShadow: settingsTuple.classicUi
-                    ? null
-                    : AppTheme.cardShadow(isDark, elevated: true),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(DmxTokens.radius2xl),
-                child: DmxBackdropFilter(
-                  sigmaX: useSolid ? 0 : 14,
-                  sigmaY: useSolid ? 0 : 14,
-                  forceSolid: useSolid,
-                  child: Directionality(
-                    textDirection:
-                        isRtl ? TextDirection.rtl : TextDirection.ltr,
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 62),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10.0,
-                        vertical: 6.0,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _NavItem(
-                            index: 0,
-                            icon: Icons.file_download_outlined,
-                            activeIcon: Icons.file_download,
-                            label: L10n.of(context, 'title_transmissions'),
-                            settingsTuple: settingsTuple,
-                            isDark: isDark,
-                            currentIndex: currentIndex,
-                          ),
-                          _NavItem(
-                            index: 1,
-                            icon: Icons.language_outlined,
-                            activeIcon: Icons.language,
-                            label: L10n.of(context, 'title_browser'),
-                            settingsTuple: settingsTuple,
-                            isDark: isDark,
-                            currentIndex: currentIndex,
-                          ),
-                          _NavItem(
-                            index: 2,
-                            icon: Icons.settings_outlined,
-                            activeIcon: Icons.settings_rounded,
-                            label: L10n.of(context, 'title_config'),
-                            settingsTuple: settingsTuple,
-                            isDark: isDark,
-                            currentIndex: currentIndex,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(outerRadius),
+                  boxShadow: settingsTuple.classicUi
+                      ? null
+                      : [
+                          BoxShadow(
+                            color: Colors.black
+                                .withValues(alpha: isDark ? 0.50 : 0.14),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
                           ),
                         ],
-                      ),
-                    ),
-                  ),
                 ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TabletFloatingNavBar extends StatelessWidget {
-  final ({
-    bool isDark,
-    bool isAmoled,
-    bool classicUi,
-    bool vibration
-  }) settingsTuple;
-  final ({
-    int activeTabIndex,
-    bool isNavbarVisible,
-    bool isSelectionMode
-  }) navState;
-  final bool isDark;
-  final bool isRtl;
-
-  const _TabletFloatingNavBar({
-    required this.settingsTuple,
-    required this.navState,
-    required this.isDark,
-    required this.isRtl,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final currentIndex = navState.activeTabIndex;
-    final navBg = AppTheme.surfaceColor(
-      isDark,
-      isAmoled: settingsTuple.isAmoled,
-      elevated: true,
-    );
-    final borderColor = AppTheme.hairlineBorder(
-      isDark,
-      isAmoled: settingsTuple.isAmoled,
-    );
-    final isShowing = navState.isNavbarVisible &&
-        currentIndex != 1 &&
-        !navState.isSelectionMode;
-    final useSolid = settingsTuple.classicUi || PowerMonitor.isLowEndDevice;
-
-    return AnimatedSlide(
-      offset: isShowing ? Offset.zero : const Offset(0, 1.8),
-      duration: AppTheme.motionSlow,
-      curve: AppTheme.motionCurve,
-      child: RepaintBoundary(
-        child: SafeArea(
-          top: false,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 20, left: 32, right: 32),
-            alignment: Alignment.bottomCenter,
-            constraints: const BoxConstraints(minHeight: 66),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 440),
-              decoration: BoxDecoration(
-                color: useSolid
-                    ? navBg
-                    : navBg.withValues(
-                        alpha: settingsTuple.isAmoled
-                            ? 0.96
-                            : (isDark ? 0.88 : 0.94),
-                      ),
-                borderRadius: BorderRadius.circular(DmxTokens.radius2xl),
-                border: Border.all(
-                  color: borderColor,
-                  width: DmxTokens.borderThin,
-                ),
-                boxShadow: settingsTuple.classicUi
-                    ? null
-                    : AppTheme.cardShadow(isDark, elevated: true),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(DmxTokens.radius2xl),
-                child: DmxBackdropFilter(
-                  sigmaX: useSolid ? 0 : 14,
-                  sigmaY: useSolid ? 0 : 14,
-                  forceSolid: useSolid,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14.0,
-                      vertical: 6.0,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _NavItem(
-                          index: 0,
-                          icon: Icons.file_download_outlined,
-                          activeIcon: Icons.file_download,
-                          label: L10n.of(context, 'title_transmissions'),
-                          settingsTuple: settingsTuple,
-                          isDark: isDark,
-                          currentIndex: currentIndex,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(outerRadius),
+                  child: settingsTuple.classicUi
+                      ? dockContent
+                      : BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                          child: dockContent,
                         ),
-                        _NavItem(
-                          index: 1,
-                          icon: Icons.language_outlined,
-                          activeIcon: Icons.language,
-                          label: L10n.of(context, 'title_browser'),
-                          settingsTuple: settingsTuple,
-                          isDark: isDark,
-                          currentIndex: currentIndex,
-                        ),
-                        _NavItem(
-                          index: 2,
-                          icon: Icons.settings_outlined,
-                          activeIcon: Icons.settings_rounded,
-                          label: L10n.of(context, 'title_config'),
-                          settingsTuple: settingsTuple,
-                          isDark: isDark,
-                          currentIndex: currentIndex,
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
               ),
             ),
@@ -985,6 +962,8 @@ class _NavItem extends StatelessWidget {
   }) settingsTuple;
   final bool isDark;
   final int currentIndex;
+  final Color activeColor;
+  final bool isTabletLayout;
 
   const _NavItem({
     required this.index,
@@ -994,23 +973,15 @@ class _NavItem extends StatelessWidget {
     required this.settingsTuple,
     required this.isDark,
     required this.currentIndex,
+    required this.activeColor,
+    required this.isTabletLayout,
   });
 
   @override
   Widget build(BuildContext context) {
     final isSelected = currentIndex == index;
-    final activeColor = (index == 0)
-        ? context.select(
-            (DownloadProvider p) => getActiveFilterColor(p, isDark),
-          )
-        : (index == 2)
-            ? context.select(
-                (SettingsProvider s) =>
-                    getSettingsTabColor(s.activeSettingsTabIndex, isDark),
-              )
-            : (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue);
     final inactiveColor = AppTheme.textSecondaryOf(isDark);
-    final color = isSelected ? activeColor : inactiveColor;
+    final fgColor = isSelected ? activeColor : inactiveColor;
     final displayIcon = isSelected ? activeIcon : icon;
 
     return Expanded(
@@ -1027,62 +998,61 @@ class _NavItem extends StatelessWidget {
               context.read<DownloadProvider>().setActiveTabIndex(index);
             },
             focusColor: AppTheme.focusRingColor(isDark).withValues(alpha: 0.25),
-            borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      AnimatedContainer(
-                        duration: AppTheme.motionBase,
-                        curve: AppTheme.motionCurve,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 5,
+            borderRadius: BorderRadius.circular(18),
+            child: SizedBox.expand(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedContainer(
+                      duration: AppTheme.motionFast,
+                      curve: AppTheme.motionCurve,
+                      width: isSelected ? 16 : 0,
+                      height: 2.5,
+                      margin: EdgeInsets.only(bottom: isSelected ? 3 : 0),
+                      decoration: BoxDecoration(
+                        color: isSelected ? activeColor : Colors.transparent,
+                        borderRadius: BorderRadius.circular(
+                          DmxTokens.radiusFull,
                         ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? activeColor.withValues(
-                                  alpha: isDark ? 0.16 : 0.11)
-                              : Colors.transparent,
-                          borderRadius:
-                              BorderRadius.circular(DmxTokens.radiusFull),
-                        ),
-                        child: Icon(
-                          displayIcon,
-                          color: color,
-                          size: isTablet(context) ? 23 : 21,
-                        ),
-                      ),
-                      if (index == 0)
-                        PositionedDirectional(
-                          top: -3,
-                          end: 4,
-                          child: _ActiveCountBadge(isDark: isDark),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontFamily: AppTheme.fontDisplay,
-                        color: color,
-                        fontSize: isTablet(context) ? 11.5 : 10.5,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w500,
-                        letterSpacing: 0.2,
                       ),
                     ),
-                  ),
-                ],
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Icon(
+                          displayIcon,
+                          color: fgColor,
+                          size: isTabletLayout ? 22 : 20,
+                        ),
+                        if (index == 0)
+                          PositionedDirectional(
+                            top: -4,
+                            end: -10,
+                            child: _ActiveCountBadge(isDark: isDark),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontFamily: AppTheme.fontDisplay,
+                          color: fgColor,
+                          fontSize: isTabletLayout ? 11.5 : 10.5,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          letterSpacing: 0.15,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

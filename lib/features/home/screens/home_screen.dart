@@ -136,16 +136,14 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _openAddDownloadDialog() {
     triggerHaptic(context.read<SettingsProvider>());
-    showDialog(
-      context: context,
-      builder: (_) => const AddDownloadDialog(),
-    );
+    AddDownloadDialog.show(context);
   }
 
   List<String> _visibleTaskIds(DownloadProvider provider) {
     return provider.filteredTasks
-        .where((task) =>
-            _selectedTab == 0 ? isHomeActiveTask(task) : !isHomeActiveTask(task))
+        .where((task) => _selectedTab == 0
+            ? isHomeActiveTask(task)
+            : !isHomeActiveTask(task))
         .map((task) => task.id)
         .toList();
   }
@@ -443,7 +441,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    final fgColor = AppTheme.inkOn(accentClr);
+    final surfaceClr = AppTheme.surfaceColor(isDark, elevated: true);
 
     return AnimatedPadding(
       padding: EdgeInsets.only(bottom: bottomPadding),
@@ -453,12 +451,32 @@ class _HomeScreenState extends State<HomeScreen>
         decoration: classicUi
             ? null
             : BoxDecoration(
-                borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
-                boxShadow: AppTheme.cardShadow(
-                  isDark,
-                  elevated: true,
-                  glowColor: accentClr,
+                borderRadius: BorderRadius.circular(18),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    accentClr.withValues(alpha: isDark ? 0.28 : 0.20),
+                    surfaceClr.withValues(alpha: isDark ? 0.90 : 0.94),
+                  ],
                 ),
+                border: Border.all(
+                  color: accentClr.withValues(alpha: isDark ? 0.48 : 0.36),
+                  width: 1.0,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppTheme.amoledBackground
+                  .withValues(alpha: isDark ? 0.48 : 0.14),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                  BoxShadow(
+                    color: accentClr.withValues(alpha: isDark ? 0.22 : 0.14),
+                    blurRadius: 14,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
         child: Semantics(
           button: true,
@@ -466,19 +484,15 @@ class _HomeScreenState extends State<HomeScreen>
           hint: 'Double tap to create a new download',
           child: FloatingActionButton(
             heroTag: 'home_fab',
-            backgroundColor: accentClr,
-            foregroundColor: fgColor,
+            backgroundColor: classicUi ? accentClr : Colors.transparent,
+            foregroundColor: classicUi ? AppTheme.inkOn(accentClr) : accentClr,
             elevation: classicUi ? 3 : 0,
             highlightElevation: classicUi ? 6 : 0,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
-              side: BorderSide(
-                color: fgColor.withValues(alpha: 0.16),
-                width: DmxTokens.borderThin,
-              ),
+              borderRadius: BorderRadius.circular(18),
             ),
             onPressed: _openAddDownloadDialog,
-            child: const Icon(Icons.add_rounded, size: 24),
+            child: const Icon(Icons.add_rounded, size: 25),
           ),
         ),
       ),

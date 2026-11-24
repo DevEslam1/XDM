@@ -18,7 +18,6 @@ void main() {
           url: 'https://example.com/file.bin',
           category: 'other',
           threadCount: 2,
-          chunks: const [],
           fileSize: 1000,
           downloadedBytes: 500,
           status: DownloadStatus.downloading,

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
+import '../../../../features/downloads/models/download_task.dart';
 import '../../background_gate.dart';
 import '../../logging_service.dart';
 import '../../power_monitor.dart';
@@ -44,20 +46,27 @@ class DatabaseMaintenanceService {
   DateTime? _lastActiveCountCheck;
   bool _cachedHasActiveDownloads = false;
 
-  Future<bool> _checkActiveDownloads() async {
+  Future<bool> _checkActiveDownloads({bool bypassCache = false}) async {
     final now = DateTime.now();
-    if (_lastActiveCountCheck != null &&
+    if (!bypassCache &&
+        _lastActiveCountCheck != null &&
         now.difference(_lastActiveCountCheck!) < const Duration(minutes: 5)) {
       return _cachedHasActiveDownloads;
     }
-    final activeRows = await _db
-        .customSelect(
-            "SELECT COUNT(*) as cnt FROM download_tasks WHERE status = 'downloading'")
-        .get();
-    _cachedHasActiveDownloads = (activeRows.first.read<int>('cnt')) > 0;
+    final countExp = _db.downloadTasks.id.count();
+    final query = _db.selectOnly(_db.downloadTasks)
+      ..addColumns([countExp])
+      ..where(_db.downloadTasks.status.equals(DownloadStatus.downloading.name));
+    final row = await query.getSingle();
+    final activeCount = row.read(countExp) ?? 0;
+    _cachedHasActiveDownloads = activeCount > 0;
     _lastActiveCountCheck = now;
     return _cachedHasActiveDownloads;
   }
+
+  @visibleForTesting
+  Future<bool> checkActiveDownloadsForTesting({bool bypassCache = false}) =>
+      _checkActiveDownloads(bypassCache: bypassCache);
 
   Future<void> runPeriodicMaintenanceForTesting() => _runPeriodicMaintenance();
 
@@ -105,9 +114,12 @@ class DatabaseMaintenanceService {
     }
 
     maintenanceRuns++;
-    if (maintenanceRuns % 6 == 0 && !hasActiveDownloads) {
+    if (maintenanceRuns % 6 == 0 && logPages > 1250) {
       try {
-        if (logPages > 1250) {
+        if (await _checkActiveDownloads(bypassCache: true)) {
+          _log.fine(
+              '[DatabaseMaintenanceService] Active downloads in progress; skipping WAL TRUNCATE');
+        } else {
           _log.warning('WAL too large ($logPages pages), forcing TRUNCATE');
           await _db.customStatement('PRAGMA wal_checkpoint(TRUNCATE)');
         }
@@ -116,30 +128,40 @@ class DatabaseMaintenanceService {
             .warning('Operation failed', e, st);
       }
     }
-    if (maintenanceRuns % 12 == 0 && !hasActiveDownloads) {
+    if (maintenanceRuns % 12 == 0) {
       try {
-        final swVacuum = Stopwatch()..start();
-        await _db.customStatement('PRAGMA incremental_vacuum(50)');
-        try {
-          await _db.customStatement('PRAGMA foreign_key_check');
-        } catch (e, st) {
-          LoggingService.logger('DatabaseMaintenanceService')
-              .warning('PRAGMA foreign_key_check failed', e, st);
-        }
-        // FIX-20: Periodic full VACUUM and ANALYZE every ~2.5 days (720 runs)
-        if (maintenanceRuns % 720 == 0) {
+        if (await _checkActiveDownloads(bypassCache: true)) {
+          _log.fine(
+              '[DatabaseMaintenanceService] Active downloads in progress; skipping incremental_vacuum');
+        } else {
+          final swVacuum = Stopwatch()..start();
+          await _db.customStatement('PRAGMA incremental_vacuum(50)');
           try {
-            await _db.customStatement('VACUUM');
-            await _db.customStatement('ANALYZE');
+            await _db.customStatement('PRAGMA foreign_key_check');
           } catch (e, st) {
             LoggingService.logger('DatabaseMaintenanceService')
-                .warning('Full VACUUM/ANALYZE failed', e, st);
+                .warning('PRAGMA foreign_key_check failed', e, st);
           }
-        }
-        swVacuum.stop();
-        if (swVacuum.elapsedMilliseconds > 500) {
-          _log.info(
-              'incremental_vacuum took ${swVacuum.elapsedMilliseconds}ms');
+          // FIX-20: Periodic full VACUUM and ANALYZE every ~2.5 days (720 runs)
+          if (maintenanceRuns % 720 == 0) {
+            try {
+              if (await _checkActiveDownloads(bypassCache: true)) {
+                _log.fine(
+                    '[DatabaseMaintenanceService] Active downloads in progress; skipping full VACUUM');
+              } else {
+                await _db.customStatement('VACUUM');
+                await _db.customStatement('ANALYZE');
+              }
+            } catch (e, st) {
+              LoggingService.logger('DatabaseMaintenanceService')
+                  .warning('Full VACUUM/ANALYZE failed', e, st);
+            }
+          }
+          swVacuum.stop();
+          if (swVacuum.elapsedMilliseconds > 500) {
+            _log.info(
+                'incremental_vacuum took ${swVacuum.elapsedMilliseconds}ms');
+          }
         }
       } catch (e, st) {
         LoggingService.logger('DatabaseMaintenanceService')

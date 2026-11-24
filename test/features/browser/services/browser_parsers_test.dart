@@ -33,8 +33,11 @@ void main() {
     test('handles multi-domain and ~exception scriptlet/cosmetic rules', () {
       final scriptlet =
           FilterLineParser.parse(['a.com,b.com##+js(noeval)'], FilterType.ads);
-      expect(scriptlet.siteCosmeticRules['a.com']?.contains('noeval'), isTrue);
-      expect(scriptlet.siteCosmeticRules['b.com']?.contains('noeval'), isTrue);
+      expect(
+          scriptlet.siteScriptletRules['a.com']?.contains('noeval'), isTrue);
+      expect(
+          scriptlet.siteScriptletRules['b.com']?.contains('noeval'), isTrue);
+      expect(scriptlet.siteCosmeticRules, isEmpty);
 
       final cosmetic = FilterLineParser.parse(
           ['site.com,~exempt.com##.ad-box'], FilterType.ads);
@@ -52,7 +55,8 @@ void main() {
     });
 
     test('ignores overly long cosmetic selectors', () {
-      final longSelector = '##.${'a' * 150}';
+      final longSelector =
+          '##.${'a' * (FilterLineParser.maxSelectorLength + 1)}';
       final res = FilterLineParser.parse([longSelector], FilterType.ads);
       expect(res.cosmeticRules, isEmpty);
     });

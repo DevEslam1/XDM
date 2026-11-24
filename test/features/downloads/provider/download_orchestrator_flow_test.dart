@@ -143,9 +143,6 @@ class _FlowHost implements DownloadOrchestratorHost {
   @override
   int effectiveSpeedLimit() => 0;
   @override
-  List<double> buildChunks(int count, int size, int bytes) =>
-      List<double>.filled(count > 0 ? count : 1, 0.0);
-  @override
   ({int total, List<Map<String, dynamic>>? files}) scanExistingTorrentData(
           String rootPath, List<Map<String, dynamic>>? fileList) =>
       (total: 0, files: fileList);
@@ -263,7 +260,6 @@ class _FileEngine extends FakeIDownloadEngine {
         fileSize: total,
         speed: 1024 * 1024,
         eta: 1,
-        chunks: const [1.0],
       ));
       await Future<void>.delayed(Duration.zero);
     }
@@ -299,7 +295,6 @@ DownloadTask _httpTask(
     localFilePath: '${dir.path}/$id.bin',
     tempFilePath: '${dir.path}/$id.dmxpart',
     threadCount: 1,
-    chunks: const [0.0],
     supportsResume: true,
     createdAt: now,
     updatedAt: now,

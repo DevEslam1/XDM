@@ -35,17 +35,17 @@ class _ErrorRecoveryWidgetState extends State<ErrorRecoveryWidget> {
     switch (family) {
       case ErrorFamily.network:
       case ErrorFamily.timeout:
-        return Colors.blue;
+        return isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
       case ErrorFamily.disk:
-        return Colors.orange;
+        return isDark ? AppTheme.neonOrange : AppTheme.lightNeonOrange;
       case ErrorFamily.auth:
         return isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
       case ErrorFamily.integrity:
-        return Colors.purple;
+        return isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet;
       case ErrorFamily.server:
-        return Colors.amber;
+        return isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
       default:
-        return Colors.redAccent;
+        return isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
     }
   }
 

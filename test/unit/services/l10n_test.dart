@@ -79,5 +79,77 @@ void main() {
           L10n.translate('en', 'items_count_plural', args: {'count': 100});
       expect(plural100, equals('100 items'));
     });
+
+    test(
+        'Bidirectional parity and placeholder integrity across EN, AR, DE, ES, FR',
+        () {
+      final otherLocales = <String, Map<String, String>>{
+        'ar': arTranslations,
+        'de': deTranslations,
+        'es': esTranslations,
+        'fr': frTranslations,
+      };
+      final placeholderPattern = RegExp(r'\{[a-zA-Z0-9_]+\}');
+
+      for (final entry in otherLocales.entries) {
+        final locName = entry.key;
+        final map = entry.value;
+        for (final key in map.keys) {
+          expect(
+            enTranslations.containsKey(key),
+            isTrue,
+            reason: 'Orphan key "$key" in locale "$locName" missing from EN',
+          );
+        }
+        for (final enEntry in enTranslations.entries) {
+          final key = enEntry.key;
+          if (locName == 'ar' && key == 'items_count') continue;
+          final enPlaceholders = placeholderPattern
+              .allMatches(enEntry.value)
+              .map((m) => m.group(0)!)
+              .toSet();
+          final locPlaceholders = placeholderPattern
+              .allMatches(map[key] ?? '')
+              .map((m) => m.group(0)!)
+              .toSet();
+          expect(
+            locPlaceholders,
+            equals(enPlaceholders),
+            reason:
+                'Placeholder mismatch for key "$key" in locale "$locName": expected $enPlaceholders, got $locPlaceholders',
+          );
+        }
+      }
+    });
+
+    test(
+        'All browser localization keys translate cleanly across all 5 locales without hardcoded 10 tab limit',
+        () {
+      final browserKeys = enTranslations.keys
+          .where((k) => k.startsWith('browser_') || k == 'tab_limit_reached')
+          .toList();
+      expect(browserKeys, isNotEmpty);
+
+      for (final lang in ['en', 'ar', 'de', 'es', 'fr']) {
+        for (final key in browserKeys) {
+          final value = L10n.translate(lang, key);
+          expect(
+            value,
+            isNot(equals(key)),
+            reason: 'Key "$key" fell back to raw key in "$lang"',
+          );
+          expect(value.trim(), isNotEmpty);
+        }
+
+        final maxTabsMsg =
+            L10n.translate(lang, 'browser_max_tabs', args: {'max': 16});
+        final tabLimitMsg =
+            L10n.translate(lang, 'tab_limit_reached', args: {'max': 16});
+        expect(maxTabsMsg, contains('16'));
+        expect(maxTabsMsg, isNot(contains('{max}')));
+        expect(tabLimitMsg, contains('16'));
+        expect(tabLimitMsg, isNot(contains('{max}')));
+      }
+    });
   });
 }

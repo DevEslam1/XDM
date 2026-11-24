@@ -23,7 +23,6 @@ void main() {
       localFilePath: '${tempDir.path}/$name',
       tempFilePath: '${tempDir.path}/$name.tmp',
       threadCount: 4,
-      chunks: const [],
       createdAt: now,
       updatedAt: now,
     );

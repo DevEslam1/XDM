@@ -645,12 +645,210 @@ void main() {
       drain(tester);
 
       if (find.byIcon(Icons.touch_app_rounded).evaluate().isNotEmpty) {
+        await tester.ensureVisible(find.byIcon(Icons.touch_app_rounded).first);
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.tap(find.byIcon(Icons.touch_app_rounded).first);
         await tester.pump(const Duration(milliseconds: 400));
         drain(tester);
       }
 
       expect(find.byType(BrowserScreen), findsOneWidget);
+    });
+
+    testWidgets(
+        'renders without layout overflow on narrow phone, phone landscape and desktop sidebar',
+        (tester) async {
+      final settings = createMockSettingsProvider();
+      await settings.load();
+
+      for (final size in const [
+        Size(320, 640), // ultra-narrow phone portrait
+        Size(720, 360), // phone landscape
+        Size(1280, 800), // desktop with vertical tab sidebar
+      ]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(createTestApp(
+          child: const BrowserScreen(),
+          settingsProvider: settings,
+        ));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        stopAdBlockScheduler();
+
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Zero overflow/layout exceptions expected at $size',
+        );
+        expect(find.byType(BrowserScreen), findsOneWidget);
+      }
+    });
+
+    testWidgets(
+        'newly wired menu items (desktop site, page zoom, custom JS/CSS, clear data) work cleanly',
+        (tester) async {
+      final settings = createMockSettingsProvider();
+      await settings.load();
+      await settings.setDesktopMode(false);
+      await pumpBrowser(tester, settings: settings);
+
+      // Toggle Desktop site ON from menu
+      await selectMenu(tester, 'Desktop site: OFF');
+      expect(settings.desktopMode, isTrue);
+      expect(find.byIcon(Icons.desktop_windows_rounded), findsWidgets);
+
+      // Open Page zoom dialog and select 150% preset
+      await selectMenu(tester, 'Page zoom');
+      expect(find.text('Page zoom'), findsOneWidget);
+      await tester.tap(find.text('150%'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('150%'), findsWidgets);
+      await tester.tap(find.text('Done'));
+      await tester.pump(const Duration(milliseconds: 300));
+      drain(tester);
+
+      // Open Custom JS / CSS dialog and switch tabs
+      await selectMenu(tester, 'Custom JS / CSS');
+      expect(find.text('CSS Style'), findsOneWidget);
+      await tester.tap(find.text('CSS Style'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('CANCEL'));
+      await tester.pump(const Duration(milliseconds: 300));
+      drain(tester);
+
+      // Open Clear browsing data dialog and cancel
+      await selectMenu(tester, 'Clear browsing data');
+      expect(find.text('Clear browsing data'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(milliseconds: 300));
+      drain(tester);
+
+      expect(find.byType(BrowserScreen), findsOneWidget);
+    });
+
+    testWidgets(
+        'localhost URLs resolve to http:// while javascript: URLs are blocked',
+        (tester) async {
+      await pumpBrowser(tester);
+
+      await tester.enterText(urlBarField(), 'localhost:3000');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 300));
+      drain(tester);
+
+      expect(find.text('http://localhost:3000'), findsWidgets);
+
+      // javascript: URI must be ignored and never navigated to
+      await tester.enterText(urlBarField(), 'javascript:alert(1)');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 300));
+      drain(tester);
+
+      expect(find.byType(BrowserScreen), findsOneWidget);
+    });
+
+    testWidgets(
+        'find-in-page panel opens on navigated tab and closes on Escape or return to home',
+        (tester) async {
+      await pumpBrowser(tester);
+      await navigateToExample(tester);
+
+      await selectMenu(tester, 'Find in page');
+      expect(find.byTooltip('Close find'), findsOneWidget);
+
+      // Pressing Escape dismisses the find-in-page panel
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape,
+          platform: 'windows');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape,
+          platform: 'windows');
+      await tester.pump(const Duration(milliseconds: 200));
+      drain(tester);
+
+      expect(find.byTooltip('Close find'), findsNothing);
+
+      // Reopen Find in page, then press system back to Home -> Find panel hides
+      await selectMenu(tester, 'Find in page');
+      expect(find.byTooltip('Close find'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 400));
+      drain(tester);
+
+      expect(find.byTooltip('Close find'), findsNothing);
+    });
+
+    testWidgets(
+        'Ctrl+Shift+T reopens a recently closed tab and tab counter meets 48px height',
+        (tester) async {
+      await pumpBrowser(tester);
+
+      final counterRect =
+          tester.getRect(find.byKey(const Key('browser_tab_counter_button')));
+      expect(counterRect.height, greaterThanOrEqualTo(48.0));
+
+      await navigateToExample(tester);
+
+      // Open a second tab so closing the navigated tab leaves 1 blank tab
+      await openTabSwitcher(tester);
+      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      drain(tester);
+
+      // Close the first (navigated) tab from tab switcher
+      await openTabSwitcher(tester);
+      await tester.tap(find.byTooltip('Close tab').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      Navigator.of(tester.element(find.byType(BrowserScreen))).pop();
+      await tester.pump(const Duration(milliseconds: 400));
+      drain(tester);
+
+      final focusNode = Focus.of(tester.element(find.byType(SmartUrlBar)));
+      focusNode.requestFocus();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft,
+          platform: 'windows');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft,
+          platform: 'windows');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyT,
+          platform: 'windows');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyT, platform: 'windows');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft,
+          platform: 'windows');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft,
+          platform: 'windows');
+      await tester.pump(const Duration(milliseconds: 400));
+      drain(tester);
+
+      expect(find.text('2'), findsWidgets);
+    });
+
+    testWidgets('add custom shortcut dialog adds valid URL and disposes cleanly',
+        (tester) async {
+      await pumpBrowser(tester);
+
+      await tester.tap(find.text('Add'));
+      await tester.pump(const Duration(milliseconds: 300));
+      drain(tester);
+
+      expect(find.text('Add Custom Shortcut'), findsOneWidget);
+      final dialogFields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(dialogFields.at(0), 'Docs');
+      await tester.enterText(dialogFields.at(1), 'docs.flutter.dev');
+      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Docs'), findsOneWidget);
     });
   });
 }

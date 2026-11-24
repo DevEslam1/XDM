@@ -88,7 +88,6 @@ void main() {
         createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
         updatedAt: DateTime.now().subtract(const Duration(minutes: 5)),
         threadCount: threadCount,
-        chunks: const [],
         speed: 1024 * 1024,
       );
       await dbService.saveTask(task);
@@ -174,7 +173,6 @@ void main() {
         createdAt: DateTime.now().subtract(const Duration(minutes: 10)),
         updatedAt: DateTime.now().subtract(const Duration(minutes: 10)),
         threadCount: threadCount,
-        chunks: const [],
         speed: 2 * 1024 * 1024,
       );
       await dbService.saveTask(task);
@@ -269,7 +267,6 @@ void main() {
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         threadCount: threadCount,
-        chunks: const [],
         speed: 5 * 1024 * 1024,
       );
       await dbService.saveTask(task);
@@ -317,7 +314,6 @@ void main() {
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         threadCount: 2,
-        chunks: const [],
         speed: 1024 * 1024,
       );
       await dbService.saveTask(task);
@@ -390,7 +386,6 @@ void main() {
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         threadCount: threadCount,
-        chunks: const [],
         speed: 1024 * 1024,
       );
       await dbService.saveTask(task);
@@ -452,7 +447,6 @@ void main() {
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         threadCount: 1,
-        chunks: const [],
         speed: 1024 * 1024,
       );
       await dbService.saveTask(task);

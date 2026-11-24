@@ -91,3 +91,11 @@ class StatePersistenceException implements Exception {
   @override
   String toString() => 'StatePersistenceException: $message';
 }
+
+/// Raised when the server returns an HTML page instead of the requested media.
+class HtmlInsteadOfMediaException implements Exception {
+  final String message;
+  const HtmlInsteadOfMediaException([this.message = 'HTML_INSTEAD_OF_MEDIA']);
+  @override
+  String toString() => 'HtmlInsteadOfMediaException: $message';
+}

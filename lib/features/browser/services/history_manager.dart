@@ -42,8 +42,25 @@ class BrowserHistoryManager {
     _recentVisits.clear();
   }
 
+  static bool isRecordableUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    if (lower == 'about:blank' ||
+        lower.startsWith('about:') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('javascript:') ||
+        lower.startsWith('vbscript:') ||
+        lower.startsWith('blob:') ||
+        lower.startsWith('chrome:') ||
+        lower.startsWith('dmx:')) {
+      return false;
+    }
+    return true;
+  }
+
   void recordHistory(String url, {String? title}) {
-    if (url.isEmpty || url == 'about:blank') return;
+    if (!isRecordableUrl(url)) return;
 
     // FIX(B9): Check incognito FIRST (before cleaning/dedup work) and clear
     // stale dedup state so the first visit after exiting incognito isn't
@@ -60,6 +77,7 @@ class BrowserHistoryManager {
       _log.warning('[HistoryManager] Failed to clean URL: $url, error: $e');
       return;
     }
+    if (!isRecordableUrl(clean)) return;
 
     final now = DateTime.now();
 
@@ -132,7 +150,7 @@ class BrowserHistoryManager {
         'title': titleToRecord,
         'visitedAt': now.millisecondsSinceEpoch,
       }, immediate: true).then((id) {
-        if (!isActive()) return;
+        if (!isActive() || isIncognito()) return;
         if (id > 0) {
           _recentVisits[clean] = (id: id, visitedAt: now);
           _lastHistoryEntryId = id;

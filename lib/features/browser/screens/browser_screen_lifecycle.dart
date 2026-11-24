@@ -3,6 +3,21 @@ part of 'browser_screen.dart';
 /// Widget/app lifecycle: init/dispose, inactivity timeout, settings
 /// reloads, and app close/quit handling.
 mixin _LifecycleMixin on _BrowserScreenStateBase {
+  void _onUrlFocusChanged() {
+    if (!mounted) return;
+    if (_isFocused != _focusNode.hasFocus) {
+      setState(() {
+        _isFocused = _focusNode.hasFocus;
+      });
+    }
+    if (_focusNode.hasFocus && _urlController.text.isNotEmpty) {
+      _urlController.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _urlController.text.length,
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -10,21 +25,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
     _tabManager.addListener(_onTabManagerChanged);
     WidgetsBinding.instance.addObserver(this);
 
-    _focusNode.addListener(() {
-      if (_isFocused != _focusNode.hasFocus) {
-        if (mounted) {
-          setState(() {
-            _isFocused = _focusNode.hasFocus;
-          });
-        }
-      }
-      if (_focusNode.hasFocus && mounted) {
-        _urlController.selection = TextSelection(
-          baseOffset: 0,
-          extentOffset: _urlController.text.length,
-        );
-      }
-    });
+    _focusNode.addListener(_onUrlFocusChanged);
 
     _loadSnifferPref();
     _loadCustomJsCss();
@@ -40,41 +41,54 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
 
   Future<void> _updateAdBlockSettings() async {
     if (!mounted) return;
-    for (final tab in _tabs) {
-      if (tab.controller != null) {
-        try {
-          final currentSettings = await tab.controller!.getSettings();
-          if (currentSettings != null) {
-            currentSettings.contentBlockers = _adBlocker.contentBlockers;
-            currentSettings.incognito = tab.isIncognito;
-            currentSettings.userAgent = _settings.desktopMode
-                ? FingerprintManager.desktopUserAgent
-                : _resolveUserAgent(
-                    isIncognito: tab.isIncognito, settings: _settings);
-            await tab.controller!.setSettings(settings: currentSettings);
-          } else {
-            await tab.controller!.setSettings(
-              settings: InAppWebViewSettings(
-                contentBlockers: _adBlocker.contentBlockers,
-                incognito: tab.isIncognito,
-                userAgent: _settings.desktopMode
-                    ? FingerprintManager.desktopUserAgent
-                    : _resolveUserAgent(
-                        isIncognito: tab.isIncognito, settings: _settings),
-              ),
-            );
-          }
-        } catch (e) {
-          if (e is MissingPluginException) {
-            tab.controller = null;
-          } else {
-            _log.warning(
-                '[Browser] Failed to update settings for tab ${tab.id}: $e');
-          }
+    for (final tab in List<BrowserTab>.from(_tabs)) {
+      if (!mounted) return;
+      if (tab.isDisposed || tab.controller == null) continue;
+      try {
+        final currentSettings = await tab.controller!.getSettings();
+        if (!mounted || tab.isDisposed || tab.controller == null) continue;
+        final isUserAllowListed = _adBlocker.isUserAllowListed(tab.url);
+        final effectiveBlockers = (_adBlocker.isEnabled && !isUserAllowListed)
+            ? _adBlocker.contentBlockers
+            : <ContentBlocker>[];
+        if (currentSettings != null) {
+          currentSettings.contentBlockers = effectiveBlockers;
+          currentSettings.incognito = tab.isIncognito;
+          currentSettings.userAgent = _settings.desktopMode
+              ? FingerprintManager.desktopUserAgent
+              : _resolveUserAgent(
+                  isIncognito: tab.isIncognito, settings: _settings);
+          currentSettings.preferredContentMode = _settings.desktopMode
+              ? UserPreferredContentMode.DESKTOP
+              : UserPreferredContentMode.RECOMMENDED;
+          await tab.controller!.setSettings(settings: currentSettings);
+        } else {
+          await tab.controller!.setSettings(
+            settings: InAppWebViewSettings(
+              contentBlockers: effectiveBlockers,
+              incognito: tab.isIncognito,
+              userAgent: _settings.desktopMode
+                  ? FingerprintManager.desktopUserAgent
+                  : _resolveUserAgent(
+                      isIncognito: tab.isIncognito, settings: _settings),
+              preferredContentMode: _settings.desktopMode
+                  ? UserPreferredContentMode.DESKTOP
+                  : UserPreferredContentMode.RECOMMENDED,
+            ),
+          );
+        }
+      } catch (e) {
+        if (e is MissingPluginException) {
+          tab.controller = null;
+        } else {
+          _log.warning(
+              '[Browser] Failed to update settings for tab ${tab.id}: $e');
         }
       }
     }
-    _resetInactivityTimer();
+    if (mounted) {
+      _resetInactivityTimer();
+    }
   }
 
   @override
@@ -134,10 +148,31 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
   void dispose() {
     _disposeTimers();
     _siteSettingsReloadTimer?.cancel();
+    for (final entry in List<OverlayEntry>.from(_activeOverlayEntries)) {
+      try {
+        if (entry.mounted) {
+          entry.remove();
+        }
+        entry.dispose();
+      } catch (_) {}
+    }
+    _activeOverlayEntries.clear();
+
+    if (_isFullscreenVideo) {
+      _isFullscreenVideo = false;
+      _fullscreenTabId = null;
+      try {
+        unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+        unawaited(SystemChrome.setPreferredOrientations(const []));
+      } catch (_) {}
+    }
+
     _showBarsNotifier.dispose();
     _tabStripScrollController.dispose();
     _adBlocker.removeListener(_updateAdBlockSettings);
     _tabManager.removeListener(_onTabManagerChanged);
+    _focusNode.removeListener(_onUrlFocusChanged);
+    _dashboardScrollController.removeListener(_onDashboardScroll);
     _inactivityWatchdog.dispose();
     WidgetsBinding.instance.removeObserver(this);
 
@@ -155,20 +190,33 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
       }
     }
 
+    // Collect normal tab hosts BEFORE cleaning up so incognito cookie cleanup
+    // never wipes active normal-session cookies.
+    final normalHosts = _tabs
+        .where((t) => !t.isIncognito && t.host.isNotEmpty)
+        .map((t) => t.host)
+        .toSet();
+    final isolatedIncognitoUrls = _tabs
+        .where((t) =>
+            t.isIncognito &&
+            t.url.isNotEmpty &&
+            t.url != 'about:blank' &&
+            !normalHosts.contains(t.host))
+        .map((t) => t.url)
+        .toSet();
+
     for (final tab in _tabs) {
       _cleanupTabState(tab.id);
     }
 
-    final bool hasIncognito = _tabs.any((t) => t.isIncognito);
-    if (hasIncognito) {
+    for (final incogUrl in isolatedIncognitoUrls) {
       try {
-        unawaited(InAppWebViewController.clearAllCache());
-        unawaited(CookieManager.instance().deleteAllCookies());
+        unawaited(CookieManager.instance().deleteCookies(url: WebUri(incogUrl)));
       } catch (_) {}
     }
 
     for (final tab in _tabs) {
-      if (tab.isIncognito) {
+      if (tab.isIncognito && !tab.isDisposed) {
         try {
           tab.controller
               ?.evaluateJavascript(
@@ -181,6 +229,13 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
         tab.dispose();
       } catch (_) {/* ignore: disposing tab may already be disposed */}
     }
+
+    for (final notifier in _blockedAdsNotifiers.values) {
+      try {
+        notifier.dispose();
+      } catch (_) {}
+    }
+    _blockedAdsNotifiers.clear();
 
     _tabManager.clearAllTabs();
     _tabManager.dispose();
@@ -281,11 +336,14 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
     if (settings.pinchToZoom != _lastZoomEnabled) {
       _lastZoomEnabled = settings.pinchToZoom;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         for (final tab in _tabs) {
-          if (tab.controller != null) {
+          if (!tab.isDisposed && tab.controller != null) {
             tab.controller!.getSettings().then((currentSettings) {
+              if (!mounted || tab.isDisposed) return;
               if (currentSettings != null) {
-                currentSettings.supportZoom = settings.pinchToZoom;
+                currentSettings.supportZoom =
+                    settings.desktopMode || settings.pinchToZoom;
                 currentSettings.incognito = tab.isIncognito;
                 tab.controller?.setSettings(settings: currentSettings);
               }
@@ -298,7 +356,9 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
     if (_effectiveForceDark(settings) != _lastEffectiveForceDark) {
       _lastEffectiveForceDark = _effectiveForceDark(settings);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _applyForceDarkToAll();
+        if (mounted) {
+          _applyForceDarkToAll();
+        }
       });
     }
   }
@@ -319,7 +379,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
         title: Text(
           isRtl ? 'إغلاق المتصفح' : 'Close Browser',
           style: TextStyle(
-            color: isDark ? Colors.white : Colors.black87,
+            color: AppTheme.textPrimaryOf(isDark),
             fontSize: 16,
             fontWeight: FontWeight.bold,
           ),
@@ -329,7 +389,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
               ? 'هل تريد إخفاء المتصفح وحفظ الجلسة أم إنهاء الجلسة بالكامل؟'
               : 'Do you want to hide the browser and save your session, or terminate completely?',
           style: TextStyle(
-            color: isDark ? Colors.white70 : Colors.black54,
+            color: AppTheme.textSecondaryOf(isDark),
             fontSize: 13,
           ),
         ),
@@ -357,8 +417,8 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
             onPressed: () => Navigator.pop(ctx, 'kill'),
             child: Text(
               isRtl ? 'إنهاء الجلسة' : 'Terminate',
-              style: const TextStyle(
-                color: Colors.redAccent,
+              style: TextStyle(
+                color: isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -433,8 +493,10 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
               onPressed: () => Navigator.of(context).pop(true),
               child: Text(
                 isRtl ? 'إنهاء' : 'Quit',
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                    color: AppTheme.inkOn(
+                        isDark ? AppTheme.neonRed : AppTheme.lightNeonRed),
+                    fontWeight: FontWeight.bold),
               ),
             ),
           ],

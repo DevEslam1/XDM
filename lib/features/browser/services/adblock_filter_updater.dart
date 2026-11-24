@@ -75,6 +75,23 @@ class _PathTrie {
   }
 }
 
+class _StagingRules {
+  final Set<String> urlPatterns = <String>{};
+  final List<String> exactPathPatterns = <String>[];
+  final Set<String> cosmeticRules = <String>{};
+  final Map<String, Set<String>> siteCosmeticRules = <String, Set<String>>{};
+  final Map<String, Set<String>> cosmeticExceptions = <String, Set<String>>{};
+  final Set<String> globalCosmeticExceptions = <String>{};
+  final Set<String> elemhideExemptDomains = <String>{};
+  final Set<String> scriptletRules = <String>{};
+  final Map<String, Set<String>> siteScriptletRules = <String, Set<String>>{};
+  final Set<String> globalScriptletExceptions = <String>{};
+  final Map<String, Set<String>> scriptletExceptions = <String, Set<String>>{};
+  final Map<String, Set<String>> domainScopedBlocks = <String, Set<String>>{};
+  final Map<String, Set<String>> domainScopedExceptions =
+      <String, Set<String>>{};
+}
+
 class AdBlockFilterUpdater {
   static final AdBlockFilterUpdater _instance =
       AdBlockFilterUpdater._internal();
@@ -162,6 +179,7 @@ class AdBlockFilterUpdater {
   static const _enabledKey = 'adblock_auto_update_enabled';
   static const _updateIntervalDays = 7;
   static const _maxDomains = 150000;
+  static const _maxDownloadBytes = 25 * 1024 * 1024; // 25 MB safety ceiling
 
   static const _patternsKey = 'adblock_url_patterns';
   static const _cosmeticKey = 'adblock_cosmetic_rules_v2';
@@ -171,6 +189,8 @@ class AdBlockFilterUpdater {
   static const _siteCosmeticExceptionsKey =
       'adblock_site_cosmetic_exceptions_v2';
   static const _scriptletsKey = 'adblock_scriptlet_rules';
+  static const _siteScriptletsKey = 'adblock_site_scriptlet_rules_v1';
+  static const _scriptletExceptionsKey = 'adblock_scriptlet_exceptions_v1';
 
   bool _initialized = false;
   Set<String> _downloadedDomains = {};
@@ -181,58 +201,66 @@ class AdBlockFilterUpdater {
   final Map<String, Set<String>> _siteCosmeticRules = {};
   final Map<String, Set<String>> _cosmeticExceptions = {};
   final Set<String> _globalCosmeticExceptions = {};
+  final Set<String> _elemhideExemptDomains = {};
   final Set<String> _scriptletRules = {};
+  final Map<String, Set<String>> _siteScriptletRules = {};
+  final Set<String> _globalScriptletExceptions = {};
+  final Map<String, Set<String>> _scriptletExceptions = {};
+  final Map<String, Set<String>> _domainScopedBlocks = {};
+  final Map<String, Set<String>> _domainScopedExceptions = {};
   final Map<String, RegExp> _compiledWildcardPatterns = {};
 
+  static final RegExp _multiWildcardRegex = RegExp(r'\*+');
+
   void _rebuildWildcardPatterns([Set<String>? changedPatterns]) {
-    // FIX(P6): Incremental rebuild — when the caller knows exactly which
-    // patterns changed (added/removed), only those are recompiled instead of
-    // clearing and recompiling the entire cache on every filter update.
     if (changedPatterns == null) {
       _compiledWildcardPatterns.clear();
       for (final pattern in _urlPatterns) {
         if (pattern.contains('*')) {
-          try {
-            _compiledWildcardPatterns[pattern] =
-                _compileWildcardPattern(pattern);
-          } catch (_) {}
+          final compiled = _compileWildcardPattern(pattern);
+          if (compiled != null) {
+            _compiledWildcardPatterns[pattern] = compiled;
+          }
         }
       }
       return;
     }
 
     for (final pattern in changedPatterns) {
-      if (!_urlPatterns.contains(pattern)) {
-        // Pattern was removed.
+      if (!_urlPatterns.contains(pattern) || !pattern.contains('*')) {
         _compiledWildcardPatterns.remove(pattern);
         continue;
       }
-      if (!pattern.contains('*')) {
-        _compiledWildcardPatterns.remove(pattern);
-        continue;
-      }
-      try {
-        _compiledWildcardPatterns[pattern] = _compileWildcardPattern(pattern);
-      } catch (_) {
+      final compiled = _compileWildcardPattern(pattern);
+      if (compiled != null) {
+        _compiledWildcardPatterns[pattern] = compiled;
+      } else {
         _compiledWildcardPatterns.remove(pattern);
       }
     }
   }
 
-  RegExp _compileWildcardPattern(String pattern) {
-    // Avoid compiling dangerous over-broad patterns
-    final clean = pattern.trim();
-    if (clean == '/*' || clean == '*' || clean == '/*.*' || clean == '.*' || clean.length < 5) {
-      return RegExp(r'^$');
+  RegExp? _compileWildcardPattern(String pattern) {
+    final collapsed = pattern.trim().replaceAll(_multiWildcardRegex, '*');
+    if (collapsed == '/*' ||
+        collapsed == '*' ||
+        collapsed == '/*.*' ||
+        collapsed == '.*' ||
+        collapsed.length < 5 ||
+        collapsed.length > 200) {
+      return null;
     }
-    final regexStr = '^${RegExp.escape(clean).replaceAll(r'\*', '.*')}\$';
-    return RegExp(regexStr, caseSensitive: false);
+    if ('*'.allMatches(collapsed).length > 6) {
+      return null;
+    }
+    try {
+      final regexStr = '^${RegExp.escape(collapsed).replaceAll(r'\*', '.*')}\$';
+      return RegExp(regexStr, caseSensitive: false);
+    } catch (_) {
+      return null;
+    }
   }
 
-  // PERF (TASK 4): LRU cache for cosmeticRulesForHost.
-  // Keyed by lowercase host; evicts the oldest entry when capacity is reached.
-  // Invalidated whenever _cosmeticRules or _siteCosmeticRules is mutated
-  // (i.e., after a filter download/update).
   static const _kCosmeticCacheMax = 50;
   final LinkedHashMap<String, Set<String>> _cosmeticCache =
       LinkedHashMap<String, Set<String>>();
@@ -242,17 +270,162 @@ class AdBlockFilterUpdater {
   static const String _userAllowlistKey = 'adblock_user_allowlist';
   Set<String> _userAllowListedDomains = {};
   Set<String> _downloadedExceptions = {};
+
+  // Cached unmodifiable views so hot request-interception checks never copy Sets.
+  Set<String>? _cachedAllowListedDomains;
+  Set<String>? _cachedUserAllowListedDomains;
+
+  void _invalidateAllowListCaches() {
+    _cachedAllowListedDomains = null;
+    _cachedUserAllowListedDomains = null;
+    _invalidateCosmeticCache();
+  }
+
   Completer<bool>? _inFlightUpdate;
 
   Set<String> get allBlockedDomains => _downloadedDomains;
   Set<String> get allTrackingDomains => _downloadedTrackingDomains;
-  Set<String> get allowListedDomains =>
+
+  /// User-configured Site Shield allowlist (sites where the user disabled ad blocking).
+  Set<String> get userAllowListedDomains =>
+      _cachedUserAllowListedDomains ??=
+          Set.unmodifiable(_userAllowListedDomains);
+
+  /// Combined allowlist (user allowlist + global filter-list `@@||host^` exceptions).
+  /// Cached and invalidated only on mutation to avoid O(N) set allocation per request.
+  Set<String> get allowListedDomains => _cachedAllowListedDomains ??=
       Set.unmodifiable({..._userAllowListedDomains, ..._downloadedExceptions});
+
   int get downloadedDomainCount => _downloadedDomains.length;
   int get downloadedTrackingCount => _downloadedTrackingDomains.length;
   Set<String> get cosmeticRules => _cosmeticRules;
   Set<String> get urlPatterns => _urlPatterns;
   Set<String> get scriptletRules => _scriptletRules;
+  Map<String, Set<String>> get siteScriptletRules =>
+      Map.unmodifiable(_siteScriptletRules);
+
+  /// Extracts a normalized lowercase hostname and path from a URL or bare host.
+  static (String host, String path) normalizeHostAndPath(String input) {
+    if (input.isEmpty) return ('', '');
+    var s = input.trim();
+    if (s.isEmpty) return ('', '');
+    var path = '';
+
+    if (s.contains('://')) {
+      try {
+        final uri = Uri.parse(s);
+        var host = uri.host.toLowerCase();
+        if (host.endsWith('.')) host = host.substring(0, host.length - 1);
+        return (host, uri.path);
+      } catch (e, st) {
+        LoggingService.logger('AdblockFilterUpdater')
+            .warning('Operation failed', e, st);
+        return ('', '');
+      }
+    }
+    if (s.startsWith('//')) {
+      try {
+        final uri = Uri.parse('https:$s');
+        var host = uri.host.toLowerCase();
+        if (host.endsWith('.')) host = host.substring(0, host.length - 1);
+        return (host, uri.path);
+      } catch (_) {
+        return ('', '');
+      }
+    }
+
+    final slashIdx = s.indexOf('/');
+    if (slashIdx != -1) {
+      path = s.substring(slashIdx);
+      s = s.substring(0, slashIdx);
+    }
+    final qIdx = s.indexOf('?');
+    if (qIdx != -1) {
+      s = s.substring(0, qIdx);
+    }
+
+    if (s.startsWith('[')) {
+      final closeBracket = s.indexOf(']');
+      if (closeBracket != -1) {
+        s = s.substring(0, closeBracket + 1);
+      }
+    } else {
+      final colonIdx = s.indexOf(':');
+      if (colonIdx != -1) {
+        s = s.substring(0, colonIdx);
+      }
+    }
+
+    var host = s.trim().toLowerCase();
+    while (host.endsWith('.')) {
+      host = host.substring(0, host.length - 1);
+    }
+    return (host, path);
+  }
+
+  static bool _matchesHostOrParent(String host, Set<String> domainSet) {
+    if (host.isEmpty || domainSet.isEmpty) return false;
+    if (domainSet.contains(host)) return true;
+    final parts = host.split('.');
+    for (var i = 1; i < parts.length - 1; i++) {
+      final parent = parts.sublist(i).join('.');
+      if (domainSet.contains(parent)) return true;
+    }
+    return false;
+  }
+
+  /// Returns `true` ONLY when the user explicitly disabled Site Shield for
+  /// [domainOrUrl] (or one of its parent domains). Does NOT conflate with
+  /// filter-list `@@` resource exceptions.
+  bool isUserAllowListed(String domainOrUrl) {
+    if (domainOrUrl.isEmpty || _userAllowListedDomains.isEmpty) return false;
+    final (host, _) = normalizeHostAndPath(domainOrUrl);
+    return _matchesHostOrParent(host, _userAllowListedDomains);
+  }
+
+  /// Returns `true` if [requestHost] is exempted by filter-list `@@` rules
+  /// globally or scoped to [pageHost] via `$domain=`.
+  bool isResourceExcepted(String requestHost, {String? pageHost}) {
+    final (host, _) = normalizeHostAndPath(requestHost);
+    if (host.isEmpty) return false;
+    if (_matchesHostOrParent(host, _downloadedExceptions)) return true;
+    if (pageHost != null && pageHost.isNotEmpty) {
+      final (normPage, _) = normalizeHostAndPath(pageHost);
+      if (normPage.isNotEmpty && _domainScopedExceptions.isNotEmpty) {
+        final direct = _domainScopedExceptions[normPage];
+        if (direct != null && _matchesHostOrParent(host, direct)) return true;
+        final pageParts = normPage.split('.');
+        for (var i = 1; i < pageParts.length - 1; i++) {
+          final parentPage = pageParts.sublist(i).join('.');
+          final scoped = _domainScopedExceptions[parentPage];
+          if (scoped != null && _matchesHostOrParent(host, scoped)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Returns `true` if [requestHost] is blocked specifically on [pageHost]
+  /// via `$domain=` network rules.
+  bool isDomainScopedBlocked(String requestHost, {String? pageHost}) {
+    if (pageHost == null || pageHost.isEmpty || _domainScopedBlocks.isEmpty) {
+      return false;
+    }
+    final (host, _) = normalizeHostAndPath(requestHost);
+    final (normPage, _) = normalizeHostAndPath(pageHost);
+    if (host.isEmpty || normPage.isEmpty) return false;
+
+    final direct = _domainScopedBlocks[normPage];
+    if (direct != null && _matchesHostOrParent(host, direct)) return true;
+
+    final pageParts = normPage.split('.');
+    for (var i = 1; i < pageParts.length - 1; i++) {
+      final parentPage = pageParts.sublist(i).join('.');
+      final scoped = _domainScopedBlocks[parentPage];
+      if (scoped != null && _matchesHostOrParent(host, scoped)) return true;
+    }
+    return false;
+  }
 
   Future<void> persistUserAllowList() async {
     final prefs = await SharedPreferences.getInstance();
@@ -263,22 +436,37 @@ class AdBlockFilterUpdater {
   }
 
   void addAllowListDomain(String domain) {
-    if (domain.isEmpty) return;
-    _userAllowListedDomains.add(domain.toLowerCase());
-    unawaited(persistUserAllowList());
+    final (normalized, _) = normalizeHostAndPath(domain);
+    if (normalized.isEmpty) return;
+    if (_userAllowListedDomains.add(normalized)) {
+      _invalidateAllowListCaches();
+      unawaited(persistUserAllowList());
+    }
   }
 
   void removeAllowListDomain(String domain) {
-    if (domain.isEmpty) return;
-    _userAllowListedDomains.remove(domain.toLowerCase());
-    unawaited(persistUserAllowList());
+    final (normalized, _) = normalizeHostAndPath(domain);
+    if (normalized.isEmpty) return;
+    final removedNormalized = _userAllowListedDomains.remove(normalized);
+    final removedRaw = _userAllowListedDomains.remove(domain.trim().toLowerCase());
+    if (removedNormalized || removedRaw) {
+      _invalidateAllowListCaches();
+      unawaited(persistUserAllowList());
+    }
   }
 
   Future<void> init() async {
-    if (_initialized) return;
+    final prefs = await SharedPreferences.getInstance();
+    // Re-read preferences when previously cleared or on first init.
+    if (_initialized &&
+        (_downloadedDomains.isNotEmpty ||
+            _userAllowListedDomains.isNotEmpty ||
+            _cosmeticRules.isNotEmpty ||
+            _urlPatterns.isNotEmpty)) {
+      return;
+    }
     _initialized = true;
 
-    final prefs = await SharedPreferences.getInstance();
     final cachedAds = prefs.getStringList('${_domainsKey}_ads') ?? [];
     final cachedTracking = prefs.getStringList('${_domainsKey}_tracking') ?? [];
     final cachedExcepted = prefs.getStringList('${_domainsKey}_excepted') ?? [];
@@ -290,28 +478,45 @@ class AdBlockFilterUpdater {
     _downloadedDomains = cachedAds.toSet();
     _downloadedTrackingDomains = cachedTracking.toSet();
     _downloadedExceptions = cachedExcepted.toSet();
-    _userAllowListedDomains = userAllowlist.toSet();
-    _urlPatterns.addAll(cachedPatterns);
-    // FIX: Populate the trie on startup so path-based blocking works immediately
-    for (final p in cachedPatterns) {
-      _urlPatternsTrie.insert(p);
+    _userAllowListedDomains = userAllowlist
+        .map((d) => normalizeHostAndPath(d).$1)
+        .where((d) => d.isNotEmpty)
+        .toSet();
+    _invalidateAllowListCaches();
+
+    _urlPatterns
+      ..clear()
+      ..addAll(cachedPatterns);
+    _urlPatternsTrie.clear();
+    for (final pattern in cachedPatterns) {
+      if (!pattern.contains('*')) {
+        _urlPatternsTrie.insert(pattern);
+      }
     }
-    // FIX(P6): Initial load is a full build, but passing the explicit set keeps
-    // the wildcard cache consistent with only the patterns we actually have.
     _rebuildWildcardPatterns(cachedPatterns.toSet());
-    _cosmeticRules.addAll(cachedCosmetics);
-    _scriptletRules.addAll(cachedScriptlets);
+
+    _cosmeticRules
+      ..clear()
+      ..addAll(cachedCosmetics.where(FilterLineParser.isValidCssSelector));
+    _scriptletRules
+      ..clear()
+      ..addAll(cachedScriptlets);
 
     final globalCosmeticExceptions =
         prefs.getStringList(_globalCosmeticExceptionsKey) ?? [];
-    _globalCosmeticExceptions.addAll(globalCosmeticExceptions);
+    _globalCosmeticExceptions
+      ..clear()
+      ..addAll(globalCosmeticExceptions);
 
+    _siteCosmeticRules.clear();
     final siteCosmeticsStr = prefs.getString(_siteCosmeticKey);
     if (siteCosmeticsStr != null) {
       try {
         final decoded = jsonDecode(siteCosmeticsStr) as Map<String, dynamic>;
         for (final entry in decoded.entries) {
-          final rules = (entry.value as List).cast<String>();
+          final rules = (entry.value as List)
+              .cast<String>()
+              .where(FilterLineParser.isValidCssSelector);
           _siteCosmeticRules[entry.key] = rules.toSet();
         }
       } catch (e) {
@@ -319,6 +524,7 @@ class AdBlockFilterUpdater {
       }
     }
 
+    _cosmeticExceptions.clear();
     final siteCosmeticExceptionsStr =
         prefs.getString(_siteCosmeticExceptionsKey);
     if (siteCosmeticExceptionsStr != null) {
@@ -331,6 +537,34 @@ class AdBlockFilterUpdater {
         }
       } catch (e) {
         _log.warning('Failed to load site cosmetic exceptions', e);
+      }
+    }
+
+    _siteScriptletRules.clear();
+    final siteScriptletsStr = prefs.getString(_siteScriptletsKey);
+    if (siteScriptletsStr != null) {
+      try {
+        final decoded = jsonDecode(siteScriptletsStr) as Map<String, dynamic>;
+        for (final entry in decoded.entries) {
+          final rules = (entry.value as List).cast<String>();
+          _siteScriptletRules[entry.key] = rules.toSet();
+        }
+      } catch (e) {
+        _log.warning('Failed to load site scriptlet rules', e);
+      }
+    }
+
+    _scriptletExceptions.clear();
+    final scriptletExcStr = prefs.getString(_scriptletExceptionsKey);
+    if (scriptletExcStr != null) {
+      try {
+        final decoded = jsonDecode(scriptletExcStr) as Map<String, dynamic>;
+        for (final entry in decoded.entries) {
+          final rules = (entry.value as List).cast<String>();
+          _scriptletExceptions[entry.key] = rules.toSet();
+        }
+      } catch (e) {
+        _log.warning('Failed to load scriptlet exceptions', e);
       }
     }
   }
@@ -370,9 +604,8 @@ class AdBlockFilterUpdater {
 
   Future<bool> updateIfNeeded({bool force = false}) async {
     if (_inFlightUpdate != null) {
-      // If a force-update is requested while one is in flight, wait for the
-      // current one and re-run if it was not a force update.
       final result = await _inFlightUpdate!.future;
+      if (result) return true;
       return force ? await updateIfNeeded(force: true) : result;
     }
     final completer = Completer<bool>();
@@ -411,10 +644,6 @@ class AdBlockFilterUpdater {
     }
   }
 
-  // ── HttpClient-based download ─────────────────────────────────────────────
-  // Uses dart:io HttpClient instead of dio.download() to avoid the
-  // "Invalid request method" exception thrown on Android SDK 33+ when
-  // dio tries to use a custom HTTP method for file downloads.
   static const _kDownloadHeaders = {
     'User-Agent': 'Mozilla/5.0 (compatible; XDM/3.0; AdBlockUpdater)',
     'Accept': 'text/plain, text/html;q=0.9, */*;q=0.8',
@@ -422,50 +651,78 @@ class AdBlockFilterUpdater {
     'Connection': 'keep-alive',
   };
 
-  /// Downloads [url] into [destPath] using [HttpClient].
-  /// Returns `false` if the server returns a non-200 status or the body
-  /// is suspiciously small (< 1 KB), so the caller can try a fallback.
+  /// Downloads [url] atomically via a `.tmp` file using [HttpClient].
+  /// Enforces connection, header, stream-body timeouts and a 25 MB size ceiling.
   Future<bool> _httpDownload(String url, String destPath) async {
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 20);
+    client.idleTimeout = const Duration(seconds: 15);
+    final tmpFile = File('$destPath.tmp');
     try {
       final uri = Uri.parse(url);
-      final request = await client.getUrl(uri);
+      final request =
+          await client.getUrl(uri).timeout(const Duration(seconds: 20));
       _kDownloadHeaders.forEach(request.headers.set);
       final response =
-          await request.close().timeout(const Duration(seconds: 90));
+          await request.close().timeout(const Duration(seconds: 45));
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         _log.warning(
           '_httpDownload: server returned ${response.statusCode} for $url',
         );
-        await response.drain<void>();
+        await response.drain<void>().timeout(
+              const Duration(seconds: 5),
+              onTimeout: () {},
+            );
         return false;
       }
 
-      final file = File(destPath);
-      final sink = file.openWrite();
+      if (await tmpFile.exists()) {
+        await tmpFile.delete();
+      }
+      final sink = tmpFile.openWrite();
+      var totalBytes = 0;
       try {
-        await sink.addStream(response);
+        await for (final chunk
+            in response.timeout(const Duration(seconds: 60))) {
+          totalBytes += chunk.length;
+          if (totalBytes > _maxDownloadBytes) {
+            throw StateError(
+              'Filter download exceeded max size ($_maxDownloadBytes bytes) for $url',
+            );
+          }
+          sink.add(chunk);
+        }
         await sink.flush();
         await sink.close();
       } catch (_) {
-        await sink.close();
+        try {
+          await sink.close();
+        } catch (_) {}
         rethrow;
       }
 
       // Reject suspiciously small responses (< 1 KB → probably an error page)
-      final size = await file.length();
+      final size = await tmpFile.length();
       if (size < 1024) {
         _log.warning(
             '_httpDownload: response too small ($size bytes) for $url');
-        if (await file.exists()) await file.delete();
+        if (await tmpFile.exists()) await tmpFile.delete();
         return false;
       }
 
+      // Atomic move from .tmp to final path (Windows requires removing existing target first).
+      final targetFile = File(destPath);
+      if (await targetFile.exists()) {
+        await targetFile.delete();
+      }
+      await tmpFile.rename(destPath);
       return true;
     } catch (e) {
       _log.warning('_httpDownload error for $url', e);
+      try {
+        if (await tmpFile.exists()) await tmpFile.delete();
+      } catch (_) {}
       return false;
     } finally {
       client.close(force: true);
@@ -473,40 +730,16 @@ class AdBlockFilterUpdater {
   }
 
   Future<void> _downloadAndParse() async {
-    _invalidateCosmeticCache();
-    // FIX(P6): Track exactly which url patterns changed during this update so
-    // wildcard regexes are only recompiled for those, not the whole cache.
-    final changedPatterns = <String>{};
-
-    // FIX(C2): Snapshot the current in-memory state before clearing so that
-    // if all downloads fail, we can restore immediately without waiting for
-    // the prefs restore path. This eliminates the window where the ad
-    // blocker has ZERO rules active.
-    final savedPatterns = Set<String>.from(_urlPatterns);
-    final savedCosmeticRules = Set<String>.from(_cosmeticRules);
-    final savedSiteCosmeticRules = Map<String, Set<String>>.from(
-      _siteCosmeticRules.map((k, v) => MapEntry(k, Set<String>.from(v))),
-    );
-    final savedCosmeticExceptions = Map<String, Set<String>>.from(
-      _cosmeticExceptions.map((k, v) => MapEntry(k, Set<String>.from(v))),
-    );
-    final savedGlobalCosmeticExceptions =
-        Set<String>.from(_globalCosmeticExceptions);
-    final savedScriptletRules = Set<String>.from(_scriptletRules);
-
-    _urlPatterns.clear();
-    _urlPatternsTrie.clear();
-    _cosmeticRules.clear();
-    _siteCosmeticRules.clear();
-    _cosmeticExceptions.clear();
-    _globalCosmeticExceptions.clear();
-    _scriptletRules.clear();
-
     final prefs = await SharedPreferences.getInstance();
     final tempDir = await getTemporaryDirectory();
-    bool allSourcesSucceeded = true;
 
-    // P4: Concurrency-limited parallel downloading of sources
+    // Parse into staging collections so live rules remain 100% active during
+    // network downloads and can never be wiped if all sources fail.
+    final staging = _StagingRules();
+    final changedPatterns = <String>{};
+    var succeededSources = 0;
+    var allSourcesSucceeded = true;
+
     final chunks = <List<_FilterSource>>[];
     for (var i = 0; i < _sources.length; i += 3) {
       chunks.add(_sources.sublist(
@@ -515,11 +748,10 @@ class AdBlockFilterUpdater {
 
     for (final chunk in chunks) {
       await Future.wait(chunk.map((source) async {
+        final tempPath = p.join(tempDir.path, '${source.name}.txt');
+        final file = File(tempPath);
         try {
-          final tempPath = p.join(tempDir.path, '${source.name}.txt');
-
-          // Try primary URL, fall back to mirror if it fails
-          bool ok = await _httpDownload(source.url, tempPath);
+          var ok = await _httpDownload(source.url, tempPath);
           if (!ok && source.fallbackUrl != null) {
             _log.fine('Retrying ${source.name} with fallback URL');
             ok = await _httpDownload(source.fallbackUrl!, tempPath);
@@ -531,25 +763,23 @@ class AdBlockFilterUpdater {
             return;
           }
 
-          final file = File(tempPath);
-
-          // ── Integrity check 1: reject empty files ──────────────────────────
+          // Integrity check 1: reject empty files
           final fileSize = await file.length();
           if (fileSize == 0) {
             _log.warning('Filter ${source.name}: rejected empty file');
-            if (await file.exists()) await file.delete();
+            allSourcesSucceeded = false;
             return;
           }
 
-          // ── Integrity check 2: reject binary content (null bytes) ──────────
+          // Integrity check 2: reject binary content (null bytes)
           final sample = await file.openRead(0, 1024).expand((b) => b).toList();
           if (sample.contains(0x00)) {
             _log.warning('Filter ${source.name}: rejected binary content');
-            if (await file.exists()) await file.delete();
+            allSourcesSucceeded = false;
             return;
           }
 
-          // ── Integrity check 3: reject suspicious size regressions ──────────
+          // Integrity check 3: reject suspicious size regressions
           final sizeKey = 'adblock_last_size_${source.name}';
           final lastSize = prefs.getInt(sizeKey) ?? 0;
           if (lastSize > 0 &&
@@ -558,7 +788,7 @@ class AdBlockFilterUpdater {
               'Filter ${source.name}: rejected suspiciously small file '
               '($fileSize bytes vs last good $lastSize bytes)',
             );
-            if (await file.exists()) await file.delete();
+            allSourcesSucceeded = false;
             return;
           }
 
@@ -566,36 +796,54 @@ class AdBlockFilterUpdater {
           if (!_isValidFilterSyntax(lines)) {
             _log.warning(
                 'Filter ${source.name}: rejected due to invalid syntax (looks like HTML/JSON or corrupted)');
-            if (await file.exists()) await file.delete();
+            allSourcesSucceeded = false;
             return;
           }
 
-          final result =
-              await _parseFilterLines(lines, source.type, changedPatterns);
+          final parsed = FilterLineParser.parse(lines, source.type);
+          final totalParsedRules = parsed.blocked.length +
+              parsed.excepted.length +
+              parsed.cosmeticRules.length +
+              parsed.siteCosmeticRules.length +
+              parsed.scriptletRules.length +
+              parsed.siteScriptletRules.length +
+              parsed.urlPatterns.length;
+          if (totalParsedRules == 0) {
+            _log.warning(
+                'Filter ${source.name}: rejected because 0 valid rules were parsed');
+            allSourcesSucceeded = false;
+            return;
+          }
 
-          // Save size of the successfully validated file for future comparisons
+          _mergeParsedIntoStaging(parsed, staging, changedPatterns);
+          succeededSources++;
+
           await prefs.setInt(sizeKey, fileSize);
-
-          // Save successfully parsed sets for this specific source
           await prefs.setStringList(
             'adblock_domains_blocked_${source.name}',
-            result.blocked.toList(),
+            parsed.blocked.toList(),
           );
           await prefs.setStringList(
             'adblock_domains_excepted_${source.name}',
-            result.excepted.toList(),
+            parsed.excepted.toList(),
           );
-
-          if (await file.exists()) {
-            await file.delete();
-          }
         } catch (e) {
+          allSourcesSucceeded = false;
           _log.warning('Failed to download or parse source ${source.name}', e);
+        } finally {
+          try {
+            if (await file.exists()) await file.delete();
+          } catch (_) {}
         }
       }));
     }
 
-    // Now re-combine all cached source sets (using whatever currently exists in cache)
+    if (succeededSources == 0) {
+      throw StateError(
+          'All ad-block filter sources failed to download or validate');
+    }
+
+    // Re-combine all cached source domain sets
     final combinedAds = <String>{};
     final combinedTracking = <String>{};
     final combinedAdsExceptions = <String>{};
@@ -621,8 +869,8 @@ class AdBlockFilterUpdater {
         combinedTracking.difference(combinedTrackingExceptions);
     _downloadedExceptions =
         combinedAdsExceptions.union(combinedTrackingExceptions);
+    _invalidateAllowListCaches();
 
-    // Save final merged sets
     await prefs.setStringList(
       '${_domainsKey}_ads',
       _downloadedDomains.take(_maxDomains).toList(),
@@ -636,13 +884,58 @@ class AdBlockFilterUpdater {
       _downloadedExceptions.take(_maxDomains).toList(),
     );
 
-    final hasCachedPatterns = prefs.containsKey(_patternsKey);
-    final hasCachedCosmetics = prefs.containsKey(_cosmeticKey);
-    final hasCachedScriptlets = prefs.containsKey(_scriptletsKey);
-    final isFirstRun =
-        !hasCachedPatterns && !hasCachedCosmetics && !hasCachedScriptlets;
+    final hasExistingCosmeticsOrPatterns = _urlPatterns.isNotEmpty ||
+        _cosmeticRules.isNotEmpty ||
+        _scriptletRules.isNotEmpty;
 
-    if (allSourcesSucceeded || isFirstRun) {
+    if (allSourcesSucceeded || !hasExistingCosmeticsOrPatterns) {
+      final previousWildcards =
+          _urlPatterns.where((pat) => pat.contains('*')).toSet();
+
+      _urlPatterns
+        ..clear()
+        ..addAll(staging.urlPatterns);
+      _urlPatternsTrie.clear();
+      for (final exact in staging.exactPathPatterns) {
+        _urlPatternsTrie.insert(exact);
+      }
+      _cosmeticRules
+        ..clear()
+        ..addAll(staging.cosmeticRules);
+      _siteCosmeticRules
+        ..clear()
+        ..addAll(staging.siteCosmeticRules);
+      _cosmeticExceptions
+        ..clear()
+        ..addAll(staging.cosmeticExceptions);
+      _globalCosmeticExceptions
+        ..clear()
+        ..addAll(staging.globalCosmeticExceptions);
+      _elemhideExemptDomains
+        ..clear()
+        ..addAll(staging.elemhideExemptDomains);
+      _scriptletRules
+        ..clear()
+        ..addAll(staging.scriptletRules);
+      _siteScriptletRules
+        ..clear()
+        ..addAll(staging.siteScriptletRules);
+      _globalScriptletExceptions
+        ..clear()
+        ..addAll(staging.globalScriptletExceptions);
+      _scriptletExceptions
+        ..clear()
+        ..addAll(staging.scriptletExceptions);
+      _domainScopedBlocks
+        ..clear()
+        ..addAll(staging.domainScopedBlocks);
+      _domainScopedExceptions
+        ..clear()
+        ..addAll(staging.domainScopedExceptions);
+
+      _invalidateCosmeticCache();
+      _rebuildWildcardPatterns({...previousWildcards, ...changedPatterns});
+
       await prefs.setStringList(
         _patternsKey,
         _urlPatterns.take(5000).toList(),
@@ -651,65 +944,119 @@ class AdBlockFilterUpdater {
         _cosmeticKey,
         _cosmeticRules.take(5000).toList(),
       );
-
-      // Save site-cosmetic rules map to preferences
-      final siteCosmeticsJson =
-          jsonEncode(_siteCosmeticRules.map((k, v) => MapEntry(k, v.toList())));
-      await prefs.setString(_siteCosmeticKey, siteCosmeticsJson);
-
-      // Save cosmetic exceptions (global + per-site) so they survive restarts
+      await prefs.setString(
+        _siteCosmeticKey,
+        jsonEncode(_siteCosmeticRules.map((k, v) => MapEntry(k, v.toList()))),
+      );
       await prefs.setStringList(
         _globalCosmeticExceptionsKey,
         _globalCosmeticExceptions.toList(),
       );
-      final siteCosmeticExceptionsJson = jsonEncode(
-          _cosmeticExceptions.map((k, v) => MapEntry(k, v.toList())));
       await prefs.setString(
-          _siteCosmeticExceptionsKey, siteCosmeticExceptionsJson);
-
+        _siteCosmeticExceptionsKey,
+        jsonEncode(_cosmeticExceptions.map((k, v) => MapEntry(k, v.toList()))),
+      );
       await prefs.setStringList(
         _scriptletsKey,
         _scriptletRules.take(1000).toList(),
       );
-      // FIX(P6): Only recompile wildcard regexes that actually changed.
-      _rebuildWildcardPatterns(changedPatterns);
+      await prefs.setString(
+        _siteScriptletsKey,
+        jsonEncode(
+          Map.fromEntries(
+            _siteScriptletRules.entries
+                .take(2000)
+                .map((e) => MapEntry(e.key, e.value.toList())),
+          ),
+        ),
+      );
+      await prefs.setString(
+        _scriptletExceptionsKey,
+        jsonEncode(
+          _scriptletExceptions.map((k, v) => MapEntry(k, v.toList())),
+        ),
+      );
     } else {
       _log.warning(
-          'Some filter sources failed to download. Restoring previous in-memory rule state.');
-      // FIX(C2): Restore from the pre-update snapshot (not just prefs) to
-      // eliminate the window where the ad blocker has zero rules active.
-      _urlPatterns
-        ..clear()
-        ..addAll(savedPatterns);
-      for (final p in savedPatterns) {
-        _urlPatternsTrie.insert(p);
-      }
-      _rebuildWildcardPatterns(savedPatterns);
-      _cosmeticRules
-        ..clear()
-        ..addAll(savedCosmeticRules);
-      _siteCosmeticRules
-        ..clear()
-        ..addAll(savedSiteCosmeticRules);
-      _cosmeticExceptions
-        ..clear()
-        ..addAll(savedCosmeticExceptions);
-      _globalCosmeticExceptions
-        ..clear()
-        ..addAll(savedGlobalCosmeticExceptions);
-      _scriptletRules
-        ..clear()
-        ..addAll(savedScriptletRules);
+        'Partial filter source download ($succeededSources/${_sources.length}); '
+        'keeping existing full cosmetic/scriptlet state while updating domain sets.',
+      );
     }
+  }
+
+  void _mergeParsedIntoStaging(
+    FilterParseResult parsed,
+    _StagingRules staging,
+    Set<String> changedPatterns,
+  ) {
+    staging.scriptletRules.addAll(parsed.scriptletRules);
+    staging.globalScriptletExceptions.addAll(parsed.globalScriptletExceptions);
+    staging.scriptletRules.removeAll(staging.globalScriptletExceptions);
+
+    staging.cosmeticRules.addAll(parsed.cosmeticRules);
+    staging.globalCosmeticExceptions.addAll(parsed.globalCosmeticExceptions);
+    staging.cosmeticRules.removeAll(staging.globalCosmeticExceptions);
+    staging.elemhideExemptDomains.addAll(parsed.elemhideExemptDomains);
+
+    for (final entry in parsed.siteCosmeticRules.entries) {
+      staging.siteCosmeticRules
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+    for (final entry in parsed.cosmeticExceptions.entries) {
+      staging.cosmeticExceptions
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+    for (final entry in parsed.siteScriptletRules.entries) {
+      staging.siteScriptletRules
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+    for (final entry in parsed.scriptletExceptions.entries) {
+      staging.scriptletExceptions
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+    for (final entry in parsed.domainScopedBlocks.entries) {
+      staging.domainScopedBlocks
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+    for (final entry in parsed.domainScopedExceptions.entries) {
+      staging.domainScopedExceptions
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+
+    staging.urlPatterns.addAll(parsed.urlPatterns);
+    staging.exactPathPatterns.addAll(parsed.exactPathPatterns);
+    changedPatterns.addAll(parsed.urlPatterns.where((pat) => pat.contains('*')));
   }
 
   Future<({Set<String> blocked, Set<String> excepted})> _parseFilterLines(
       List<String> lines, FilterType type, Set<String> changedPatterns) async {
     final parsed = FilterLineParser.parse(lines, type);
 
+    if (type == FilterType.ads) {
+      _downloadedDomains
+        ..addAll(parsed.blocked)
+        ..removeAll(parsed.excepted);
+    } else {
+      _downloadedTrackingDomains
+        ..addAll(parsed.blocked)
+        ..removeAll(parsed.excepted);
+    }
+    _downloadedExceptions.addAll(parsed.excepted);
+
     _scriptletRules.addAll(parsed.scriptletRules);
+    _globalScriptletExceptions.addAll(parsed.globalScriptletExceptions);
+    _scriptletRules.removeAll(_globalScriptletExceptions);
+
     _cosmeticRules.addAll(parsed.cosmeticRules);
     _globalCosmeticExceptions.addAll(parsed.globalCosmeticExceptions);
+    _cosmeticRules.removeAll(_globalCosmeticExceptions);
+    _elemhideExemptDomains.addAll(parsed.elemhideExemptDomains);
 
     for (final entry in parsed.siteCosmeticRules.entries) {
       _siteCosmeticRules
@@ -721,14 +1068,38 @@ class AdBlockFilterUpdater {
           .putIfAbsent(entry.key, () => <String>{})
           .addAll(entry.value);
     }
+    for (final entry in parsed.siteScriptletRules.entries) {
+      _siteScriptletRules
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+    for (final entry in parsed.scriptletExceptions.entries) {
+      _scriptletExceptions
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+    for (final entry in parsed.domainScopedBlocks.entries) {
+      _domainScopedBlocks
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
+    for (final entry in parsed.domainScopedExceptions.entries) {
+      _domainScopedExceptions
+          .putIfAbsent(entry.key, () => <String>{})
+          .addAll(entry.value);
+    }
 
     _urlPatterns.addAll(parsed.urlPatterns);
-    for (final p in parsed.exactPathPatterns) {
-      _urlPatternsTrie.insert(p);
+    for (final exact in parsed.exactPathPatterns) {
+      _urlPatternsTrie.insert(exact);
     }
-    // FIX(P6): Remember these patterns so the wildcard cache can be rebuilt
-    // incrementally after all sources finish parsing.
-    changedPatterns.addAll(parsed.urlPatterns.where((p) => p.contains('*')));
+    final wildcards =
+        parsed.urlPatterns.where((pat) => pat.contains('*')).toSet();
+    changedPatterns.addAll(wildcards);
+    if (wildcards.isNotEmpty) {
+      _rebuildWildcardPatterns(wildcards);
+    }
+    _invalidateAllowListCaches();
 
     return (blocked: parsed.blocked, excepted: parsed.excepted);
   }
@@ -738,13 +1109,11 @@ class AdBlockFilterUpdater {
           File file, FilterType type) async =>
       _parseFilterLines(await file.readAsLines(), type, <String>{});
 
-  /// FIX(P7): Expose URL-path pattern matching (wildcard regexes + trie)
-  /// separately from domain checks so callers can merge domain lookups into a
-  /// single set instead of re-walking the same domains here.
+  /// Matches URL path patterns (wildcard regexes + substring trie) while never
+  /// matching legitimate download or web-asset routes.
   bool matchesUrlPath(String path) {
     if (path.isEmpty || path.length < 5) return false;
     final lowerPath = path.toLowerCase();
-    // Safety guard: Never match download paths, files, or standard web asset directories as ad paths
     if (lowerPath.contains('/download') ||
         lowerPath.contains('/downloads') ||
         lowerPath.contains('/dl/') ||
@@ -768,63 +1137,66 @@ class AdBlockFilterUpdater {
     return _urlPatternsTrie.searchSubstrings(path);
   }
 
-  bool shouldBlock(String hostnameOrUrl) {
+  bool shouldBlock(String hostnameOrUrl, {String? pageUrl}) {
     if (hostnameOrUrl.isEmpty) return false;
 
-    String lower = hostnameOrUrl.toLowerCase();
-    String path = '';
-    if (hostnameOrUrl.contains('://')) {
-      try {
-        final uri = Uri.parse(hostnameOrUrl);
-        lower = uri.host.toLowerCase();
-        path = uri.path;
-      } catch (e, st) {
-        LoggingService.logger('AdblockFilterUpdater')
-            .warning('Operation failed', e, st);
-      }
-    } else if (hostnameOrUrl.contains('/')) {
-      final idx = hostnameOrUrl.indexOf('/');
-      lower = hostnameOrUrl.substring(0, idx).toLowerCase();
-      path = hostnameOrUrl.substring(idx);
+    if (pageUrl != null && pageUrl.isNotEmpty && isUserAllowListed(pageUrl)) {
+      return false;
     }
 
-    // FIX #9 & PERF P2: Check collected URL path patterns using pre-compiled wildcard patterns and Trie
-    if (matchesUrlPath(path)) return true;
+    final (lower, path) = normalizeHostAndPath(hostnameOrUrl);
+    if (lower.isEmpty) return false;
 
-    // FIX: Check allow-list FIRST so excepted domains are never blocked,
-    // even if they appear in a blocklist.
-    final allowed = allowListedDomains;
-    if (allowed.contains(lower)) return false;
+    // Check allowlist and scoped exceptions FIRST so whitelisted hosts are
+    // never blocked by URL-path patterns or parent-domain blocks.
+    if (_matchesHostOrParent(lower, allowListedDomains)) {
+      return false;
+    }
+    if (pageUrl != null &&
+        pageUrl.isNotEmpty &&
+        isResourceExcepted(lower, pageHost: pageUrl)) {
+      return false;
+    }
+
+    if (_downloadedDomains.contains(lower) ||
+        _downloadedTrackingDomains.contains(lower)) {
+      return true;
+    }
+
     final parts = lower.split('.');
     for (var i = 1; i < parts.length - 1; i++) {
       final parent = parts.sublist(i).join('.');
-      if (allowed.contains(parent)) return false;
+      if (_downloadedDomains.contains(parent) ||
+          _downloadedTrackingDomains.contains(parent)) {
+        return true;
+      }
     }
 
-    if (_downloadedDomains.contains(lower)) return true;
-    if (_downloadedTrackingDomains.contains(lower)) return true;
-
-    for (var i = 1; i < parts.length - 1; i++) {
-      final parent = parts.sublist(i).join('.');
-      if (_downloadedDomains.contains(parent)) return true;
-      if (_downloadedTrackingDomains.contains(parent)) return true;
+    if (pageUrl != null &&
+        pageUrl.isNotEmpty &&
+        isDomainScopedBlocked(lower, pageHost: pageUrl)) {
+      return true;
     }
-    return false;
+
+    return matchesUrlPath(path);
   }
 
   Set<String> cosmeticRulesForHost(String host) {
-    final cacheKey = host.toLowerCase();
+    final (cacheKey, _) = normalizeHostAndPath(host);
 
-    // Fast path: return cached result if present.
+    if (cacheKey.isNotEmpty &&
+        (isUserAllowListed(cacheKey) ||
+            _matchesHostOrParent(cacheKey, _elemhideExemptDomains))) {
+      return const <String>{};
+    }
+
     final cached = _cosmeticCache[cacheKey];
     if (cached != null) {
-      // Refresh LRU position by removing and re-inserting.
       _cosmeticCache.remove(cacheKey);
       _cosmeticCache[cacheKey] = cached;
       return cached;
     }
 
-    // Slow path: compute and store.
     final rules = <String>{}..addAll(_cosmeticRules);
     rules.removeAll(_globalCosmeticExceptions);
     if (cacheKey.isNotEmpty) {
@@ -839,7 +1211,6 @@ class AdBlockFilterUpdater {
         }
       }
 
-      // Remove any selectors exempted for this host or its parent domains (~domain rules)
       if (_cosmeticExceptions.containsKey(cacheKey)) {
         rules.removeAll(_cosmeticExceptions[cacheKey]!);
       }
@@ -851,11 +1222,51 @@ class AdBlockFilterUpdater {
       }
     }
 
-    // Evict oldest entry if at capacity.
     if (_cosmeticCache.length >= _kCosmeticCacheMax) {
       _cosmeticCache.remove(_cosmeticCache.keys.first);
     }
     _cosmeticCache[cacheKey] = rules;
+    return rules;
+  }
+
+  /// Resolves active scriptlet rules (global + host-scoped minus exceptions)
+  /// for [hostOrUrl]. Returns empty when the user disabled Site Shield on [hostOrUrl].
+  Set<String> scriptletRulesForHost(String hostOrUrl) {
+    final (host, _) = normalizeHostAndPath(hostOrUrl);
+    if (host.isNotEmpty && isUserAllowListed(host)) {
+      return const <String>{};
+    }
+
+    final rules = <String>{}
+      ..addAll(_scriptletRules)
+      ..removeAll(_globalScriptletExceptions);
+
+    if (host.isNotEmpty) {
+      final directSite = _siteScriptletRules[host];
+      if (directSite != null) rules.addAll(directSite);
+
+      final parts = host.split('.');
+      for (var i = 1; i < parts.length - 1; i++) {
+        final parent = parts.sublist(i).join('.');
+        final parentRules = _siteScriptletRules[parent];
+        if (parentRules != null) rules.addAll(parentRules);
+      }
+
+      final directExc = _scriptletExceptions[host];
+      if (directExc != null) {
+        if (directExc.contains('*')) return const <String>{};
+        rules.removeAll(directExc);
+      }
+      for (var i = 1; i < parts.length - 1; i++) {
+        final parent = parts.sublist(i).join('.');
+        final parentExc = _scriptletExceptions[parent];
+        if (parentExc != null) {
+          if (parentExc.contains('*')) return const <String>{};
+          rules.removeAll(parentExc);
+        }
+      }
+    }
+
     return rules;
   }
 
@@ -879,17 +1290,24 @@ class AdBlockFilterUpdater {
   }
 
   Future<void> clearDownloadedDomains() async {
-    _invalidateCosmeticCache();
+    _invalidateAllowListCaches();
     _downloadedDomains.clear();
     _downloadedTrackingDomains.clear();
     _downloadedExceptions.clear();
     _siteCosmeticRules.clear();
     _cosmeticExceptions.clear();
     _globalCosmeticExceptions.clear();
+    _elemhideExemptDomains.clear();
     _urlPatterns.clear();
     _urlPatternsTrie.clear();
+    _compiledWildcardPatterns.clear();
     _cosmeticRules.clear();
     _scriptletRules.clear();
+    _siteScriptletRules.clear();
+    _globalScriptletExceptions.clear();
+    _scriptletExceptions.clear();
+    _domainScopedBlocks.clear();
+    _domainScopedExceptions.clear();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('${_domainsKey}_ads');
     await prefs.remove('${_domainsKey}_tracking');
@@ -898,6 +1316,8 @@ class AdBlockFilterUpdater {
     await prefs.remove(_siteCosmeticKey);
     await prefs.remove(_patternsKey);
     await prefs.remove(_scriptletsKey);
+    await prefs.remove(_siteScriptletsKey);
+    await prefs.remove(_scriptletExceptionsKey);
     await prefs.remove(_globalCosmeticExceptionsKey);
     await prefs.remove(_siteCosmeticExceptionsKey);
     for (final source in _sources) {
@@ -909,16 +1329,20 @@ class AdBlockFilterUpdater {
   }
 
   bool _isValidFilterSyntax(List<String> lines) {
-    int htmlTags = 0;
+    if (lines.isEmpty) return false;
+    var htmlOrJsonErrors = 0;
     for (var i = 0; i < lines.length && i < 100; i++) {
       final line = lines[i].trim().toLowerCase();
+      if (line.isEmpty) continue;
       if (line.contains('<!doctype html') ||
           line.contains('<html') ||
           line.contains('<head') ||
-          line.contains('<body')) {
-        htmlTags++;
+          line.contains('<body') ||
+          line.startsWith('<?xml') ||
+          (i == 0 && line.startsWith('{') && line.contains('"error"'))) {
+        htmlOrJsonErrors++;
       }
     }
-    return htmlTags == 0;
+    return htmlOrJsonErrors == 0;
   }
 }

@@ -69,261 +69,335 @@ class DetailsHeroCard extends StatelessWidget {
       accent: statusColor,
       radius: DmxTokens.radiusXl,
       showRail: false,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // File header row
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: isDark ? 0.14 : 0.10),
-                    borderRadius: BorderRadius.circular(DmxTokens.badgeRadius),
-                    border: Border.all(
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // File header row
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
                       color:
-                          statusColor.withValues(alpha: isDark ? 0.28 : 0.22),
-                      width: DmxTokens.borderThin,
+                          statusColor.withValues(alpha: isDark ? 0.14 : 0.10),
+                      borderRadius:
+                          BorderRadius.circular(DmxTokens.badgeRadius),
+                      border: Border.all(
+                        color:
+                            statusColor.withValues(alpha: isDark ? 0.28 : 0.22),
+                        width: DmxTokens.borderThin,
+                      ),
+                    ),
+                    child: Icon(
+                      _fileIconFor(task),
+                      size: 20,
+                      color: statusColor,
                     ),
                   ),
-                  child: Icon(
-                    _fileIconFor(task),
-                    size: 20,
-                    color: statusColor,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        task.fileName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: AppTheme.fontDisplay,
-                          color: textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: statusColor.withValues(
-                                  alpha: isDark ? 0.14 : 0.10),
-                              borderRadius:
-                                  BorderRadius.circular(DmxTokens.radiusSm),
-                              border: Border.all(
-                                color: statusColor.withValues(
-                                    alpha: isDark ? 0.30 : 0.25),
-                                width: DmxTokens.borderThin,
-                              ),
-                            ),
-                            child: Text(
-                              L10n.translateStatusName(context, task.status)
-                                  .toUpperCase(),
-                              style: AppTheme.microLabel(
-                                isDark: isDark,
-                                color: statusColor,
-                                size: 11,
-                              ),
-                            ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          task.fileName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontDisplay,
+                            color: textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
                           ),
-                          if (task.isTorrent &&
-                              task.status == DownloadStatus.paused &&
-                              task.resumeDataSaved)
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: greenClr.withValues(
+                                color: statusColor.withValues(
                                     alpha: isDark ? 0.14 : 0.10),
                                 borderRadius:
                                     BorderRadius.circular(DmxTokens.radiusSm),
                                 border: Border.all(
-                                  color: greenClr.withValues(
+                                  color: statusColor.withValues(
                                       alpha: isDark ? 0.30 : 0.25),
                                   width: DmxTokens.borderThin,
                                 ),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.check_circle_outline_rounded,
-                                    size: 12,
-                                    color: greenClr,
+                              child: Text(
+                                L10n.translateStatusName(context, task.status)
+                                    .toUpperCase(),
+                                style: AppTheme.microLabel(
+                                  isDark: isDark,
+                                  color: statusColor,
+                                  size: 11,
+                                ),
+                              ),
+                            ),
+                            if (task.isTorrent &&
+                                task.status == DownloadStatus.paused &&
+                                task.resumeDataSaved)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: greenClr.withValues(
+                                      alpha: isDark ? 0.14 : 0.10),
+                                  borderRadius:
+                                      BorderRadius.circular(DmxTokens.radiusSm),
+                                  border: Border.all(
+                                    color: greenClr.withValues(
+                                        alpha: isDark ? 0.30 : 0.25),
+                                    width: DmxTokens.borderThin,
                                   ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'Resume data saved',
-                                    style: TextStyle(
-                                      fontFamily: AppTheme.fontBody,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.check_circle_outline_rounded,
+                                      size: 12,
                                       color: greenClr,
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Resume data saved',
+                                      style: TextStyle(
+                                        fontFamily: AppTheme.fontBody,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: greenClr,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Divider(
-              height: 1,
-              thickness: 0.8,
-              color: AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
-            ),
-            const SizedBox(height: 16),
-            // Telemetry ring + speed/ETA/size readouts
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                RepaintBoundary(
-                  key: const ValueKey('details_pulse_ring'),
-                  child: SizedBox(
-                    width: ringDim,
-                    height: ringDim,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        AnimatedBuilder(
-                          animation: pulse,
-                          builder: (context, _) {
-                            return CustomPaint(
-                              size: Size(ringDim, ringDim),
-                              painter: _RingPainter(
-                                progress: task.progress,
-                                color: statusColor,
-                                glow: pulse.value,
-                                isDark: isDark,
-                              ),
-                            );
-                          },
-                        ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              task.progressPercentString,
-                              style: AppTheme.dataStyle(
-                                isDark: isDark,
-                                size: 19,
-                                weight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              task.isTorrent
-                                  ? TorrentFileNormalizer
-                                      .formatSummaryFromFiles(task.torrentFiles)
-                                  : '${task.threadCount} CH',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTheme.microLabel(
-                                isDark: isDark,
-                                color: statusColor,
-                                size: 11,
-                              ),
-                            ),
                           ],
                         ),
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(width: 18),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          speedText,
+                ],
+              ),
+              const SizedBox(height: 16),
+              Divider(
+                height: 1,
+                thickness: 0.8,
+                color: AppTheme.hairlineBorder(isDark, isAmoled: isAmoled),
+              ),
+              const SizedBox(height: 16),
+              // Telemetry ring + speed/ETA/size readouts
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  RepaintBoundary(
+                    key: const ValueKey('details_pulse_ring'),
+                    child: SizedBox(
+                      width: ringDim,
+                      height: ringDim,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          AnimatedBuilder(
+                            animation: pulse,
+                            builder: (context, _) {
+                              return CustomPaint(
+                                size: Size(ringDim, ringDim),
+                                painter: _RingPainter(
+                                  progress: task.progress,
+                                  color: statusColor,
+                                  glow: pulse.value,
+                                  isDark: isDark,
+                                ),
+                              );
+                            },
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    task.progressPercentString,
+                                    style: AppTheme.dataStyle(
+                                      isDark: isDark,
+                                      size: 19,
+                                      weight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    task.isTorrent
+                                        ? ((task.torrentFiles != null &&
+                                                task.torrentFiles!.isNotEmpty)
+                                            ? TorrentFileNormalizer
+                                                .formatSummaryFromFiles(
+                                                    task.torrentFiles)
+                                            : TorrentFileNormalizer
+                                                .formatFilesSummary(
+                                                totalFiles:
+                                                    task.totalFiles ?? 0,
+                                                completedFiles:
+                                                    task.completedFiles ?? 0,
+                                              ))
+                                        : '${task.threadCount} CH',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTheme.microLabel(
+                                      isDark: isDark,
+                                      color: statusColor,
+                                      size: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            speedText,
+                            maxLines: 1,
+                            style: AppTheme.dataStyle(
+                              isDark: isDark,
+                              size: 21,
+                              weight: FontWeight.w800,
+                              color: statusColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          etaText,
                           maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: AppTheme.dataStyle(
                             isDark: isDark,
-                            size: 21,
-                            weight: FontWeight.w800,
-                            color: statusColor,
+                            size: 12,
+                            weight: FontWeight.w600,
+                            color: mutedClr,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        etaText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTheme.dataStyle(
-                          isDark: isDark,
-                          size: 12,
-                          weight: FontWeight.w600,
-                          color: mutedClr,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.panelBg(isDark, isAmoled: isAmoled),
-                          borderRadius:
-                              BorderRadius.circular(DmxTokens.radiusSm),
-                          border: Border.all(
-                            color: AppTheme.hairlineBorder(isDark,
-                                isAmoled: isAmoled),
-                            width: DmxTokens.borderThin,
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.panelBg(isDark, isAmoled: isAmoled),
+                            borderRadius:
+                                BorderRadius.circular(DmxTokens.radiusSm),
+                            border: Border.all(
+                              color: AppTheme.hairlineBorder(isDark,
+                                  isAmoled: isAmoled),
+                              width: DmxTokens.borderThin,
+                            ),
+                          ),
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                task.downloadedSizeFormatted,
+                                style: AppTheme.dataStyle(
+                                  isDark: isDark,
+                                  size: 12.5,
+                                  weight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                ' / ${task.sizeFormatted}',
+                                style: AppTheme.dataStyle(
+                                  isDark: isDark,
+                                  size: 12,
+                                  weight: FontWeight.w500,
+                                  color: mutedClr,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        child: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (task.status == DownloadStatus.failed &&
+                  task.errorMessage != null &&
+                  task.errorMessage!.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: redClr.withValues(alpha: isDark ? 0.12 : 0.08),
+                    borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                    border: Border.all(
+                      color: redClr.withValues(alpha: isDark ? 0.30 : 0.24),
+                      width: DmxTokens.borderThin,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.error_outline_rounded,
+                          color: redClr, size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              task.downloadedSizeFormatted,
-                              style: AppTheme.dataStyle(
-                                isDark: isDark,
-                                size: 12.5,
-                                weight: FontWeight.w700,
+                              task.errorMessage!,
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontBody,
+                                color: redClr,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            Text(
-                              ' / ${task.sizeFormatted}',
-                              style: AppTheme.dataStyle(
-                                isDark: isDark,
-                                size: 12,
-                                weight: FontWeight.w500,
-                                color: mutedClr,
+                            if (task.recoveryHint != null &&
+                                task.recoveryHint!.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                task.recoveryHint!,
+                                style: TextStyle(
+                                  fontFamily: AppTheme.fontBody,
+                                  color: AppTheme.textSecondaryOf(isDark),
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -331,60 +405,8 @@ class DetailsHeroCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-            if (task.status == DownloadStatus.failed &&
-                task.errorMessage != null &&
-                task.errorMessage!.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: redClr.withValues(alpha: isDark ? 0.12 : 0.08),
-                  borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                  border: Border.all(
-                    color: redClr.withValues(alpha: isDark ? 0.30 : 0.24),
-                    width: DmxTokens.borderThin,
-                  ),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.error_outline_rounded, color: redClr, size: 18),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            task.errorMessage!,
-                            style: TextStyle(
-                              fontFamily: AppTheme.fontBody,
-                              color: redClr,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (task.recoveryHint != null &&
-                              task.recoveryHint!.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              task.recoveryHint!,
-                              style: TextStyle(
-                                fontFamily: AppTheme.fontBody,
-                                color: AppTheme.textSecondaryOf(isDark),
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -585,7 +607,12 @@ class DetailsActionRail extends StatelessWidget with HapticHelper {
       children: [
         for (var i = 0; i < actions.length; i++) ...[
           if (i > 0) const SizedBox(width: 10),
-          Expanded(child: _DetailsActionButton(def: actions[i])),
+          Expanded(
+            child: _DetailsActionButton(
+              def: actions[i],
+              isDark: isDark,
+            ),
+          ),
         ],
       ],
     );
@@ -612,12 +639,15 @@ class _ActionDef {
 
 class _DetailsActionButton extends StatelessWidget {
   final _ActionDef def;
+  final bool isDark;
 
-  const _DetailsActionButton({required this.def});
+  const _DetailsActionButton({
+    required this.def,
+    required this.isDark,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final fg = def.filled ? AppTheme.inkOn(def.color) : def.color;
     final bg = def.filled
         ? def.color

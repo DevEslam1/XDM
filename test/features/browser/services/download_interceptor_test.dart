@@ -136,7 +136,6 @@ void main() {
         localFilePath: '/downloads/test.zip',
         tempFilePath: '/downloads/test.zip.dmxpart',
         threadCount: 4,
-        chunks: const [1.0],
         createdAt: now,
         updatedAt: now,
       );
@@ -547,6 +546,98 @@ void main() {
 
       await mockInterceptor.queueDownload('https://a.com/y.zip', name: 'y.zip');
       await mockInterceptor.queueDownload('https://a.com/z.zip');
+    });
+
+    test('RFC 5987 language tags, ISO-8859-1, and path traversal are handled',
+        () {
+      expect(
+        mockInterceptor.parseFilenameFromContentDispositionString(
+          "attachment; filename*=UTF-8'en'Project%20Report%202026.pdf",
+        ),
+        equals('Project Report 2026.pdf'),
+      );
+      expect(
+        mockInterceptor.parseFilenameFromContentDispositionString(
+          "attachment; filename*=ISO-8859-1''caf%E9.pdf",
+        ),
+        equals('café.pdf'),
+      );
+      expect(
+        mockInterceptor.parseFilenameFromContentDispositionString(
+          'attachment; filename="../../etc/evil.exe"',
+        ),
+        equals('evil.exe'),
+      );
+    });
+
+    test(
+        'rejects unsupported schemes (blob, data, intent, javascript) and prevents loop storms',
+        () async {
+      for (final badUrl in [
+        'blob:https://example.com/abc',
+        'data:application/zip;base64,UEs=',
+        'intent://example.com/f.apk#Intent;scheme=https;end',
+        'javascript:alert(1)',
+      ]) {
+        expect(
+          mockInterceptor.shouldIntercept(
+            tabUrl: 'https://example.com',
+            requestUrl: badUrl,
+          ),
+          isFalse,
+        );
+        final res = await mockInterceptor.startDirectDownload(badUrl);
+        expect(res.status, InterceptDownloadStatus.failed);
+      }
+
+      const loopUrl = 'https://cdn.example.com/redirect_loop.zip';
+      expect(
+        mockInterceptor.shouldIntercept(
+            tabUrl: 'https://example.com', requestUrl: loopUrl),
+        isTrue,
+      );
+      expect(
+        mockInterceptor.shouldIntercept(
+            tabUrl: 'https://example.com', requestUrl: loopUrl),
+        isTrue,
+      );
+      expect(
+        mockInterceptor.shouldIntercept(
+            tabUrl: 'https://example.com', requestUrl: loopUrl),
+        isTrue,
+      );
+      // 4th rapid interception within 6s window is suppressed to break infinite loops
+      expect(
+        mockInterceptor.shouldIntercept(
+            tabUrl: 'https://example.com', requestUrl: loopUrl),
+        isFalse,
+      );
+    });
+
+    test('incognito active tab URL is never leaked as downloadPageUrl',
+        () async {
+      final incogTab = BrowserTab(
+        id: 'incog',
+        url: 'https://private.example.com/secret',
+        isIncognito: true,
+      );
+      final incogInterceptor = build(activeTab: () => incogTab);
+      addTearDown(incogInterceptor.dispose);
+
+      await incogInterceptor.startDirectDownload(
+        'https://cdn.example.com/archive.zip',
+        suggestedName: 'archive.zip',
+      );
+      verify(() => provider.addDownload(
+            url: 'https://cdn.example.com/archive.zip',
+            name: 'archive.zip',
+            category: any(named: 'category'),
+            size: any(named: 'size'),
+            savePath: any(named: 'savePath'),
+            downloadPageUrl: null,
+            mergedAudioUrl: any(named: 'mergedAudioUrl'),
+            audioSize: any(named: 'audioSize'),
+          )).called(1);
     });
   });
 }
