@@ -79,5 +79,95 @@ void main() {
       await AppLockService.disableLock();
       expect(await AppLockService.isLockEnabled(), isFalse);
     });
+
+    test(
+        'P1 #11: lockout level persists across expiry and escalates 30->60->120->300->600->900s',
+        () async {
+      var monoMs = 100000;
+      AppLockService.mockMonotonicTimeMs = monoMs;
+      await AppLockService.setPin('1234');
+
+      const expectedDurationsSec = [30, 60, 120, 300, 600, 900, 900];
+      for (var i = 0; i < expectedDurationsSec.length; i++) {
+        final expectedSec = expectedDurationsSec[i];
+
+        // Trigger 5 failed attempts to enter lockout level (i + 1)
+        for (var attempt = 0; attempt < 5; attempt++) {
+          expect(await AppLockService.verifyPin('9999'), isFalse);
+        }
+
+        final activeRemaining = await AppLockService.lockoutRemaining();
+        expect(activeRemaining.inSeconds, equals(expectedSec),
+            reason: 'Level ${i + 1} should lock for ${expectedSec}s');
+
+        // Also verify persistence across simulated app restart mid-lockout
+        AppLockService.resetMonotonicState();
+        AppLockService.mockMonotonicTimeMs = monoMs + 1000;
+        final afterRestart = await AppLockService.lockoutRemaining();
+        expect(afterRestart.inSeconds, equals(expectedSec - 1));
+
+        // Advance monotonic clock past lockout expiry
+        monoMs += (expectedSec + 2) * 1000;
+        AppLockService.mockMonotonicTimeMs = monoMs;
+        expect(await AppLockService.lockoutRemaining(), equals(Duration.zero));
+
+        // Simulate process restart after expiry too — level must still persist
+        AppLockService.resetMonotonicState();
+        AppLockService.mockMonotonicTimeMs = monoMs;
+        expect(await AppLockService.lockoutRemaining(), equals(Duration.zero));
+      }
+
+      // Only a successful PIN resets the escalation level back to level 1 (30s)
+      expect(await AppLockService.verifyPin('1234'), isTrue);
+      for (var attempt = 0; attempt < 5; attempt++) {
+        await AppLockService.verifyPin('9999');
+      }
+      expect((await AppLockService.lockoutRemaining()).inSeconds, equals(30));
+    });
+
+    test(
+        'P1 #11 (Gate D): monotonic clock rollback & wall-clock rollback cannot bypass or inflate lockout',
+        () async {
+      final storage = <String, String>{};
+      FlutterSecureStorage.setMockInitialValues(storage);
+      AppLockService.resetMonotonicState();
+
+      const monoMs = 500000;
+      AppLockService.mockMonotonicTimeMs = monoMs;
+      await AppLockService.setPin('1234');
+
+      // Level 1 (30s)
+      for (var i = 0; i < 5; i++) {
+        await AppLockService.verifyPin('0000');
+      }
+      expect((await AppLockService.lockoutRemaining()).inSeconds, equals(30));
+
+      // Simulate monotonic clock rollback (e.g. reboot / counter reset to 50ms)
+      // while process restarts (in-memory state cleared).
+      AppLockService.resetMonotonicState();
+      AppLockService.mockMonotonicTimeMs = 50;
+      final remainingAfterMonoRollback =
+          await AppLockService.lockoutRemaining();
+      expect(remainingAfterMonoRollback.inSeconds, greaterThan(0));
+      expect(remainingAfterMonoRollback.inSeconds, lessThanOrEqualTo(30));
+      expect(await AppLockService.verifyPin('1234'), isFalse);
+
+      // Simulate severe wall-clock rollback (lastObservedTimeMs was 2 hours ahead)
+      AppLockService.lastObservedTimeMs =
+          DateTime.now().millisecondsSinceEpoch + 7200000;
+      await AppLockService.validateMonotonicConsistency();
+      expect(
+        AppLockService.lastObservedTimeMs,
+        lessThanOrEqualTo(DateTime.now().millisecondsSinceEpoch + 1000),
+      );
+
+      // Even after monotonic rollback + expiry, level 1 persists so next lockout is 60s
+      AppLockService.mockMonotonicTimeMs = 50 + 35000;
+      expect(await AppLockService.lockoutRemaining(), equals(Duration.zero));
+      for (var i = 0; i < 5; i++) {
+        await AppLockService.verifyPin('0000');
+      }
+      expect((await AppLockService.lockoutRemaining()).inSeconds, equals(60));
+    });
   });
 }

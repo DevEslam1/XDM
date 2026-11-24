@@ -136,6 +136,12 @@ class AppLockService {
     });
   }
 
+  /// FIX P1 #11: Lockout expiry must NOT reset the escalation level. Previously
+  /// every expiry path called [resetFailedAttempts], which deleted
+  /// `_lockoutLevelKey`, so an attacker waiting out each 30s lockout was never
+  /// escalated to 60/120/300/600/900s. The level is now persisted across
+  /// expiry (and across restarts/reboots) and is reset ONLY by a successful
+  /// PIN ([verifyPin]), [setPin] or [disableLock].
   static Future<Duration> lockoutRemaining() async {
     await validateMonotonicConsistency();
     final currentMono = await getMonotonicTimeMs();
@@ -151,7 +157,7 @@ class AppLockService {
         final remainingMs =
             max(0, _totalLockoutDurationMs! - elapsedSinceStart);
         if (remainingMs <= 0) {
-          await resetFailedAttempts();
+          await _clearActiveLockout();
           return Duration.zero;
         }
         return Duration(milliseconds: remainingMs);
@@ -172,7 +178,7 @@ class AppLockService {
       final elapsedSinceStart = currentMono - startElapsed;
       final remainingMs = max(0, totalDurationMs - elapsedSinceStart);
       if (remainingMs <= 0) {
-        await resetFailedAttempts();
+        await _clearActiveLockout();
         return Duration.zero;
       }
       _monotonicLockoutStartMs = startElapsed;
@@ -186,12 +192,40 @@ class AppLockService {
         final wallRemaining =
             lockedUntilWall - DateTime.now().millisecondsSinceEpoch;
         if (wallRemaining > 0) {
-          return Duration(milliseconds: wallRemaining);
+          // FIX P1 #11 (Gate D): A wall clock rolled BACK after reboot must not
+          // extend the lockout beyond its original duration; cap it.
+          final cappedMs = min(wallRemaining, totalDurationMs);
+          // Rebase onto the new monotonic epoch so subsequent checks are
+          // immune to later wall-clock changes. Start is written before the
+          // (shorter) duration so a crash between writes fails closed.
+          _monotonicLockoutStartMs = currentMono;
+          _totalLockoutDurationMs = cappedMs;
+          await _storage.write(
+            key: _lockoutStartElapsedKey,
+            value: currentMono.toString(),
+          );
+          await _storage.write(
+            key: _lockoutDurationKey,
+            value: cappedMs.toString(),
+          );
+          return Duration(milliseconds: cappedMs);
         }
       }
-      await resetFailedAttempts();
+      await _clearActiveLockout();
       return Duration.zero;
     }
+  }
+
+  /// Clears the ACTIVE lockout window (timers/deadlines) while preserving the
+  /// persisted escalation level (FIX P1 #11). The failed-attempt counter was
+  /// already reset to 0 when the lockout began.
+  static Future<void> _clearActiveLockout() async {
+    _monotonicLockoutStartMs = null;
+    _totalLockoutDurationMs = null;
+    await _storage.delete(key: _lockedUntilKey);
+    await _storage.delete(key: _lockedUntilMonotonicKey);
+    await _storage.delete(key: _lockoutDurationKey);
+    await _storage.delete(key: _lockoutStartElapsedKey);
   }
 
   static int _lockoutSecondsForLevel(int level) {
@@ -260,6 +294,8 @@ class AppLockService {
     );
   }
 
+  /// Fully resets failed attempts AND the escalation level. Must only be called
+  /// on a successful PIN, [setPin] or [disableLock] (FIX P1 #11).
   static Future<void> resetFailedAttempts() async {
     _monotonicLockoutStartMs = null;
     _totalLockoutDurationMs = null;
