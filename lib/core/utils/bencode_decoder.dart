@@ -169,6 +169,29 @@ class BencodeDecoder {
     return obj;
   }
 
+  /// Sanitizes torrent file-tree path segments, rejecting traversal (`..`, `.`),
+  /// embedded slashes, control/null characters, leading separators, and Windows
+  /// drive-letter prefixes (Gate D / FIX 25).
+  static List<String> _sanitizePathSegments(Iterable<String> segments) {
+    final safe = <String>[];
+    for (final raw in segments) {
+      final seg = raw.trim();
+      if (seg.isEmpty ||
+          seg == '.' ||
+          seg == '..' ||
+          seg.contains('/') ||
+          seg.contains('\\') ||
+          RegExp(r'[\x00-\x1f\x7f]').hasMatch(seg) ||
+          seg.startsWith('/') ||
+          seg.startsWith('\\') ||
+          RegExp(r'^[A-Za-z]:').hasMatch(seg)) {
+        continue;
+      }
+      safe.add(seg);
+    }
+    return safe;
+  }
+
   /// Helper to recursively traverse BitTorrent v2 (BEP 52) file tree.
   static int _parseFileTree(
     Map tree,
@@ -186,18 +209,7 @@ class BencodeDecoder {
         // Leaf file node
         final len = (val['length'] as int?) ?? 0;
         total += len;
-        final safeName = currentPath
-            .where((seg) =>
-                seg.isNotEmpty &&
-                seg != '.' &&
-                seg != '..' &&
-                !seg.contains('/') &&
-                !seg.contains('\\') &&
-                !seg.contains('\x00') &&
-                !seg.startsWith('/') &&
-                !seg.startsWith('\\') &&
-                !RegExp(r'^[A-Za-z]:').hasMatch(seg))
-            .join('/');
+        final safeName = _sanitizePathSegments(currentPath).join('/');
         filesList.add({
           'name': safeName.isNotEmpty ? safeName : 'file_$total',
           'length': len,
@@ -252,26 +264,11 @@ class BencodeDecoder {
               totalLength += length;
               final rawPath = f['path.utf-8'] ?? f['path'];
               final pathSegments = (rawPath is List ? rawPath : <dynamic>[]);
-              final pathList = pathSegments
-                  .map((s) => s is Uint8List
-                      ? utf8.decode(s, allowMalformed: true)
-                      : s.toString())
-                  .where((seg) =>
-                      seg.isNotEmpty &&
-                      // Reject traversal segments
-                      seg != '.' &&
-                      seg != '..' &&
-                      // Reject embedded slashes (any direction)
-                      !seg.contains('/') &&
-                      !seg.contains('\\') &&
-                      // Reject null bytes
-                      !seg.contains('\x00') &&
-                      // Reject absolute Unix paths ('/' or '\' prefix)
-                      !seg.startsWith('/') &&
-                      !seg.startsWith('\\') &&
-                      // Reject Windows drive-letter roots (e.g. 'C:', 'D:')
-                      !RegExp(r'^[A-Za-z]:').hasMatch(seg))
-                  .toList();
+              final pathList = _sanitizePathSegments(
+                pathSegments.map((s) => s is Uint8List
+                    ? utf8.decode(s, allowMalformed: true)
+                    : s.toString()),
+              );
               final safeName = pathList.isNotEmpty
                   ? pathList.join('/')
                   : 'file_$totalLength';
@@ -282,11 +279,9 @@ class BencodeDecoder {
       } else if (info.containsKey('length')) {
         // Single file torrent
         totalLength = info['length'] as int? ?? 0;
-        final safeName = name
-            .replaceAll('\\', '/')
-            .split('/')
-            .where((seg) => seg != '.' && seg != '..')
-            .join('_');
+        final safeName =
+            _sanitizePathSegments(name.replaceAll('\\', '/').split('/'))
+                .join('_');
         filesList.add({
           'name': safeName.isNotEmpty ? safeName : 'file',
           'length': totalLength

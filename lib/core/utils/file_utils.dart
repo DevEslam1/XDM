@@ -218,10 +218,69 @@ int scanFolderBytesSync(String path) {
   }
 }
 
+/// Validates that [relPath] from a torrent file tree cannot escape [saveRoot]
+/// via relative `..` segments, backslash/mixed separators, Windows drive
+/// letters, UNC prefixes, null bytes, percent-encoded traversal, or symlinks.
+bool isSafeTorrentRelPath(String saveRoot, String relPath) {
+  if (relPath.isEmpty) return false;
+  if (RegExp(r'[\x00-\x1f\x7f]').hasMatch(relPath)) return false;
+
+  String decoded = relPath;
+  if (relPath.contains('%')) {
+    try {
+      decoded = Uri.decodeComponent(relPath);
+    } catch (_) {
+      return false;
+    }
+    if (RegExp(r'[\x00-\x1f\x7f]').hasMatch(decoded)) return false;
+  }
+
+  for (final candidate in {relPath, decoded}) {
+    if (candidate.startsWith('/') || candidate.startsWith('\\')) return false;
+    if (RegExp(r'^[A-Za-z]:').hasMatch(candidate)) return false;
+    final segments = candidate.split(RegExp(r'[/\\]'));
+    for (final rawSeg in segments) {
+      final seg = rawSeg.trim();
+      if (seg == '..' || seg == '.') return false;
+      if (RegExp(r'^[A-Za-z]:').hasMatch(seg)) return false;
+    }
+  }
+
+  try {
+    final canonicalRoot = p.canonicalize(saveRoot);
+    final candidatePath = p.canonicalize(p.join(saveRoot, relPath));
+    if (!p.isWithin(canonicalRoot, candidatePath)) {
+      return false;
+    }
+    if (!isSafeSubpath(saveRoot, candidatePath)) {
+      return false;
+    }
+    // Walk up to the nearest existing ancestor to catch symlinked directories
+    // pointing outside saveRoot even when the target file does not yet exist.
+    var probe = Directory(p.dirname(candidatePath));
+    while (!probe.existsSync()) {
+      final parent = probe.parent;
+      if (parent.path == probe.path) break;
+      probe = parent;
+    }
+    if (probe.existsSync() && !isSafeSubpath(saveRoot, probe.path)) {
+      return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// BEST-EFFORT disk scan. The authoritative source for per-file progress
 /// is libtorrent's piece-bitfield (getFileProgress), NOT the file size on
 /// disk. This function is only used to seed the initial display BEFORE the
 /// engine has fetched live progress from libtorrent.
+///
+/// FIX(25): Every heuristic disk-scan measurement sets
+/// `progressEstimated: true` and `isComplete: false` so heuristic bytes can
+/// never satisfy completion gates, and enforces [isSafeTorrentRelPath] against
+/// traversal and symlink escapes.
 ({int total, List<Map<String, dynamic>> files}) scanTorrentFilesOnDisk(
   String saveRoot,
   List<Map<String, dynamic>> fileList,
@@ -232,17 +291,17 @@ int scanFolderBytesSync(String path) {
     final relPath = copy['name'] as String? ?? '';
     final length = (copy['length'] as num?)?.toInt() ?? 0;
     var downloaded = 0;
+    var isEstimated = true;
     if (relPath.isNotEmpty && length > 0) {
       try {
-        // SECURITY: Guard against path traversal in stored file entries.
-        final canonicalRoot = p.canonicalize(saveRoot);
-        final candidatePath = p.canonicalize(p.join(saveRoot, relPath));
-        if (!p.isWithin(canonicalRoot, candidatePath)) {
+        // SECURITY: Guard against path traversal & symlink escapes in stored file entries.
+        if (!isSafeTorrentRelPath(saveRoot, relPath)) {
           LoggingService.logger('FileUtils').warning(
             '[FileUtils] scanTorrentFilesOnDisk: blocked traversal for '
             'relPath="$relPath"',
           );
         } else {
+          final candidatePath = p.canonicalize(p.join(saveRoot, relPath));
           final file = File(candidatePath);
           if (file.existsSync()) {
             final diskLen = file.lengthSync();
@@ -250,8 +309,13 @@ int scanFolderBytesSync(String path) {
                 (copy['downloadedBytes'] as num?)?.toInt() ?? 0;
             if (storedDownloaded > 0) {
               downloaded = storedDownloaded;
+              // Preserve explicit non-estimated authoritative state only when it
+              // did not originate from an earlier disk-scan heuristic.
+              isEstimated = copy['progressEstimated'] != false ||
+                  copy['progressSource'] == 'disk-scan';
             } else if (diskLen > 0 && diskLen < length) {
               // Probe head to confirm real data
+              isEstimated = true;
               try {
                 final raf = file.openSync();
                 final probeSize = diskLen < 4096 ? diskLen : 4096;
@@ -266,6 +330,7 @@ int scanFolderBytesSync(String path) {
                 downloaded = diskLen; // fallback
               }
             } else if (diskLen >= length) {
+              isEstimated = true;
               try {
                 final raf = file.openSync();
                 final probeSize = diskLen < 4096 ? diskLen : 4096;
@@ -312,6 +377,10 @@ int scanFolderBytesSync(String path) {
       }
     }
     copy['downloadedBytes'] = downloaded;
+    copy['progressEstimated'] = isEstimated;
+    if (isEstimated) {
+      copy['isComplete'] = false;
+    }
     copy['progressSource'] = 'disk-scan';
     total += downloaded;
     return copy;
@@ -327,7 +396,8 @@ int scanFolderBytesSync(String path) {
 
 /// Offloads [scanTorrentFilesOnDisk] to a background isolate via [compute]
 /// to prevent blocking the UI isolate during large multi-file disk scans.
-Future<({int total, List<Map<String, dynamic>> files})> scanTorrentFilesOnDiskAsync(
+Future<({int total, List<Map<String, dynamic>> files})>
+    scanTorrentFilesOnDiskAsync(
   String saveRoot,
   List<Map<String, dynamic>> fileList,
 ) async {

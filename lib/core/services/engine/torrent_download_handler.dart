@@ -2739,6 +2739,7 @@ class TorrentDownloadHandler {
                 ...f,
                 'downloadedBytes': safeDl,
                 'progressEstimated': false,
+                'progressSource': 'native',
                 'progress': len > 0 ? (safeDl / len).clamp(0.0, 1.0) : 0.0,
                 'isComplete': len > 0 && safeDl >= len,
               };
@@ -3000,6 +3001,25 @@ class TorrentDownloadHandler {
     // When a selection exists, completion additionally requires every
     // selected file row with a known length to report its own bytes done.
     final completionFiles = resolvedFiles ?? rt.cachedAccurateFiles;
+    // FIX(25): Heuristic disk-scan rows (`progressSource == 'disk-scan'`) must
+    // never feed completion gates, and estimated rows (`progressEstimated: true`)
+    // must never trigger completion outside an authoritative seeding/finished
+    // engine state.
+    final bool hasDiskScanSelected = completionFiles?.any((f) =>
+            isTorrentFileSelected(f) && f['progressSource'] == 'disk-scan') ??
+        false;
+    if (hasDiskScanSelected) {
+      return;
+    }
+    final bool hasEstimatedSelectedWhileDownloading = completionFiles?.any(
+            (f) =>
+                isTorrentFileSelected(f) && f['progressEstimated'] == true) ??
+        false;
+    if (hasEstimatedSelectedWhileDownloading &&
+        stateLabel != 'seeding' &&
+        stateLabel != 'finished') {
+      return;
+    }
     final bool hasDeselectedFiles =
         completionFiles?.any((f) => !isTorrentFileSelected(f)) ?? false;
     if (hasDeselectedFiles && completionFiles != null) {
@@ -3007,6 +3027,9 @@ class TorrentDownloadHandler {
         if (!isTorrentFileSelected(f)) return false;
         final len = (f['length'] as num?)?.toInt() ?? 0;
         if (len <= 0) return false;
+        if (f['progressSource'] == 'disk-scan') {
+          return true;
+        }
         final dl = (f['downloadedBytes'] as num?)?.toInt() ?? 0;
         return dl < len && f['isComplete'] != true;
       });

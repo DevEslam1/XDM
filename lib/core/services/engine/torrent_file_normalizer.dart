@@ -60,7 +60,8 @@ class TorrentFileNormalizer {
       // A verified empty file is trivially complete; an unknown size is not.
       progress = lengthKnown ? 1.0 : 0.0;
     }
-    final isEstimated = (f['progressEstimated'] as bool?) ?? false;
+    final isEstimated = (f['progressEstimated'] as bool?) == true ||
+        f['progressSource'] == 'disk-scan';
     final isExplicitlyComplete = (f['isComplete'] as bool?) == true;
     f['name'] = f['name'] as String? ?? 'file';
     f['length'] = len;
@@ -70,11 +71,12 @@ class TorrentFileNormalizer {
     f['priority'] = (f['priority'] as num?)?.toInt() ?? (selected ? 4 : 0);
     f['speed'] = (f['speed'] as num?)?.toDouble() ?? 0.0;
     f['progress'] = progress;
-    // Completion can only be asserted against a known length. An unverified
-    // zero length used to satisfy `dl >= len` and reported every file as done.
+    // Completion can only be asserted against a known length, and never from
+    // heuristic / disk-scan estimates (FIX 25).
     f['isComplete'] = selected &&
         lengthKnown &&
-        (isExplicitlyComplete || (!isEstimated && dl >= len));
+        !isEstimated &&
+        (isExplicitlyComplete || dl >= len);
     f['progressEstimated'] = isEstimated;
     return f;
   }
@@ -148,8 +150,10 @@ class TorrentFileNormalizer {
         bytes += len;
         downloaded += len > 0 ? dl.clamp(0, len) : 0;
         // Reuse the normalized verdict instead of re-deriving it from a length
-        // that may be unknown (`len == 0` is not evidence of completion).
-        if (isLengthKnown(map) && dl >= len) {
+        // that may be unknown or estimated (`progressEstimated: true`).
+        if (isLengthKnown(map) &&
+            map['progressEstimated'] != true &&
+            dl >= len) {
           done++;
         }
       }
