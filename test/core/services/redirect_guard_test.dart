@@ -86,13 +86,20 @@ void main() {
     });
 
     test('caps the internal tab map size', () async {
-      for (var i = 0; i < 55; i++) {
+      // Seed tab0 with a chain entry; once >50 other tabs are evaluated,
+      // tab0 must be evicted so its old chain is no longer retained.
+      guard.addToChain('tab0', 'https://adf.ly/go/evict-check');
+      for (var i = 1; i <= 55; i++) {
         await guard.evaluate(
           tabId: 'tab$i',
           navigatingTo: 'https://example.com/$i',
         );
       }
-      expect(true, isTrue);
+      final afterEviction = await guard.evaluate(
+        tabId: 'tab0',
+        navigatingTo: 'https://adf.ly/go/evict-check',
+      );
+      expect(afterEviction.decision, RedirectDecision.ignore);
     });
 
     test('reset clears a tab and disposeAll clears everything', () async {
