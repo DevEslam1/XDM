@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dmx/core/services/logging_service.dart';
 import 'package:flutter/foundation.dart';
@@ -129,7 +130,8 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
         if (next == 47) {
           // Single-line comment
           i += 2;
-          while (i < len && src.codeUnitAt(i) != 10 && src.codeUnitAt(i) != 13) {
+          while (
+              i < len && src.codeUnitAt(i) != 10 && src.codeUnitAt(i) != 13) {
             i++;
           }
           continue;
@@ -208,6 +210,14 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
     );
   }
 
+  static final _secureRandom = Random.secure();
+
+  static String _randomToken(int byteLength) {
+    final bytes =
+        List<int>.generate(byteLength, (_) => _secureRandom.nextInt(256));
+    return base64UrlEncode(bytes).replaceAll('=', '');
+  }
+
   void _validateScript(UserScript script) {
     if (script.isCss) return;
     final code = script.code;
@@ -217,21 +227,11 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
       throw Exception('Script too large (max 50,000 characters)');
     }
 
+    // Defense-in-depth static check for obvious dynamic eval/Function forms;
+    // primary isolation is enforced structurally via sandboxed iframe + CSP +
+    // permission-gated MessageChannel bridge (not by regex blacklists).
     final decoded = _decodeUnicodeEscapes(code);
     final stripped = _stripJsCommentsPreservingStrings(decoded);
-
-    if (stripped.contains('flutter_inappwebview') ||
-        stripped.contains('callHandler') ||
-        stripped.contains('postMessage') ||
-        stripped.contains('XDM_LongPress') ||
-        stripped.contains('XDM_Popups') ||
-        stripped.contains('XDM_Autofill') ||
-        stripped.contains('XdmPickerChannel')) {
-      _log.warning(
-          'Security Violation: Native bridge access detected in script "${script.name}"');
-      throw Exception(
-          'Scripts are not allowed to access native application bridges.');
-    }
 
     if (RegExp(r'\beval\b').hasMatch(stripped) ||
         stripped.contains('eval(') ||
@@ -246,97 +246,6 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
           'Security Violation: Dynamic code execution (eval/Function) detected in script "${script.name}"');
       throw Exception(
           'Dynamic code execution (eval, new Function) is prohibited for security.');
-    }
-
-    if (!script.permissions.contains(ScriptPermission.cookies) &&
-        (stripped.contains('document.cookie') ||
-            RegExp(r'document\s*\[\s*["\x27`]cookie["\x27`]\s*\]')
-                .hasMatch(stripped))) {
-      _log.warning(
-          'Security Violation: Cookie access in script "${script.name}"');
-      throw Exception('Cookie access is prohibited in UserScripts.');
-    }
-
-    if (stripped.contains('window.open(') ||
-        stripped.contains('window.open ')) {
-      _log.warning(
-          'Security Violation: window.open in script "${script.name}"');
-      throw Exception('Opening new windows is prohibited in UserScripts.');
-    }
-
-    if (stripped.contains('Symbol.toPrimitive') ||
-        stripped.contains('Symbol.iterator') ||
-        stripped.contains('Symbol.hasInstance')) {
-      _log.warning(
-          'Security Violation: Symbol-based sandbox escape in script "${script.name}"');
-      throw Exception('Symbol-based sandbox escape blocked.');
-    }
-
-    if (RegExp(r'\bwith\s*\(').hasMatch(stripped)) {
-      _log.warning(
-          'Security Violation: "with" statement in script "${script.name}"');
-      throw Exception('"with" statement is prohibited.');
-    }
-
-    if (stripped.contains('__proto__') ||
-        stripped.contains('constructor.prototype') ||
-        stripped.contains('Object.prototype') ||
-        stripped.contains('Function.prototype') ||
-        stripped.contains('Object.defineProperty') ||
-        stripped.contains('Object.defineProperties') ||
-        stripped.contains('Object.create')) {
-      _log.warning(
-          'Security Violation: Prototype pollution in script "${script.name}"');
-      throw Exception(
-          'Prototype access or property redefinition is prohibited.');
-    }
-
-    if (stripped.contains('navigator.sendBeacon')) {
-      _log.warning('Security Violation: sendBeacon in script "${script.name}"');
-      throw Exception('Beacon transmission is prohibited in UserScripts.');
-    }
-
-    if (RegExp(r'\bimport\s*\(').hasMatch(stripped) ||
-        RegExp(r'(?:^|[;\r\n])\s*import\s+').hasMatch(stripped)) {
-      _log.warning(
-          'Security Violation: dynamic import in script "${script.name}"');
-      throw Exception('Dynamic imports are prohibited in UserScripts.');
-    }
-
-    final hasWindowComputed = (stripped.contains('window[') ||
-            RegExp(r'window\s*\[').hasMatch(stripped)) &&
-        (stripped.contains('eval') || stripped.contains('Function'));
-    final hasObfuscatedEval = hasWindowComputed ||
-        RegExp(r'window\s*\[\s*["\x27`]ev').hasMatch(stripped);
-    final hasObfuscatedFunction =
-        RegExp(r'window\s*\[\s*["\x27`]Function').hasMatch(stripped);
-    final hasGlobalThis = stripped.contains('globalThis[') ||
-        RegExp(r'globalThis\s*\[').hasMatch(stripped);
-    final hasConstructorCall = RegExp(r'\.constructor\s*\(').hasMatch(stripped) ||
-        RegExp(r'\[\s*["\x27`]constructor["\x27`]\s*\]').hasMatch(stripped);
-    final hasCharCode = stripped.contains('String.fromCharCode');
-    final hasAtob = stripped.contains('atob(');
-    final hasBtoa = stripped.contains('btoa(');
-    final hasReflect = stripped.contains('Reflect.') ||
-        stripped.contains('Reflect[');
-    final hasProxy =
-        stripped.contains('Proxy(') || stripped.contains('new Proxy');
-    final hasProtoGetSet = stripped.contains('getPrototypeOf') ||
-        stripped.contains('setPrototypeOf');
-
-    if (hasObfuscatedEval ||
-        hasObfuscatedFunction ||
-        hasGlobalThis ||
-        hasConstructorCall ||
-        hasCharCode ||
-        hasAtob ||
-        hasBtoa ||
-        hasReflect ||
-        hasProxy ||
-        hasProtoGetSet) {
-      _log.warning(
-          'Security Violation: Obfuscated dynamic execution / reflection in script "${script.name}"');
-      throw Exception('Obfuscated dynamic execution or reflection detected');
     }
   }
 
@@ -419,192 +328,169 @@ class UserScriptManager extends ChangeNotifier implements ScriptRepository {
         .toList();
   }
 
-  /// Builds an isolated IIFE + Proxy sandbox for [script] that enforces
-  /// `permissions` (`domWrite`, `cookies`, `network`, `storage`) ON THE PROXY
-  /// WITHOUT mutating host-page globals (`window.fetch`, `document.cookie`,
-  /// `Object.prototype`) so host SPAs never break!
+  /// FIX P0 #1: Executes [script] inside a `<iframe sandbox="allow-scripts">`
+  /// (explicitly WITHOUT `allow-same-origin`) with a strict nonce+blob CSP and
+  /// a `MessageChannel` bridge that enforces `domRead`/`domWrite`/`network`/
+  /// `cookies`/`storage` permissions on the host side. `script.code` is never
+  /// string-interpolated into an IIFE or HTML, making brace-breakout and
+  /// prototype-chain escapes to host `window` / native bridges structurally
+  /// impossible.
   String _buildSandbox(UserScript script, {UserScriptRunAt? runAt}) {
     final safeId = script.id.replaceAll(RegExp('[^A-Za-z0-9_]'), '_');
     final marker = 'xdm_user_script_$safeId';
     final storagePrefix = jsonEncode('__dmx_gm_${safeId}_');
     final scriptNameJson = jsonEncode(script.name);
+    final encodedCode = jsonEncode(script.code);
     final perms = script.permissions;
 
+    final hasDomRead = perms.contains(ScriptPermission.domRead);
+    final hasDomWrite = perms.contains(ScriptPermission.domWrite);
     final hasNetwork = perms.contains(ScriptPermission.network);
     final hasCookies = perms.contains(ScriptPermission.cookies);
-    final hasDomWrite = perms.contains(ScriptPermission.domWrite);
     final hasStorage = perms.contains(ScriptPermission.storage);
     final effectiveRunAt = runAt ?? parseMetadata(script.code).runAt;
     final deferIdle = effectiveRunAt == UserScriptRunAt.documentIdle;
 
-    return '''
-if (!window['$marker']) {
-  window['$marker'] = true;
-  (function() {
-    'use strict';
-    const _sandboxTimeoutMs = 5000;
-    const _startTime = Date.now();
-    const _gmPrefix = $storagePrefix;
+    final cspNonce = _randomToken(18);
+    final initToken = _randomToken(18);
+    final initTokenJson = jsonEncode(initToken);
 
-    const _denyDomWrite = function() {
-      throw new Error('[DMX Sandbox] document.write denied by permission policy');
-    };
-    const _denyCookieSet = function() {
-      throw new Error('[DMX Sandbox] Cookie access denied');
-    };
-    const _denyFetch = function() {
-      throw new Error('[DMX Sandbox] Network fetch denied by permission policy');
-    };
-    const _denyXhr = function() {
-      throw new Error('[DMX Sandbox] XMLHttpRequest denied by permission policy');
-    };
-    const _denyWs = function() {
-      throw new Error('[DMX Sandbox] WebSocket denied by permission policy');
-    };
+    final srcdocHtml = '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-$cspNonce' blob:; connect-src 'none'; img-src 'none'; media-src 'none'; style-src 'none'; font-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
+</head>
+<body>
+<script nonce="$cspNonce">
+(function() {
+  'use strict';
+  const _initToken = $initTokenJson;
+  let _initialized = false;
 
-    // Isolated document proxy: enforces domWrite & cookies policies without
-    // breaking the host page's real document.cookie or document.write.
-    const _isolatedDocument = new Proxy(document, {
-      get(target, prop) {
-        if ((prop === 'write' || prop === 'writeln') && !$hasDomWrite) {
-          return _denyDomWrite;
-        }
-        if (prop === 'cookie' && !$hasCookies) {
-          return '';
-        }
-        if (prop === 'defaultView') {
-          return _isolatedWindow;
-        }
-        if (prop === '__proto__' || prop === 'constructor') {
-          return null;
-        }
-        const val = target[prop];
-        return typeof val === 'function' ? val.bind(target) : val;
-      },
-      set(target, prop, value) {
-        if (prop === 'cookie' && !$hasCookies) {
-          _denyCookieSet();
-        }
-        if ((prop === 'write' || prop === 'writeln') && !$hasDomWrite) {
-          _denyDomWrite();
-        }
-        if (prop === '__proto__' || prop === 'constructor') {
-          return false;
-        }
-        target[prop] = value;
-        return true;
+  function _onInit(ev) {
+    if (_initialized) return;
+    if (ev.source !== window.parent || !ev.data || ev.data.type !== 'dmx-sandbox-init') return;
+    if (ev.data.token !== _initToken || !ev.ports || !ev.ports[0]) return;
+    _initialized = true;
+    window.removeEventListener('message', _onInit);
+
+    const _port = ev.ports[0];
+    let _reqSeq = 0;
+    const _pending = new Map();
+
+    _port.onmessage = function(replyEv) {
+      const msg = replyEv && replyEv.data;
+      if (!msg || typeof msg.id !== 'number') return;
+      const entry = _pending.get(msg.id);
+      if (!entry) return;
+      _pending.delete(msg.id);
+      if (msg.ok) {
+        entry.resolve(msg.result);
+      } else {
+        entry.reject(new Error(msg.error || '[DMX Sandbox] Bridge error'));
       }
-    });
+    };
 
-    // Isolated window proxy: blocks native bridges, parent/top/opener, eval/Function,
-    // and enforces network/storage permissions without mutating global window['fetch'].
-    const _localScope = Object.create(null);
-    const _isolatedWindow = new Proxy(window, {
-      get(target, prop) {
-        if (prop in _localScope) {
-          return _localScope[prop];
-        }
-        if (prop === 'document') {
-          return _isolatedDocument;
-        }
-        if (prop === 'window' || prop === 'self' || prop === 'globalThis') {
-          return _isolatedWindow;
-        }
-        if (prop === 'parent' || prop === 'top' || prop === 'opener') {
-          return null;
-        }
-        if (prop === 'open' || prop === 'close' || prop === 'postMessage') {
-          return function() {
-            throw new Error('[DMX Sandbox] Access to ' + String(prop) + ' is prohibited');
-          };
-        }
-        if (prop === 'eval' || prop === 'Function' || prop === 'importScripts' || prop === 'Reflect' || prop === 'Proxy') {
-          throw new Error('[DMX Sandbox] Dynamic execution / reflection prohibited: ' + String(prop));
-        }
-        if (!$hasNetwork) {
-          if (prop === 'fetch') return _denyFetch;
-          if (prop === 'XMLHttpRequest') return _denyXhr;
-          if (prop === 'WebSocket' || prop === 'EventSource') return _denyWs;
-        }
-        if (!$hasStorage && (prop === 'localStorage' || prop === 'sessionStorage' || prop === 'indexedDB')) {
-          return undefined;
-        }
-        if (typeof prop === 'symbol') {
-          if (prop === Symbol.toPrimitive || prop === Symbol.iterator || prop === Symbol.hasInstance) {
-            return undefined;
+    function _bridgeCall(method, params) {
+      const id = ++_reqSeq;
+      return new Promise(function(resolve, reject) {
+        _pending.set(id, { resolve: resolve, reject: reject });
+        _port.postMessage({ id: id, method: method, params: params || {} });
+      });
+    }
+
+    // Permission-checked shims inside the isolated opaque-origin realm
+    if (!$hasDomWrite) {
+      const _denyDomWrite = function() {
+        throw new Error('[DMX Sandbox] document.write denied by permission policy');
+      };
+      try {
+        Object.defineProperty(document, 'write', { value: _denyDomWrite, configurable: false });
+        Object.defineProperty(document, 'writeln', { value: _denyDomWrite, configurable: false });
+      } catch (_) {}
+    } else {
+      try {
+        Object.defineProperty(document, 'write', {
+          value: function(html) { return _bridgeCall('dom.write', { op: 'write', html: String(html || '') }); },
+          configurable: false
+        });
+        Object.defineProperty(document, 'writeln', {
+          value: function(html) { return _bridgeCall('dom.write', { op: 'write', html: String(html || '') + '\\n' }); },
+          configurable: false
+        });
+      } catch (_) {}
+    }
+
+    try {
+      Object.defineProperty(document, 'cookie', {
+        configurable: false,
+        get: function() { return ''; },
+        set: function(val) {
+          if (!$hasCookies) {
+            throw new Error('[DMX Sandbox] Cookie access denied');
           }
+          _bridgeCall('cookies.set', { value: String(val || '') }).catch(function() {});
         }
-        if (prop === 'setTimeout' || prop === 'setInterval') {
-          return function(fn, delay, ...args) {
-            if (typeof fn !== 'function') {
-              throw new Error('[DMX Sandbox] String timer callbacks are prohibited');
-            }
-            const safeDelay = Math.max(50, Number(delay) || 0);
-            return target[prop](fn, safeDelay, ...args);
-          };
-        }
-        if (prop === 'flutter_inappwebview' || prop === '_flutter_inappwebview' || prop === 'DmxBridge' ||
-            prop === 'XDM_LongPress' || prop === 'XDM_Popups' || prop === 'XDM_Autofill' || prop === 'XdmPickerChannel') {
-          return undefined;
-        }
-        if (prop === '__proto__' || prop === 'prototype' || prop === 'constructor') {
-          return null;
-        }
-        const val = target[prop];
-        return typeof val === 'function' ? val.bind(target) : val;
-      },
-      set(target, prop, value) {
-        if (prop === 'parent' || prop === 'top' || prop === 'opener' || prop === '__proto__' ||
-            prop === 'prototype' || prop === 'constructor' ||
-            prop === 'open' || prop === 'close' || prop === 'postMessage' ||
-            prop === 'flutter_inappwebview' || prop === 'XdmPickerChannel') {
-          return false;
-        }
-        // Store script globals in isolated scope so user scripts never leak globals to host page
-        _localScope[prop] = value;
-        return true;
-      }
-    });
+      });
+    } catch (_) {}
 
-    // Safe Greasemonkey / Tampermonkey GM_* API shims
+    if (!$hasNetwork) {
+      const _denyFetch = function() {
+        throw new Error('[DMX Sandbox] Network fetch denied by permission policy');
+      };
+      const _denyXhr = function() {
+        throw new Error('[DMX Sandbox] XMLHttpRequest denied by permission policy');
+      };
+      const _denyWs = function() {
+        throw new Error('[DMX Sandbox] WebSocket denied by permission policy');
+      };
+      try {
+        Object.defineProperty(window, 'fetch', { value: _denyFetch, configurable: false });
+        Object.defineProperty(window, 'XMLHttpRequest', { value: _denyXhr, configurable: false });
+        Object.defineProperty(window, 'WebSocket', { value: _denyWs, configurable: false });
+        Object.defineProperty(window, 'EventSource', { value: _denyWs, configurable: false });
+      } catch (_) {}
+    } else {
+      try {
+        Object.defineProperty(window, 'fetch', {
+          value: function(url, init) {
+            return _bridgeCall('net.fetch', { url: String(url || ''), init: init || null });
+          },
+          configurable: false
+        });
+      } catch (_) {}
+    }
+
+    if (!$hasStorage) {
+      for (const k of ['localStorage', 'sessionStorage', 'indexedDB']) {
+        try {
+          Object.defineProperty(window, k, { get: function() { return undefined; }, configurable: false });
+        } catch (_) {}
+      }
+    }
+
     const _GM_addStyle = function(cssText) {
-      const s = document.createElement('style');
-      s.textContent = String(cssText || '');
-      (document.head || document.documentElement).appendChild(s);
-      return s;
+      return _bridgeCall('dom.write', { op: 'addStyle', css: String(cssText || '') });
     };
     const _GM_getValue = function(key, defaultValue) {
-      try {
-        const raw = window.localStorage.getItem(_gmPrefix + String(key));
-        return raw === null ? defaultValue : JSON.parse(raw);
-      } catch (e) {
-        return defaultValue;
-      }
+      return _bridgeCall('storage.get', { key: String(key) }).then(function(raw) {
+        return raw === null || raw === undefined ? defaultValue : JSON.parse(raw);
+      }).catch(function() { return defaultValue; });
     };
     const _GM_setValue = function(key, value) {
-      try {
-        window.localStorage.setItem(_gmPrefix + String(key), JSON.stringify(value));
-      } catch (e) {}
+      return _bridgeCall('storage.set', { key: String(key), value: JSON.stringify(value) });
     };
     const _GM_deleteValue = function(key) {
-      try {
-        window.localStorage.removeItem(_gmPrefix + String(key));
-      } catch (e) {}
+      return _bridgeCall('storage.remove', { key: String(key) });
     };
     const _GM_listValues = function() {
-      const keys = [];
-      try {
-        for (let i = 0; i < window.localStorage.length; i++) {
-          const k = window.localStorage.key(i);
-          if (k && k.indexOf(_gmPrefix) === 0) {
-            keys.push(k.slice(_gmPrefix.length));
-          }
-        }
-      } catch (e) {}
-      return keys;
+      return _bridgeCall('storage.keys', {});
     };
-    const _GM_log = function(...args) {
-      console.log('[UserScript:' + $scriptNameJson + ']', ...args);
+    const _GM_log = function() {
+      const args = Array.prototype.slice.call(arguments);
+      return _bridgeCall('log', { args: args });
     };
     const _GM_info = Object.freeze({
       script: Object.freeze({ name: $scriptNameJson }),
@@ -612,27 +498,176 @@ if (!window['$marker']) {
       version: '1.0'
     });
 
-    const _runUserScript = function() {
+    window.GM_addStyle = _GM_addStyle;
+    window.GM_getValue = _GM_getValue;
+    window.GM_setValue = _GM_setValue;
+    window.GM_deleteValue = _GM_deleteValue;
+    window.GM_listValues = _GM_listValues;
+    window.GM_log = _GM_log;
+    window.GM_info = _GM_info;
+    window.unsafeWindow = window;
+    window.dmxBridge = Object.freeze({
+      domRead: function(op, selector) { return _bridgeCall('dom.read', { op: op, selector: selector || '' }); },
+      domWrite: function(op, payload) { return _bridgeCall('dom.write', Object.assign({ op: op }, payload || {})); },
+      fetch: function(url, init) { return _bridgeCall('net.fetch', { url: String(url || ''), init: init || null }); },
+      getCookies: function() { return _bridgeCall('cookies.get', {}); },
+      setCookie: function(value) { return _bridgeCall('cookies.set', { value: String(value || '') }); },
+      storageGet: _GM_getValue,
+      storageSet: _GM_setValue,
+      storageRemove: _GM_deleteValue,
+      storageKeys: _GM_listValues
+    });
+
+    // Execute user code as a Blob script inside the isolated CSP realm without
+    // string-interpolating into an IIFE or enabling unsafe-eval.
+    const _blob = new Blob([String(ev.data.code || '')], { type: 'text/javascript' });
+    const _blobUrl = URL.createObjectURL(_blob);
+    const _s = document.createElement('script');
+    _s.src = _blobUrl;
+    _s.onload = _s.onerror = function() {
+      try { URL.revokeObjectURL(_blobUrl); } catch (_) {}
+    };
+    (document.head || document.documentElement).appendChild(_s);
+  }
+
+  window.addEventListener('message', _onInit);
+})();
+</script>
+</body>
+</html>
+''';
+    final encodedSrcdoc = jsonEncode(srcdocHtml);
+
+    return '''
+if (!window['$marker']) {
+  window['$marker'] = true;
+  (function() {
+    'use strict';
+    const _gmPrefix = $storagePrefix;
+    const _userCode = $encodedCode;
+    const _initToken = $initTokenJson;
+    const _mc = new MessageChannel();
+
+    _mc.port1.onmessage = function(ev) {
+      const req = (ev && ev.data) || {};
+      const reqId = req.id;
+      const method = req.method;
+      const params = req.params || {};
+
+      function reply(ok, payload) {
+        try {
+          _mc.port1.postMessage({
+            id: reqId,
+            ok: ok,
+            result: ok ? payload : undefined,
+            error: ok ? undefined : String(payload || 'Bridge error')
+          });
+        } catch (_) {}
+      }
+
       try {
-        (function(window, self, globalThis, document, parent, top, opener,
-                  GM_addStyle, GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, GM_log, GM_info, unsafeWindow) {
-          if (Date.now() - _startTime > _sandboxTimeoutMs) {
-            throw new Error('[DMX Sandbox] Script execution timeout exceeded (5s)');
-          }
-          ${script.code}
-        })(_isolatedWindow, _isolatedWindow, _isolatedWindow, _isolatedDocument, null, null, null,
-           _GM_addStyle, _GM_getValue, _GM_setValue, _GM_deleteValue, _GM_listValues, _GM_log, _GM_info, _isolatedWindow);
-      } catch(e) {
-        console.error('[DMX UserScript Sandbox Error] ' + $scriptNameJson + ':', e);
+        switch (method) {
+          case 'log':
+            console.log('[UserScript:' + $scriptNameJson + ']', ...(Array.isArray(params.args) ? params.args : []));
+            return reply(true, null);
+          case 'dom.read':
+            if (!$hasDomRead) return reply(false, 'Permission denied: domRead');
+            if (params.op === 'title') return reply(true, document.title || '');
+            if (params.op === 'url') return reply(true, typeof location !== 'undefined' ? location.href : '');
+            if (params.op === 'queryText') {
+              const el = document.querySelector(String(params.selector || ''));
+              return reply(true, el ? (el.textContent || '') : null);
+            }
+            return reply(false, 'Unsupported dom.read op');
+          case 'dom.write':
+            if (!$hasDomWrite) return reply(false, 'Permission denied: domWrite');
+            if (params.op === 'addStyle') {
+              const s = document.createElement('style');
+              s.textContent = String(params.css || '');
+              const root = document.head || document.documentElement;
+              if (root) root.appendChild(s);
+              return reply(true, true);
+            }
+            if (params.op === 'write') {
+              document.write(String(params.html || ''));
+              return reply(true, true);
+            }
+            if (params.op === 'setText') {
+              const el = document.querySelector(String(params.selector || ''));
+              if (el) el.textContent = String(params.text || '');
+              return reply(true, Boolean(el));
+            }
+            return reply(false, 'Unsupported dom.write op');
+          case 'net.fetch':
+            if (!$hasNetwork) return reply(false, 'Permission denied: network');
+            return Promise.resolve(window.fetch(String(params.url || ''), params.init || undefined))
+              .then(function(res) {
+                return res.text().then(function(body) {
+                  reply(true, { status: res.status, ok: res.ok, body: body });
+                });
+              })
+              .catch(function(err) { reply(false, String(err)); });
+          case 'cookies.get':
+            if (!$hasCookies) return reply(false, 'Permission denied: cookies');
+            return reply(true, document.cookie || '');
+          case 'cookies.set':
+            if (!$hasCookies) return reply(false, 'Permission denied: cookies');
+            document.cookie = String(params.value || '');
+            return reply(true, true);
+          case 'storage.get':
+            if (!$hasStorage) return reply(false, 'Permission denied: storage');
+            return reply(true, window.localStorage.getItem(_gmPrefix + String(params.key || '')));
+          case 'storage.set':
+            if (!$hasStorage) return reply(false, 'Permission denied: storage');
+            window.localStorage.setItem(_gmPrefix + String(params.key || ''), String(params.value || ''));
+            return reply(true, true);
+          case 'storage.remove':
+            if (!$hasStorage) return reply(false, 'Permission denied: storage');
+            window.localStorage.removeItem(_gmPrefix + String(params.key || ''));
+            return reply(true, true);
+          case 'storage.keys':
+            if (!$hasStorage) return reply(false, 'Permission denied: storage');
+            const keys = [];
+            for (let i = 0; i < window.localStorage.length; i++) {
+              const k = window.localStorage.key(i);
+              if (k && k.indexOf(_gmPrefix) === 0) keys.push(k.slice(_gmPrefix.length));
+            }
+            return reply(true, keys);
+          default:
+            return reply(false, 'Forbidden bridge method: ' + String(method));
+        }
+      } catch (err) {
+        return reply(false, String(err));
       }
     };
 
+    const _mountSandbox = function() {
+      const _iframe = document.createElement('iframe');
+      _iframe.setAttribute('sandbox', 'allow-scripts');
+      _iframe.setAttribute('referrerpolicy', 'no-referrer');
+      _iframe.style.cssText = 'display:none!important;width:0!important;height:0!important;border:0!important;position:absolute!important;';
+      _iframe.addEventListener('load', function() {
+        try {
+          _iframe.contentWindow.postMessage(
+            { type: 'dmx-sandbox-init', token: _initToken, code: _userCode },
+            '*',
+            [_mc.port2]
+          );
+        } catch (e) {
+          console.error('[DMX UserScript Sandbox Init Error] ' + $scriptNameJson + ':', e);
+        }
+      }, { once: true });
+      _iframe.srcdoc = $encodedSrcdoc;
+      const _root = document.head || document.documentElement || document.body;
+      if (_root) _root.appendChild(_iframe);
+    };
+
     if ($deferIdle && typeof window.requestIdleCallback === 'function') {
-      window.requestIdleCallback(_runUserScript, { timeout: 2000 });
+      window.requestIdleCallback(_mountSandbox, { timeout: 2000 });
     } else if ($deferIdle) {
-      window.setTimeout(_runUserScript, 150);
+      window.setTimeout(_mountSandbox, 150);
     } else {
-      _runUserScript();
+      _mountSandbox();
     }
   })();
 }
