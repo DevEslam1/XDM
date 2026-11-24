@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show max;
 
-import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../features/settings/provider/settings_provider.dart';
@@ -14,6 +14,7 @@ import 'circuit_breaker.dart';
 import 'diagnostic_service.dart';
 import 'logging_service.dart';
 import 'retry_engine.dart';
+import 'tls_spki_pinning.dart';
 import 'xdm_backend_exceptions.dart';
 
 final _log = LoggingService.logger('XdmBackendClient');
@@ -694,6 +695,8 @@ class XdmBackendClient {
           error.type == DioExceptionType.sendTimeout ||
           error.type == DioExceptionType.connectionError ||
           error.type == DioExceptionType.badCertificate ||
+          error.error is TlsException ||
+          error.error is HandshakeException ||
           (statusCode != null && statusCode >= 500)) {
         BackendHealthService.instance.markUnhealthy(targetUrl);
         if (failingUrl == null || failingUrl == _dio.options.baseUrl) {
@@ -722,48 +725,71 @@ class XdmBackendClient {
 
   static const String pinnedBackendHost =
       'xdm-backend-10763667121.europe-west1.run.app';
-  static const Set<String> _pinnedSpkiFingerprints = {
-    // GTS Root R1 & GTS CA 1C3 SPKI sha256 digests
-    'f252e08d6614e25e50868b9f65ee9da54eee4d0f10056dcd5e2f640f6d2f70e8',
-    '81177651a2d677a29e2f5b66d8f8d08643801f945391d4e7ef6a7d1894b9f298',
-  };
+
+  // Optional compile-time leaf/endpoint SPKI SHA-256 pins (comma-separated).
+  // Note: dart:io SecureSocket.peerCertificate exposes only the leaf cert (not
+  // intermediate/root CA certs), and Cloud Run rotates leaf keys/CAs across
+  // Google Trust Services roots. When no explicit leaf pins are supplied,
+  // strict CA + hostname TLS validation (badCertificateCallback = false) is
+  // enforced without post-request pinning.
+  static const String _compileTimeSpkiPins =
+      String.fromEnvironment('DMX_BACKEND_SPKI_PINS');
+
+  Map<String, Set<String>>? _testSpkiPinsByHost;
+  SecurityContext? _testSecurityContext;
+
+  @visibleForTesting
+  Dio get debugDioForTesting => _dio;
+
+  @visibleForTesting
+  void configureTlsForTesting({
+    Map<String, Set<String>>? spkiPinsByHost,
+    SecurityContext? securityContext,
+  }) {
+    _testSpkiPinsByHost = spkiPinsByHost;
+    _testSecurityContext = securityContext;
+    _updateDioFromSettings();
+  }
+
+  @visibleForTesting
+  void resetTlsForTesting() {
+    _testSpkiPinsByHost = null;
+    _testSecurityContext = null;
+    _updateDioFromSettings();
+  }
+
+  Map<String, Set<String>> _effectiveSpkiPinsByHost() {
+    if (_testSpkiPinsByHost != null) {
+      return _testSpkiPinsByHost!;
+    }
+    if (_compileTimeSpkiPins.isNotEmpty) {
+      final pins = _compileTimeSpkiPins
+          .split(',')
+          .map((e) => e.trim().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+      if (pins.isNotEmpty) {
+        return {pinnedBackendHost: pins};
+      }
+    }
+    return const {};
+  }
 
   // FIX-0.1: Remove user-reachable SSL bypass; release builds enforce strict certificate validation
+  // FIX P0 #8: Remove dead post-request validateCertificate (which hashed cert.der
+  // instead of SPKI). Enforce badCertificateCallback = false inside createHttpClient
+  // and pre-request SPKI pinning via TlsSpkiPinning when pins are configured.
   void _configureDioSSL(Dio client) {
     try {
       if (client.httpClientAdapter is IOHttpClientAdapter) {
         final adapter = client.httpClientAdapter as IOHttpClientAdapter;
-        adapter.validateCertificate = (cert, host, port) {
-          final normalizedHost = host.toLowerCase();
-          if (normalizedHost == 'localhost' ||
-              normalizedHost == '127.0.0.1' ||
-              normalizedHost.startsWith('127.') ||
-              normalizedHost == '::1') {
-            return true;
-          }
-          if (cert == null) return false;
-          if (normalizedHost == pinnedBackendHost ||
-              normalizedHost.endsWith('.run.app')) {
-            final sha256Fingerprint =
-                sha256.convert(cert.der).toString().toLowerCase();
-            if (_pinnedSpkiFingerprints.isNotEmpty) {
-              return _pinnedSpkiFingerprints.contains(sha256Fingerprint);
-            }
-          }
-          return true;
-        };
-        adapter.createHttpClient = () {
-          final httpClient = HttpClient();
-          httpClient.badCertificateCallback = (cert, host, port) {
-            final h = host.toLowerCase();
-            if (h == 'localhost' || h == '127.0.0.1') {
-              return true;
-            }
-            // PRODUCTION: reject ALL external self-signed certificates unconditionally.
-            return false;
-          };
-          return httpClient;
-        };
+        adapter.validateCertificate = null;
+        final pinsByHost = _effectiveSpkiPinsByHost();
+        final secCtx = _testSecurityContext;
+        adapter.createHttpClient = () => TlsSpkiPinning.createPinnedHttpClient(
+              spkiPinsByHost: pinsByHost,
+              securityContext: secCtx,
+            );
       }
     } catch (e) {
       _log.warning('Failed to configure SSL for Dio: $e');
