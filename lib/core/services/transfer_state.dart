@@ -293,7 +293,8 @@ class IncrementalStateEncoder {
     bool chunksChanged = updatedState.chunks.length != oldState.chunks.length;
     if (!chunksChanged) {
       for (int i = 0; i < updatedState.chunks.length; i++) {
-        if (updatedState.chunks[i].downloaded !=
+        if (updatedState.chunks[i].start != oldState.chunks[i].start ||
+            updatedState.chunks[i].downloaded !=
                 oldState.chunks[i].downloaded ||
             updatedState.chunks[i].end != oldState.chunks[i].end) {
           chunksChanged = true;
@@ -334,104 +335,115 @@ class IncrementalStateEncoder {
       int offset = 1;
       final mask = diff[offset++];
 
-    int totalSize = base.totalSize;
-    int threadCount = base.threadCount;
-    DmxStateStatus status = base.status;
-    String? cycleState = base.cycleState;
-    String? url = base.url;
-    String? etag = base.etag;
-    List<ChunkState> chunks = List.from(base.chunks);
+      int totalSize = base.totalSize;
+      int threadCount = base.threadCount;
+      DmxStateStatus status = base.status;
+      String? cycleState = base.cycleState;
+      String? url = base.url;
+      String? etag = base.etag;
+      List<ChunkState> chunks = List.from(base.chunks);
 
-    if ((mask & (1 << 0)) != 0) {
-      final res = _readVarint(diff, offset);
-      totalSize = res.value;
-      offset = res.nextOffset;
-    }
-    if ((mask & (1 << 1)) != 0) {
-      final res = _readVarint(diff, offset);
-      threadCount = res.value;
-      offset = res.nextOffset;
-    }
-    if ((mask & (1 << 2)) != 0) {
-      final statusIdx = diff[offset++];
-      if (statusIdx >= 0 && statusIdx < DmxStateStatus.values.length) {
-        status = DmxStateStatus.values[statusIdx];
+      if ((mask & (1 << 0)) != 0) {
+        final res = _readVarint(diff, offset);
+        totalSize = res.value;
+        offset = res.nextOffset;
       }
-    }
-    if ((mask & (1 << 3)) != 0) {
-      final res = _readString(diff, offset);
-      cycleState = res.value.isEmpty ? null : res.value;
-      offset = res.nextOffset;
-    }
-    if ((mask & (1 << 4)) != 0) {
-      final res = _readString(diff, offset);
-      url = res.value.isEmpty ? null : res.value;
-      offset = res.nextOffset;
-    }
-    if ((mask & (1 << 5)) != 0) {
-      final res = _readString(diff, offset);
-      etag = res.value.isEmpty ? null : res.value;
-      offset = res.nextOffset;
-    }
-    if ((mask & (1 << 6)) != 0) {
-      final countRes = _readVarint(diff, offset);
-      final count = countRes.value;
-      offset = countRes.nextOffset;
-      chunks = [];
-      for (int i = 0; i < count; i++) {
-        final startRes = _readVarint(diff, offset);
-        offset = startRes.nextOffset;
-        final endRes = _readVarint(diff, offset);
-        offset = endRes.nextOffset;
-        final dlRes = _readVarint(diff, offset);
-        offset = dlRes.nextOffset;
-        chunks.add(ChunkState(
-          start: startRes.value,
-          end: endRes.value,
-          downloaded: dlRes.value,
-        ));
+      if ((mask & (1 << 1)) != 0) {
+        final res = _readVarint(diff, offset);
+        threadCount = res.value;
+        offset = res.nextOffset;
       }
-    }
+      if ((mask & (1 << 2)) != 0) {
+        final statusIdx = diff[offset++];
+        if (statusIdx >= 0 && statusIdx < DmxStateStatus.values.length) {
+          status = DmxStateStatus.values[statusIdx];
+        }
+      }
+      if ((mask & (1 << 3)) != 0) {
+        final res = _readString(diff, offset);
+        cycleState = res.value.isEmpty ? null : res.value;
+        offset = res.nextOffset;
+      }
+      if ((mask & (1 << 4)) != 0) {
+        final res = _readString(diff, offset);
+        url = res.value.isEmpty ? null : res.value;
+        offset = res.nextOffset;
+      }
+      if ((mask & (1 << 5)) != 0) {
+        final res = _readString(diff, offset);
+        etag = res.value.isEmpty ? null : res.value;
+        offset = res.nextOffset;
+      }
+      if ((mask & (1 << 6)) != 0) {
+        final countRes = _readVarint(diff, offset);
+        final count = countRes.value;
+        offset = countRes.nextOffset;
+        chunks = [];
+        for (int i = 0; i < count; i++) {
+          final startRes = _readVarint(diff, offset);
+          offset = startRes.nextOffset;
+          final endRes = _readVarint(diff, offset);
+          offset = endRes.nextOffset;
+          final dlRes = _readVarint(diff, offset);
+          offset = dlRes.nextOffset;
+          chunks.add(ChunkState(
+            start: startRes.value,
+            end: endRes.value,
+            downloaded: dlRes.value,
+          ));
+        }
+      }
 
-    return TransferState(
-      totalSize: totalSize,
-      threadCount: threadCount,
-      chunks: chunks,
-      status: status,
-      cycleState: cycleState,
-      url: url,
-      etag: etag,
-      lastModified: base.lastModified,
-      pauseReason: base.pauseReason,
-      updatedAt: DateTime.now(),
-    );
-  } catch (_) {
-    return base;
+      return TransferState(
+        totalSize: totalSize,
+        threadCount: threadCount,
+        chunks: chunks,
+        status: status,
+        cycleState: cycleState,
+        url: url,
+        etag: etag,
+        lastModified: base.lastModified,
+        pauseReason: base.pauseReason,
+        updatedAt: DateTime.now(),
+      );
+    } catch (_) {
+      return base;
+    }
   }
-}
+
+  // FIX P2 #22: Signed varint using 64-bit ZigZag + unsigned LEB128 so
+  // negative values (e.g. indeterminate ChunkState.end == -1) encode cleanly in
+  // 1 byte and round-trip across the full signed 64-bit integer range.
+  static int _encodeZigZag(int value) => (value << 1) ^ (value >> 63);
+
+  static int _decodeZigZag(int encoded) => (encoded >>> 1) ^ -(encoded & 1);
 
   static void _writeVarint(BytesBuilder bytes, int value) {
-    var v = value;
-    while (v >= 0x80 || v < 0) {
-      bytes.addByte((v & 0x7F) | 0x80);
-      v >>>= 7;
-      if (v == 0) break;
+    var u = _encodeZigZag(value);
+    while (u >= 0x80 || u < 0) {
+      bytes.addByte((u & 0x7F) | 0x80);
+      u >>>= 7;
     }
-    bytes.addByte(v & 0x7F);
+    bytes.addByte(u & 0x7F);
   }
 
   static ({int value, int nextOffset}) _readVarint(
       Uint8List bytes, int offset) {
-    int res = 0;
+    int u = 0;
     int shift = 0;
     int off = offset;
     while (off < bytes.length) {
       final b = bytes[off++];
-      res |= (b & 0x7F) << shift;
+      u |= (b & 0x7F) << shift;
+      if ((b & 0x80) == 0) {
+        return (value: _decodeZigZag(u), nextOffset: off);
+      }
       shift += 7;
-      if ((b & 0x80) == 0) break;
+      if (shift >= 70) {
+        throw const FormatException('Varint exceeds 64-bit encoding');
+      }
     }
-    return (value: res, nextOffset: off);
+    throw const FormatException('Truncated varint');
   }
 
   static void _writeString(BytesBuilder bytes, String str) {

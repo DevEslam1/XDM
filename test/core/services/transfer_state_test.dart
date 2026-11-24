@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dmx/core/domain/pause_reason.dart';
@@ -342,6 +343,116 @@ void main() {
       final diff = IncrementalStateEncoder.encodeDiff(old, updated);
       final applied = IncrementalStateEncoder.applyDiff(old, diff);
       expect(applied.chunks.single.end, 199);
+    });
+
+    test('P2 #22: round-trips indeterminate chunk (end=-1) and negative ints',
+        () {
+      final old = TransferState(
+        totalSize: 0,
+        threadCount: 1,
+        chunks: [ChunkState.indeterminate(downloaded: 0)],
+      );
+      final updated = TransferState(
+        totalSize: 0,
+        threadCount: 1,
+        chunks: [ChunkState.indeterminate(downloaded: 65536)],
+        status: DmxStateStatus.active,
+        cycleState: 'downloading',
+      );
+
+      final diff = IncrementalStateEncoder.encodeDiff(old, updated);
+      final applied = IncrementalStateEncoder.applyDiff(old, diff);
+
+      expect(applied.totalSize, 0);
+      expect(applied.chunks.single.start, 0);
+      expect(applied.chunks.single.end, -1);
+      expect(applied.chunks.single.isIndeterminate, isTrue);
+      expect(applied.chunks.single.downloaded, 65536);
+    });
+
+    test(
+        'P2 #22: randomized varint zig-zag roundtrip property test (1,000 cases incl. end=-1 & signed 64-bit extremes)',
+        () {
+      final rng = math.Random(22);
+      const extremes = <int>[
+        -1,
+        0,
+        1,
+        -2,
+        2,
+        -127,
+        -128,
+        127,
+        128,
+        -16384,
+        16384,
+        -1000000000,
+        1000000000,
+        0x3FFFFFFFFFFFFFFF,
+        -0x4000000000000000,
+        0x7FFFFFFFFFFFFFFF,
+        -0x8000000000000000,
+      ];
+
+      for (var iter = 0; iter < 1000; iter++) {
+        final chunkCount = 1 + (iter % 5);
+        final baseState = TransferState(
+          totalSize:
+              iter < extremes.length ? extremes[iter] : rng.nextInt(1 << 30),
+          threadCount: chunkCount,
+          chunks: List.generate(
+            chunkCount,
+            (i) => ChunkState(
+              start: i * 1024,
+              end: i == chunkCount - 1 && iter.isEven ? -1 : (i + 1) * 1024 - 1,
+              downloaded: rng.nextInt(512),
+            ),
+          ),
+        );
+
+        final nextTotal = iter < extremes.length
+            ? extremes[(iter + 3) % extremes.length]
+            : rng.nextInt(1 << 30) - (1 << 29);
+        final nextChunks = List.generate(chunkCount, (i) {
+          final startVal = iter < extremes.length && i == 0
+              ? extremes[(iter + 5) % extremes.length]
+              : i * 2048 + rng.nextInt(128);
+          final endVal = i == 0 && (iter % 3 == 0)
+              ? -1
+              : (iter < extremes.length && i == chunkCount - 1
+                  ? extremes[(iter + 7) % extremes.length]
+                  : startVal + rng.nextInt(1 << 24));
+          final dlVal = rng.nextInt(1 << 24);
+          return ChunkState(start: startVal, end: endVal, downloaded: dlVal);
+        });
+
+        final updated = TransferState(
+          totalSize: nextTotal,
+          threadCount: (iter % 16) + 1,
+          status: DmxStateStatus.values[iter % DmxStateStatus.values.length],
+          cycleState: iter.isOdd ? 'downloading' : 'paused',
+          url: 'https://e.com/$iter',
+          etag: '"$iter"',
+          chunks: nextChunks,
+        );
+
+        final diff = IncrementalStateEncoder.encodeDiff(baseState, updated);
+        final applied = IncrementalStateEncoder.applyDiff(baseState, diff);
+
+        expect(applied.totalSize, updated.totalSize, reason: 'iter $iter');
+        expect(applied.threadCount, updated.threadCount, reason: 'iter $iter');
+        expect(applied.status, updated.status, reason: 'iter $iter');
+        expect(applied.chunks.length, updated.chunks.length,
+            reason: 'iter $iter');
+        for (var i = 0; i < updated.chunks.length; i++) {
+          expect(applied.chunks[i].start, updated.chunks[i].start,
+              reason: 'iter $iter chunk $i start');
+          expect(applied.chunks[i].end, updated.chunks[i].end,
+              reason: 'iter $iter chunk $i end');
+          expect(applied.chunks[i].downloaded, updated.chunks[i].downloaded,
+              reason: 'iter $iter chunk $i downloaded');
+        }
+      }
     });
   });
 
