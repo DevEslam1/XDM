@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection' show Queue;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show max;
@@ -26,51 +27,100 @@ class XdmBackendClient {
   static String? _apiKey;
 
   late Dio _dio;
-  // FIX-H5: Dio instance pool (max 3)
+  // FIX-H5 & FIX P2 #27: Bounded Dio pool (max 3) with async acquire semaphore;
+  // callers wait when exhausted instead of mutating an in-use client's baseUrl.
   static const int _maxPoolSize = 3;
   final List<Dio> _availablePool = [];
   final Set<Dio> _allPoolInstances = {};
+  final Set<Dio> _inUsePoolInstances = {};
+  final Queue<Completer<Dio?>> _acquireWaiters = Queue<Completer<Dio?>>();
 
-  Dio _acquireDio(String baseUrl) {
-    Dio dio;
-    if (_availablePool.isNotEmpty) {
-      dio = _availablePool.removeLast();
-      dio.options.baseUrl = baseUrl;
-    } else if (_allPoolInstances.length < _maxPoolSize) {
-      dio = Dio(BaseOptions(
-        baseUrl: baseUrl,
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 60),
-        headers: {
-          'Accept': 'application/json',
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        },
-      ));
-      _configureDioSSL(dio);
-      _allPoolInstances.add(dio);
-    } else {
-      dio = _allPoolInstances.first;
-      dio.options.baseUrl = baseUrl;
+  @visibleForTesting
+  int get poolInstanceCountForTesting => _allPoolInstances.length;
+
+  @visibleForTesting
+  int get inUsePoolCountForTesting => _inUsePoolInstances.length;
+
+  @visibleForTesting
+  int get waiterCountForTesting => _acquireWaiters.length;
+
+  @visibleForTesting
+  Future<Dio> acquireDioForTesting(String baseUrl) => _acquireDio(baseUrl);
+
+  @visibleForTesting
+  void releaseDioForTesting(Dio? dio) => _releaseDio(dio);
+
+  Future<Dio> _acquireDio(String baseUrl) async {
+    while (true) {
+      if (_availablePool.isNotEmpty) {
+        final dio = _availablePool.removeLast();
+        dio.options.baseUrl = baseUrl;
+        _inUsePoolInstances.add(dio);
+        return dio;
+      }
+      if (_allPoolInstances.length < _maxPoolSize) {
+        final dio = Dio(BaseOptions(
+          baseUrl: baseUrl,
+          connectTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 60),
+          headers: {
+            'Accept': 'application/json',
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          },
+        ));
+        _configureDioSSL(dio);
+        _allPoolInstances.add(dio);
+        _inUsePoolInstances.add(dio);
+        return dio;
+      }
+
+      final waiter = Completer<Dio?>();
+      _acquireWaiters.addLast(waiter);
+      final handed = await waiter.future;
+      if (handed != null && _allPoolInstances.contains(handed)) {
+        handed.options.baseUrl = baseUrl;
+        return handed;
+      }
+      // Pool was refreshed while waiting; loop to acquire from fresh pool.
     }
-    return dio;
   }
 
   void _releaseDio(Dio? dio) {
-    if (dio != null &&
-        _allPoolInstances.contains(dio) &&
-        !_availablePool.contains(dio)) {
+    if (dio == null) return;
+    _inUsePoolInstances.remove(dio);
+    if (!_allPoolInstances.contains(dio)) {
+      return;
+    }
+    while (_acquireWaiters.isNotEmpty) {
+      final waiter = _acquireWaiters.removeFirst();
+      if (!waiter.isCompleted) {
+        _inUsePoolInstances.add(dio);
+        waiter.complete(dio);
+        return;
+      }
+    }
+    if (!_availablePool.contains(dio)) {
       _availablePool.add(dio);
     }
   }
 
   /// Closes all pooled Dio instances and the main instance
   void dispose() {
+    while (_acquireWaiters.isNotEmpty) {
+      final waiter = _acquireWaiters.removeFirst();
+      if (!waiter.isCompleted) {
+        waiter.completeError(
+          StateError('XdmBackendClient disposed while waiting for Dio'),
+        );
+      }
+    }
     for (final dio in _allPoolInstances) {
       dio.close(force: true);
     }
     _allPoolInstances.clear();
     _availablePool.clear();
+    _inUsePoolInstances.clear();
     _dio.close(force: true);
   }
 
@@ -151,6 +201,13 @@ class XdmBackendClient {
     }
     _allPoolInstances.clear();
     _availablePool.clear();
+    _inUsePoolInstances.clear();
+    while (_acquireWaiters.isNotEmpty) {
+      final waiter = _acquireWaiters.removeFirst();
+      if (!waiter.isCompleted) {
+        waiter.complete(null);
+      }
+    }
 
     String baseUrl;
     try {
@@ -359,8 +416,8 @@ class XdmBackendClient {
         for (final endpoint in endpoints) {
           Dio? dio;
           try {
-            // FIX-H5: Acquire from Dio pool
-            dio = _acquireDio(baseUrl);
+            // FIX-H5 & P2 #27: Acquire from Dio pool semaphore
+            dio = await _acquireDio(baseUrl);
 
             final response = await _withTimeout(
               dio.get<Map<String, dynamic>>(
@@ -480,8 +537,8 @@ class XdmBackendClient {
         for (final endpoint in endpoints) {
           Dio? dio;
           try {
-            // FIX-H5: Acquire from Dio pool
-            dio = _acquireDio(baseUrl);
+            // FIX-H5 & P2 #27: Acquire from Dio pool semaphore
+            dio = await _acquireDio(baseUrl);
             final response = await _withTimeout(
               dio.get<Map<String, dynamic>>(
                 endpoint,
@@ -544,8 +601,8 @@ class XdmBackendClient {
         for (final endpoint in endpoints) {
           Dio? dio;
           try {
-            // FIX-H5: Acquire from Dio pool
-            dio = _acquireDio(baseUrl);
+            // FIX-H5 & P2 #27: Acquire from Dio pool semaphore
+            dio = await _acquireDio(baseUrl);
             final response = await _withTimeout(
               dio.get<Map<String, dynamic>>(
                 endpoint,
