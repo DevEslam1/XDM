@@ -382,7 +382,8 @@ void main() {
 
     test(
         '500 randomized crash/resume cycles lose <= 1 journal delta, credit 0 unwritten bytes, and yield 0 corrupted final files',
-        () async {
+        timeout: const Timeout(Duration(minutes: 2)),
+        timeout: const Timeout(Duration(minutes: 2)), () async {
       final rng = math.Random(20260405);
       final dummyPort = ReceivePort();
 

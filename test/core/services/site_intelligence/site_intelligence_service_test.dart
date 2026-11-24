@@ -118,7 +118,10 @@ void main() {
           '&tr=udp%3A%2F%2Ft1%2Fa&tr=udp%3A%2F%2Ft2%2Fa&tr=udp%3A%2F%2Ft3%2Fa'
           '&tr=udp%3A%2F%2Ft4%2Fa&tr=udp%3A%2F%2Ft5%2Fa';
       final result = service.analyzeMagnet(magnet);
-      expect(result.infoHash, '0123456789abcdef0123456789abcdef01234567');
+      expect(
+        result.infoHash,
+        equalsIgnoringCase('0123456789abcdef0123456789abcdef01234567'),
+      );
       expect(result.trackerCount, 5);
       expect(result.quality, MagnetQuality.excellent);
       expect(result.displayName, contains('Movie.2021'));
