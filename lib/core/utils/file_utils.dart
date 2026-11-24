@@ -410,20 +410,76 @@ Future<({int total, List<Map<String, dynamic>> files})>
   );
 }
 
-Future<void> deleteDownloadParts(String tempFilePath) async {
+/// Returns true when [fileName] is a download artifact belonging to
+/// [targetTempFileName] (main temp file, `.partN`, `.audio`, `.dmxdone`,
+/// legacy `.dmxstate`/`.journal`, task-scoped `.{taskId}.dmxstate`/`.journal`/
+/// `.dmxdone`, and `.tmp`/`.tmp2`/`.bak` variants) — FIX P1 #9.
+bool isDownloadArtifactFileName(
+  String fileName,
+  String targetTempFileName, {
+  String? taskId,
+}) {
+  if (fileName == targetTempFileName) return true;
+  final baseName = targetTempFileName.endsWith('.dmxpart')
+      ? targetTempFileName.substring(0, targetTempFileName.length - 8)
+      : targetTempFileName;
+
+  bool matchesPrefix(String prefix, {required bool includeRootTmp}) {
+    final esc = RegExp.escape(prefix);
+    final rootExts = includeRootTmp
+        ? 'dmxpart|dmxstate|journal|dmxdone|audio|tmp|tmp2|bak'
+        : 'dmxpart|dmxstate|journal|dmxdone|audio';
+    if (RegExp('^$esc\\.(?:$rootExts)\$').hasMatch(fileName)) return true;
+    if (RegExp(
+      '^$esc\\.(?:dmxpart|dmxstate|journal|dmxdone|audio)\\.(?:tmp|tmp2|bak)\$',
+    ).hasMatch(fileName)) {
+      return true;
+    }
+    if (RegExp('^$esc\\.part\\d+(?:\\.(?:tmp|tmp2|bak))?\$')
+        .hasMatch(fileName)) {
+      return true;
+    }
+    if (RegExp(
+      '^$esc\\.audio\\.(?:dmxstate|journal)(?:\\.(?:tmp|tmp2|bak))?\$',
+    ).hasMatch(fileName)) {
+      return true;
+    }
+    if (taskId != null && taskId.isNotEmpty) {
+      final escTask = RegExp.escape(taskId);
+      if (RegExp(
+        '^$esc\\.(?:audio\\.)?$escTask\\.(?:dmxstate|journal|dmxdone)(?:\\.(?:tmp|tmp2|bak))?\$',
+      ).hasMatch(fileName)) {
+        return true;
+      }
+    }
+    // Also match any single-segment taskId sidecars when taskId is omitted
+    // (e.g. deleteDownloadParts(tempPath) from UI delete-task) without
+    // matching sibling files like `foo.mp4.2.dmxpart.other.dmxstate`.
+    if (RegExp(
+      '^$esc\\.(?:audio\\.)?[^.]+\\.(?:dmxstate|journal|dmxdone)(?:\\.(?:tmp|tmp2|bak))?\$',
+    ).hasMatch(fileName)) {
+      return true;
+    }
+    return false;
+  }
+
+  if (matchesPrefix(targetTempFileName, includeRootTmp: true)) return true;
+  if (baseName != targetTempFileName &&
+      matchesPrefix(baseName, includeRootTmp: false)) {
+    return true;
+  }
+  return false;
+}
+
+Future<void> deleteDownloadParts(String tempFilePath, {String? taskId}) async {
   try {
     final dir = File(tempFilePath).parent;
-    final name = File(tempFilePath).uri.pathSegments.last;
+    if (!await dir.exists()) return;
+    final name = p.basename(tempFilePath);
     await for (final entity in dir.list()) {
       if (entity is File) {
-        final fileName = entity.uri.pathSegments.last;
-        final isMainTemp = fileName == name;
-        final isPart = RegExp(
-          '^${RegExp.escape(name)}\\.part\\d+\$',
-        ).hasMatch(fileName);
-        final isState = fileName == '$name.dmxstate';
-        final isJournal = fileName == '$name.journal';
-        if (isMainTemp || isPart || isState || isJournal) {
+        final fileName = p.basename(entity.path);
+        if (isDownloadArtifactFileName(fileName, name, taskId: taskId)) {
           try {
             await entity.delete();
           } catch (e) {

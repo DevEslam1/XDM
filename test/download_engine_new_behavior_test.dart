@@ -812,6 +812,7 @@ void main() {
             }
           }
         }
+
         await deleteWhenReleased(localFile.path);
         await deleteWhenReleased(tempFile.path);
       },
@@ -1083,6 +1084,37 @@ void main() {
       expect(customPartFile.existsSync(), isFalse);
 
       tempDir.deleteSync(recursive: true);
+    });
+
+    test(
+        'P1-9: cleanupOrphanFiles removes task-scoped state/journal, dmxdone, and tmp/tmp2/bak variants even after main temp unlinked',
+        () async {
+      final tempDir = Directory.systemTemp.createTempSync('dmx_leak_test_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final tempPath = '${tempDir.path}/movie.mp4.dmxpart';
+      final leaked = <File>[
+        File('$tempPath.t-dot.1.dmxstate')..writeAsStringSync('s'),
+        File('$tempPath.t-dot.1.dmxstate.tmp')..writeAsStringSync('st'),
+        File('$tempPath.t-dot.1.dmxstate.tmp2')..writeAsStringSync('st2'),
+        File('$tempPath.t-dot.1.dmxstate.bak')..writeAsStringSync('sb'),
+        File('$tempPath.t-dot.1.journal')..writeAsStringSync('j'),
+        File('$tempPath.t-dot.1.journal.tmp')..writeAsStringSync('jt'),
+        File('$tempPath.dmxdone')..writeAsStringSync('done'),
+        File('$tempPath.tmp2')..writeAsStringSync('t2'),
+        File('$tempPath.bak')..writeAsStringSync('b'),
+      ];
+      final finalOutput = File('${tempDir.path}/movie.mp4')
+        ..writeAsStringSync('keep');
+
+      await DownloadEngine.cleanupOrphanFiles(tempPath, taskId: 't-dot.1');
+
+      for (final f in leaked) {
+        expect(f.existsSync(), isFalse, reason: '${f.path} leaked');
+      }
+      expect(finalOutput.existsSync(), isTrue);
     });
   });
 }

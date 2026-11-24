@@ -335,5 +335,56 @@ void main() {
     test('deleteDownloadParts tolerates a missing parent directory', () async {
       await deleteDownloadParts('/no/such/dir/file.dmxpart');
     });
+
+    test(
+        'P1-9: deleteDownloadParts removes task-scoped state/journal, dmxdone, and tmp/tmp2/bak variants without leaking or touching siblings',
+        () async {
+      final tmp = Directory.systemTemp.createTempSync('dmx_parts_leak_');
+      addTearDown(() {
+        if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+      });
+
+      const base = 'archive.zip.tmp';
+      final tempFile = File(p.join(tmp.path, base))..writeAsStringSync('data');
+      final artifacts = <File>[
+        tempFile,
+        File(p.join(tmp.path, '$base.task-42.dmxstate'))
+          ..writeAsStringSync('s'),
+        File(p.join(tmp.path, '$base.task-42.dmxstate.tmp'))
+          ..writeAsStringSync('t'),
+        File(p.join(tmp.path, '$base.task-42.dmxstate.tmp2'))
+          ..writeAsStringSync('t2'),
+        File(p.join(tmp.path, '$base.task-42.dmxstate.bak'))
+          ..writeAsStringSync('b'),
+        File(p.join(tmp.path, '$base.task-42.journal'))..writeAsStringSync('j'),
+        File(p.join(tmp.path, '$base.task-42.journal.tmp'))
+          ..writeAsStringSync('jt'),
+        File(p.join(tmp.path, '$base.task-42.journal.tmp2'))
+          ..writeAsStringSync('jt2'),
+        File(p.join(tmp.path, '$base.task-42.journal.bak'))
+          ..writeAsStringSync('jb'),
+        File(p.join(tmp.path, '$base.dmxstate.bak'))..writeAsStringSync('lb'),
+        File(p.join(tmp.path, '$base.dmxdone'))..writeAsStringSync('done'),
+        File(p.join(tmp.path, '$base.task-42.dmxdone'))
+          ..writeAsStringSync('tdone'),
+        File(p.join(tmp.path, '$base.tmp'))..writeAsStringSync('tmp'),
+        File(p.join(tmp.path, '$base.tmp2'))..writeAsStringSync('tmp2'),
+        File(p.join(tmp.path, '$base.bak'))..writeAsStringSync('bak'),
+      ];
+
+      // Sibling final output & sibling download must NOT be deleted.
+      final siblingFinal = File(p.join(tmp.path, 'archive.zip'))
+        ..writeAsStringSync('final');
+      final siblingOther = File(p.join(tmp.path, 'archive.zip.2.tmp'))
+        ..writeAsStringSync('other');
+
+      await deleteDownloadParts(tempFile.path, taskId: 'task-42');
+
+      for (final f in artifacts) {
+        expect(f.existsSync(), isFalse, reason: '${f.path} leaked');
+      }
+      expect(siblingFinal.existsSync(), isTrue);
+      expect(siblingOther.existsSync(), isTrue);
+    });
   });
 }

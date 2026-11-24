@@ -8,6 +8,7 @@ import 'package:dmx/core/services/download_journal.dart';
 import 'package:dmx/core/services/logging_service.dart';
 import 'package:dmx/core/services/power_monitor.dart';
 import 'package:dmx/core/services/torrent_service.dart';
+import 'package:dmx/core/utils/file_utils.dart';
 import 'package:dmx/core/utils/url_utils.dart';
 import 'package:dmx/features/settings/provider/settings_provider.dart';
 import 'package:flutter/foundation.dart';
@@ -315,47 +316,30 @@ class DownloadEngine implements IDownloadEngine {
   bool isLikelyHtml(dynamic responseOrContentType) =>
       isLikelyHtmlResponse(responseOrContentType);
 
-  static Future<void> cleanupOrphanFiles(String dirOrFilePath,
-      {bool mergeConfirmed = false}) async {
+  static Future<void> cleanupOrphanFiles(
+    String dirOrFilePath, {
+    bool mergeConfirmed = false,
+    String? taskId,
+  }) async {
     try {
-      final file = File(dirOrFilePath);
-      if (await file.exists() || dirOrFilePath.endsWith('.dmxpart')) {
-        final basePath = dirOrFilePath.endsWith('.dmxpart')
-            ? dirOrFilePath.substring(0, dirOrFilePath.length - 8)
-            : dirOrFilePath;
-        final dir = file.parent;
-        final baseName = p.basename(basePath);
-
-        if (await dir.exists()) {
-          final entries = await dir.list().toList();
-          for (final entity in entries) {
-            if (entity is File) {
-              final name = p.basename(entity.path);
-              if (name == p.basename(dirOrFilePath) ||
-                  name == '$baseName.dmxpart' ||
-                  name == '$baseName.dmxstate' ||
-                  name == '$baseName.journal' ||
-                  name == '$baseName.audio' ||
-                  name.startsWith('$baseName.part') ||
-                  name.startsWith('$baseName.dmxpart')) {
-                try {
-                  await entity.delete();
-                } catch (e, st) {
-                  LoggingService.logger('DownloadEngine')
-                      .warning('Operation failed', e, st);
-                }
-              }
-            }
-          }
-        }
+      final directory = Directory(dirOrFilePath);
+      if (!await directory.exists()) {
+        // FIX P1 #9: Treat any non-directory path (including `.tmp` or
+        // already-unlinked temp files) via shared deleteDownloadParts so
+        // task-scoped `.{taskId}.dmxstate`/`.journal`, `.dmxdone`, and
+        // `.tmp`/`.tmp2`/`.bak` variants are never leaked.
+        await deleteDownloadParts(dirOrFilePath, taskId: taskId);
         return;
       }
-      final directory = Directory(dirOrFilePath);
-      if (!await directory.exists()) return;
       final files = await directory.list().toList();
       for (final f in files) {
         if (f is File &&
-            (f.path.endsWith('.dmxpart.tmp') || f.path.endsWith('.tmp'))) {
+            (f.path.endsWith('.dmxpart.tmp') ||
+                f.path.endsWith('.tmp') ||
+                f.path.endsWith('.dmxstate.tmp2') ||
+                f.path.endsWith('.dmxstate.bak') ||
+                f.path.endsWith('.journal.tmp2') ||
+                f.path.endsWith('.journal.bak'))) {
           try {
             await f.delete();
           } catch (e, st) {
