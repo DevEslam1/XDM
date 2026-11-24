@@ -558,7 +558,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 28;
+  int get schemaVersion => 29;
 
   @visibleForTesting
   Future<void> addColumnIfMissingForTesting(
@@ -1062,9 +1062,13 @@ class AppDatabase extends _$AppDatabase {
                 'ALTER TABLE download_tasks ADD COLUMN custom_headers TEXT');
           }
 
-          if (to > 28) {
+          if (from < 29) {
+            await _recreateTaskSummaryView();
+          }
+
+          if (to > 29) {
             _dbLog.warning(
-                'AppDatabase: Upgrade target version $to is higher than version 28, no specific migrations defined!');
+                'AppDatabase: Upgrade target version $to is higher than version 29, no specific migrations defined!');
           }
         },
         beforeOpen: (details) async {
@@ -1113,6 +1117,11 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  Future<void> _recreateTaskSummaryView() async {
+    await safeCustomStatement('DROP VIEW IF EXISTS v_download_task_summary');
+    await _createTaskSummaryView();
+  }
+
   Future<void> _createTaskSummaryView() async {
     await safeCustomStatement('''
       CREATE VIEW IF NOT EXISTS v_download_task_summary AS
@@ -1137,12 +1146,15 @@ class AppDatabase extends _$AppDatabase {
           (SELECT COUNT(*) FROM json_each(torrent_files) AS f
             WHERE COALESCE(json_extract(f.value, '\$.selected'), 1) = 1)
         ELSE 0 END AS total_files,
+        -- FIX-P0-6: Mirror the Dart lengthKnown rule (length > 0 OR lengthKnown = 1)
+        -- so an unresolved 0-length file is not counted as completed.
         CASE WHEN torrent_files IS NOT NULL AND json_valid(torrent_files) = 1 THEN
           (SELECT COUNT(*) FROM json_each(torrent_files) AS f
             WHERE COALESCE(json_extract(f.value, '\$.selected'), 1) = 1
-              AND (COALESCE(json_extract(f.value, '\$.length'), 0) = 0
-                OR COALESCE(json_extract(f.value, '\$.downloadedBytes'), 0) >=
-                   COALESCE(json_extract(f.value, '\$.length'), 0)))
+              AND (COALESCE(json_extract(f.value, '\$.length'), 0) > 0
+                OR COALESCE(json_extract(f.value, '\$.lengthKnown'), 0) = 1)
+              AND COALESCE(json_extract(f.value, '\$.downloadedBytes'), 0) >=
+                  COALESCE(json_extract(f.value, '\$.length'), 0))
         ELSE 0 END AS completed_files,
         CASE WHEN torrent_files IS NOT NULL AND json_valid(torrent_files) = 1 THEN
           COALESCE((SELECT SUM(COALESCE(json_extract(f.value, '\$.length'), 0))

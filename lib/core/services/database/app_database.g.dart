@@ -5348,7 +5348,11 @@ class $$DownloadTasksTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$DownloadTasksTable, DbDownloadTask>(table),
+                    BaseReferences<_$AppDatabase, $DownloadTasksTable,
+                        DbDownloadTask>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -5516,7 +5520,11 @@ class $$BookmarksTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$BookmarksTable, DbBookmark>(table),
+                    BaseReferences<_$AppDatabase, $BookmarksTable, DbBookmark>(
+                        db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -5696,7 +5704,11 @@ class $$BrowserHistoryTableTableManager extends RootTableManager<
             faviconUrl: faviconUrl,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$BrowserHistoryTable, DbBrowserHistory>(table),
+                    BaseReferences<_$AppDatabase, $BrowserHistoryTable,
+                        DbBrowserHistory>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -5915,7 +5927,11 @@ class $$BrowserTabsTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$BrowserTabsTable, SavedBrowserTab>(table),
+                    BaseReferences<_$AppDatabase, $BrowserTabsTable,
+                        SavedBrowserTab>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));
@@ -6140,7 +6156,11 @@ class $$MirrorHealthTableTableManager extends RootTableManager<
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map((e) => (
+                    e.readTable<$MirrorHealthTable, DbMirrorHealth>(table),
+                    BaseReferences<_$AppDatabase, $MirrorHealthTable,
+                        DbMirrorHealth>(db, table, e)
+                  ))
               .toList(),
           prefetchHooksCallback: null,
         ));

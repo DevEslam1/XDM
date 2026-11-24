@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dmx/core/services/database/app_database.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,13 +9,13 @@ import 'package:sqlite3/sqlite3.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('Drift Schema Migration Matrix (v1 through v28)', () {
+  group('Drift Schema Migration Matrix (v1 through v29)', () {
     test(
-        'Fresh database initializes at latest schemaVersion 28 with all views and tables',
+        'Fresh database initializes at latest schemaVersion 29 with all views and tables',
         () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
-      // Keep in sync with AppDatabase.schemaVersion (v28: auth/headers).
-      expect(db.schemaVersion, equals(28));
+      // Keep in sync with AppDatabase.schemaVersion (v29: lengthKnown view fix).
+      expect(db.schemaVersion, equals(29));
 
       // Verify all tables exist and can be queried
       final tasks = await db.select(db.downloadTasks).get();
@@ -235,7 +237,7 @@ void main() {
     });
 
     test(
-        'Sequential step migrations: iteratively upgrading v1 -> v2 -> v3 -> ... -> v28',
+        'Sequential step migrations: iteratively upgrading v1 -> v2 -> v3 -> ... -> v29',
         () async {
       final raw = sqlite3.openInMemory();
       raw.execute('PRAGMA user_version = 1;');
@@ -287,9 +289,12 @@ void main() {
       final migrator = appDb.createMigrator();
 
       // Step through every version upgrade individually
-      for (int v = 1; v < 28; v++) {
+      for (int v = 1; v < 29; v++) {
         await appDb.migration.onUpgrade(migrator, v, v + 1);
       }
+
+      // Idempotency check: re-running v28 -> v29 succeeds without error
+      await appDb.migration.onUpgrade(migrator, 28, 29);
 
       final cols =
           await appDb.customSelect('PRAGMA table_info(download_tasks)').get();
@@ -299,6 +304,41 @@ void main() {
       expect(names.contains('notes'), isTrue);
 
       await appDb.close();
+    });
+
+    test(
+        'Downgrade guard refuses to open a newer schema version (v30 -> v29) and creates backup',
+        () async {
+      final dir = await Directory.systemTemp.createTemp('db_downgrade_v29_');
+      final path = '${dir.path}/test.db';
+      try {
+        final newer = AppDatabase(path);
+        await newer.customSelect('SELECT 1').get();
+        await newer.customStatement('PRAGMA user_version = 30');
+        await newer.close();
+
+        final older = AppDatabase(path);
+        await expectLater(
+          older.customSelect('SELECT 1').get(),
+          throwsA(
+            predicate((Object e) => e
+                .toString()
+                .contains('Refusing to open a newer download database')),
+          ),
+        );
+        final backups =
+            dir.listSync().where((e) => e.path.contains('.v30.')).toList();
+        expect(backups, isNotEmpty);
+        try {
+          await older.close();
+        } catch (_) {}
+      } finally {
+        if (await dir.exists()) {
+          try {
+            await dir.delete(recursive: true);
+          } catch (_) {}
+        }
+      }
     });
   });
 }
