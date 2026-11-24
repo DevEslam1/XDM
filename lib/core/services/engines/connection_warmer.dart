@@ -3,6 +3,8 @@ import 'package:dio/dio.dart';
 import 'package:logging/logging.dart';
 import 'package:synchronized/synchronized.dart';
 import '../../../features/downloads/models/download_task.dart';
+import '../../di/injection.dart';
+import '../dio_client_pool.dart';
 import '../power_monitor.dart';
 import '../protocol_cache.dart';
 
@@ -13,12 +15,23 @@ class ConnectionWarmer {
   static ConnectionWarmer? _instance;
   static ConnectionWarmer get instance => _instance ??= ConnectionWarmer();
 
+  final DioClientPool? _injectedPool;
+  DioClientPool? _ownedFallbackPool;
   final Map<String, DateTime> _warmedHosts = {};
   static const _warmTtl = Duration(minutes: 5);
   static const _maxWarmedHosts = 10;
   final Lock _lock = Lock();
 
-  ConnectionWarmer();
+  ConnectionWarmer({DioClientPool? dioPool}) : _injectedPool = dioPool;
+
+  DioClientPool _resolvePool() {
+    final injected = _injectedPool;
+    if (injected != null) return injected;
+    if (getIt.isRegistered<DioClientPool>()) {
+      return getIt<DioClientPool>();
+    }
+    return _ownedFallbackPool ??= DioClientPool();
+  }
 
   Future<void> warmConnection(String url) async {
     try {
@@ -42,19 +55,25 @@ class ConnectionWarmer {
       });
       if (!shouldWarm) return;
 
-      final dio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 5),
-      ));
+      // FIX P2-21: Warm via DioClientPool's shared keep-alive client instead
+      // of creating and closing throwaway Dio instances, so warmed TCP/TLS
+      // sockets remain open in the pool for subsequent downloads.
+      final pool = _resolvePool();
+      final client = pool.acquireClient(url: url);
+      final warmTag = 'warm_${host}_${identityHashCode(client)}';
+      pool.registerDownload(client, warmTag);
       try {
-        await dio.head(
+        await client.head<void>(
           url,
           options: Options(
+            sendTimeout: const Duration(seconds: 5),
             receiveTimeout: const Duration(seconds: 3),
             validateStatus: (_) => true,
           ),
         );
       } finally {
-        dio.close();
+        pool.unregisterDownload(client, warmTag);
+        pool.releaseClient(client);
       }
 
       _log.fine('[ConnectionWarmer] Pre-warmed TLS connection to $host');
@@ -110,5 +129,10 @@ class ConnectionWarmer {
 
   void dispose() {
     _warmedHosts.clear();
+    final owned = _ownedFallbackPool;
+    _ownedFallbackPool = null;
+    if (owned != null) {
+      unawaited(owned.dispose());
+    }
   }
 }
