@@ -46,6 +46,38 @@ class FFmpegMuxService {
     String outputPath,
   )? mockMergeHandler;
 
+  @visibleForTesting
+  static Future<bool> Function({
+    required String videoPath,
+    required String audioPath,
+    required String outputPath,
+  })? streamCopyProbeOverride;
+
+  @visibleForTesting
+  static Future<bool> Function({
+    required MergeStrategy strategy,
+    required List<String> args,
+    required String tempOutputPath,
+  })? executeStrategyOverride;
+
+  @visibleForTesting
+  static Future<bool> Function(String path, {Duration? expectedDuration})?
+      validateOutputOverride;
+
+  /// Returns the ordered merge strategies for [canCopy].
+  ///
+  /// FIX P1-14: Strategies must always be `[streamCopy?, hwReencode, swFallback]`;
+  /// the probe only selects whether `streamCopy` is attempted first (never
+  /// dropping `hwReencode` / `swFallback` when `canCopy` is true).
+  @visibleForTesting
+  static List<MergeStrategy> buildStrategies({required bool canCopy}) {
+    return [
+      if (canCopy) MergeStrategy.streamCopy,
+      MergeStrategy.hwReencode,
+      MergeStrategy.swFallback,
+    ];
+  }
+
   static Future<bool> mergeVideoAudio(
     String videoPath,
     String audioPath,
@@ -83,7 +115,8 @@ class FFmpegMuxService {
         if (vFile.existsSync()) totalBytes += vFile.lengthSync();
         if (aFile.existsSync()) totalBytes += aFile.lengthSync();
       } catch (e, st) {
-        _log.warning('Failed to inspect input file lengths for timeout estimate', e, st);
+        _log.warning(
+            'Failed to inspect input file lengths for timeout estimate', e, st);
       }
       final timeoutDuration = dynamicTimeout(totalBytes);
 
@@ -115,7 +148,8 @@ class FFmpegMuxService {
             final tmp = File('$outputPath.part');
             if (tmp.existsSync()) tmp.deleteSync();
           } catch (e, st) {
-            _log.warning('Failed to delete orphan part file on merge timeout', e, st);
+            _log.warning(
+                'Failed to delete orphan part file on merge timeout', e, st);
           }
           return false;
         },
@@ -409,19 +443,19 @@ class FFmpegMuxService {
     _log.info(
         'Starting merge for $videoSize bytes video + $audioSize bytes audio (required storage: $requiredSpace bytes)');
 
-    final canCopy = await _canStreamCopy(
-      videoPath: videoPath,
-      audioPath: audioPath,
-      outputPath: outputPath,
-    );
+    final canCopy = streamCopyProbeOverride != null
+        ? await streamCopyProbeOverride!(
+            videoPath: videoPath,
+            audioPath: audioPath,
+            outputPath: outputPath,
+          )
+        : await _canStreamCopy(
+            videoPath: videoPath,
+            audioPath: audioPath,
+            outputPath: outputPath,
+          );
 
-    final strategies = canCopy
-        ? [MergeStrategy.streamCopy]
-        : [
-            MergeStrategy.streamCopy,
-            MergeStrategy.hwReencode,
-            MergeStrategy.swFallback,
-          ];
+    final strategies = buildStrategies(canCopy: canCopy);
 
     final tempOutputPath = '$outputPath.part';
     for (final strategy in strategies) {
@@ -453,34 +487,56 @@ class FFmpegMuxService {
         };
       }
 
-      final session = await FFmpegSession.create(
-        args,
-        null,
-        null,
-        sessionStatsCallback,
-      );
-      sessionHolder?.activeSession = session;
-      await FFmpegKitConfig.ffmpegExecute(session);
+      bool executionSucceeded;
+      if (executeStrategyOverride != null) {
+        executionSucceeded = await executeStrategyOverride!(
+          strategy: strategy,
+          args: args,
+          tempOutputPath: tempOutputPath,
+        );
+      } else {
+        final session = await FFmpegSession.create(
+          args,
+          null,
+          null,
+          sessionStatsCallback,
+        );
+        sessionHolder?.activeSession = session;
+        await FFmpegKitConfig.ffmpegExecute(session);
+        final returnCode = await session.getReturnCode();
+        executionSucceeded = ReturnCode.isSuccess(returnCode);
+      }
 
       try {
-        final returnCode = await session.getReturnCode();
-        if (ReturnCode.isSuccess(returnCode)) {
+        if (executionSucceeded) {
           final targetExpectedDuration = expectedDuration ?? totalDuration;
-          if (await _validateOutput(tempOutputPath,
-              expectedDuration: targetExpectedDuration)) {
+          final outputValid = validateOutputOverride != null
+              ? await validateOutputOverride!(
+                  tempOutputPath,
+                  expectedDuration: targetExpectedDuration,
+                )
+              : await _validateOutput(
+                  tempOutputPath,
+                  expectedDuration: targetExpectedDuration,
+                );
+          if (outputValid) {
             final tempFile = File(tempOutputPath);
             final targetFile = File(outputPath);
             if (await targetFile.exists()) {
               try {
                 await targetFile.delete();
               } catch (e, st) {
-                _log.warning('Could not delete existing target file before rename', e, st);
+                _log.warning(
+                    'Could not delete existing target file before rename',
+                    e,
+                    st);
               }
             }
             try {
               await tempFile.rename(outputPath);
             } catch (renameErr) {
-              _log.info('Rename across mount points failed, falling back to copy+delete: $renameErr');
+              _log.info(
+                  'Rename across mount points failed, falling back to copy+delete: $renameErr');
               await tempFile.copy(outputPath);
               await tempFile.delete();
             }
