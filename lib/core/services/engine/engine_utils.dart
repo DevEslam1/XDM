@@ -437,23 +437,28 @@ bool isLikelyHtmlResponse(Headers headers, {List<int>? firstChunk}) {
   return false;
 }
 
-/// M-3: decides whether a single-stream download whose total size was never
-/// known (no usable Content-Length) can be trusted as *complete* once its
-/// response stream ends normally.
+/// M-3 / FIX P2 #29: decides whether a single-stream download whose total size
+/// was never known (no usable Content-Length) can be trusted as *complete* once
+/// its response stream ends normally.
 ///
-/// dart:io raises on a truncated Content-Length- or chunked-delimited body, so
-/// a clean loop exit is only reached when the framing itself signalled the end:
-/// - `Transfer-Encoding: chunked` — the terminating zero-length chunk arrived
-///   (dart:io would have thrown otherwise);
-/// - a close-delimited body (`Connection: close`, or a `Content-Length` we can
-///   see) — the graceful socket close *is* the completion signal.
-///
-/// A keep-alive response carrying neither a length nor chunked framing has no
-/// way to delimit its body, so a stream that simply stops may have been
-/// truncated by an early socket close. Sealing those bytes as a finished file
-/// is the M-3 bug; we reject them here so the transfer resumes/fails instead.
-/// A zero-byte result is never a real file, regardless of framing.
-bool unknownLengthEofIsTrustworthy(Headers headers, int bytesReceived) {
+/// Trust Matrix (`bytesReceived > 0` required in all cases):
+/// 1. `bytesReceived <= 0`                         -> UNTRUSTED (0-byte file guard)
+/// 2. `Transfer-Encoding: chunked`                 -> TRUSTED (dart:io enforces terminal `0\r\n\r\n`)
+/// 3. Present `Content-Length` header              -> TRUSTED (dart:io enforces exact length)
+/// 4. Explicit `Connection: close`                 -> TRUSTED (explicit close-delimited body)
+/// 5. Explicit `Connection: keep-alive` (no CL/TE) -> UNTRUSTED (keep-alive + EOF implies premature drop)
+/// 6. HTTP/1.0 or HTTP/1.1 without CL/TE/keep-alive AND [socketClosedCleanly] == true
+///                                                 -> TRUSTED (RFC 9112 §6.3 close-delimited; dart:io
+///                                                    only exits the response stream cleanly on FIN,
+///                                                    throwing on socket errors/resets)
+/// 7. Any other case (e.g. HTTP/2 without length/EOS, null version/unverified clean close)
+///                                                 -> UNTRUSTED (possible truncation → retry)
+bool unknownLengthEofIsTrustworthy(
+  Headers headers,
+  int bytesReceived, {
+  String? httpVersion,
+  bool socketClosedCleanly = false,
+}) {
   if (bytesReceived <= 0) return false;
   final transferEncoding =
       headers.value('transfer-encoding')?.toLowerCase() ?? '';
@@ -461,5 +466,9 @@ bool unknownLengthEofIsTrustworthy(Headers headers, int bytesReceived) {
   if (headers.value(Headers.contentLengthHeader) != null) return true;
   final connection = headers.value('connection')?.toLowerCase() ?? '';
   if (connection.contains('close')) return true;
+  if (connection.contains('keep-alive')) return false;
+  if (socketClosedCleanly && (httpVersion == '1.1' || httpVersion == '1.0')) {
+    return true;
+  }
   return false;
 }

@@ -3140,15 +3140,22 @@ class HttpTransferJob {
           if (st.totalSize <= 0) {
             // FIX-P0-1
             final actualDiskLen = await tempFile.length(); // FIX-P0-1
-            // M-3: total size was never known (no usable Content-Length), so the
-            // on-disk length is the only measure of what arrived. Only seal it as
-            // a finished file when the response framing gave a real completion
-            // signal (chunked terminator / graceful close); otherwise the stream
-            // may have been truncated by an early socket close, so throw a
-            // retryable error and let the outer loop resume rather than reporting
-            // a partial file as success.
+            // M-3 / FIX P2 #29: total size was never known (no usable
+            // Content-Length), so the on-disk length is the only measure of
+            // what arrived. Seal it as a finished file when framing signals
+            // completion (chunked terminator, Connection: close, or HTTP/1.x
+            // close-delimited body whose dart:io stream ended cleanly at FIN).
+            final httpVersion = response
+                    .data?.extra[HttpClientAdapter.extraKeyHttpVersion]
+                    ?.toString() ??
+                response.extra[HttpClientAdapter.extraKeyHttpVersion]
+                    ?.toString();
             if (!unknownLengthEofIsTrustworthy(
-                response.headers, actualDiskLen)) {
+              response.headers,
+              actualDiskLen,
+              httpVersion: httpVersion,
+              socketClosedCleanly: true,
+            )) {
               throw DioException(
                 requestOptions: response.requestOptions,
                 type: DioExceptionType.connectionError,
