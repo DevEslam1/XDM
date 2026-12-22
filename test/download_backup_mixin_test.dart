@@ -207,6 +207,13 @@ class FakeDatabaseService extends DatabaseService {
   }
 
   @override
+  Future<void> deleteTasks(Iterable<String> ids) async {
+    for (final id in ids) {
+      await deleteTask(id);
+    }
+  }
+
+  @override
   Future<void> saveTask(DownloadTask task) async {
     savedTasks.add(task);
   }

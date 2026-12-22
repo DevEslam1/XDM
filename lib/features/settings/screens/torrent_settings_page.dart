@@ -16,6 +16,9 @@ import '../widgets/settings_tiles.dart';
 class TorrentSettingsPage extends StatelessWidget with HapticHelper {
   const TorrentSettingsPage({super.key});
 
+  /// Gates incomplete/unwired torrent settings out of production UI until implemented.
+  static const bool kShowExperimentalSettings = false;
+
   static List<SettingSearchEntry> searchEntries(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isRtl = L10n.isRtl(context);
@@ -80,7 +83,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
           ),
         ),
       ),
-      if (TorrentService.natPmpSupported)
+      if (kShowExperimentalSettings && TorrentService.natPmpSupported)
         SettingSearchEntry(
           id: 'torrent.enable_nat_pmp',
           categoryTitle: catTitle,
@@ -103,7 +106,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             ),
           ),
         ),
-      if (TorrentService.localPeerDiscoverySupported)
+      if (kShowExperimentalSettings && TorrentService.localPeerDiscoverySupported)
         SettingSearchEntry(
           id: 'torrent.enable_lpd',
           categoryTitle: catTitle,
@@ -227,7 +230,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
           ),
         ),
       ),
-      if (TorrentService.localPeerDiscoverySupported)
+      if (kShowExperimentalSettings && TorrentService.localPeerDiscoverySupported)
         SettingSearchEntry(
           id: 'torrent.enable_lsd',
           categoryTitle: catTitle,
@@ -269,7 +272,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
           ),
         ),
       ),
-      if (TorrentService.perTorrentConnectionLimitSupported)
+      if (kShowExperimentalSettings && TorrentService.perTorrentConnectionLimitSupported)
         SettingSearchEntry(
           id: 'torrent.max_connections_per_torrent',
           categoryTitle: catTitle,
@@ -587,29 +590,30 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
           ),
         ),
       ),
-      SettingSearchEntry(
-        id: 'torrent.disk_cache_size',
-        categoryTitle: catTitle,
-        categoryIndex: 3,
-        title: 'Disk Cache Size (MB)',
-        subtitle: 'Torrent disk cache size in megabytes',
-        keywords: const ['torrent', 'disk', 'cache', 'memory', 'mb'],
-        accentColor: accent,
-        builder: (ctx) => Consumer<SettingsProvider>(
-          builder: (ctx, s, _) => SliderTile(
-            accentColor: accent,
-            title: 'Disk Cache Size (MB)',
-            subtitle: '${s.diskCacheSizeMb} MB',
-            value: s.diskCacheSizeMb.toDouble(),
-            min: 64,
-            max: 2048,
-            divisions: 31,
-            onChanged: (val) => s.setDiskCacheSizeMb(val.round()),
-            onChangeEnd: (_) => TorrentService.reconfigureSession(),
+      if (kShowExperimentalSettings)
+        SettingSearchEntry(
+          id: 'torrent.disk_cache_size',
+          categoryTitle: catTitle,
+          categoryIndex: 3,
+          title: 'Disk Cache Size (MB)',
+          subtitle: 'Torrent disk cache size in megabytes',
+          keywords: const ['torrent', 'disk', 'cache', 'memory', 'mb'],
+          accentColor: accent,
+          builder: (ctx) => Consumer<SettingsProvider>(
+            builder: (ctx, s, _) => SliderTile(
+              accentColor: accent,
+              title: 'Disk Cache Size (MB)',
+              subtitle: '${s.diskCacheSizeMb} MB',
+              value: s.diskCacheSizeMb.toDouble(),
+              min: 64,
+              max: 2048,
+              divisions: 31,
+              onChanged: (val) => s.setDiskCacheSizeMb(val.round()),
+              onChangeEnd: (_) => TorrentService.reconfigureSession(),
+            ),
           ),
         ),
-      ),
-      if (TorrentService.ipFilterSupported)
+      if (kShowExperimentalSettings && TorrentService.ipFilterSupported)
         SettingSearchEntry(
           id: 'torrent.ip_filter',
           categoryTitle: catTitle,
@@ -628,7 +632,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             ),
           ),
         ),
-      if (TorrentService.anonymousModeSupported)
+      if (kShowExperimentalSettings && TorrentService.anonymousModeSupported)
         SettingSearchEntry(
           id: 'torrent.anonymous_mode',
           categoryTitle: catTitle,
@@ -707,7 +711,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                   triggerHaptic(settings);
                 },
               ),
-              if (TorrentService.natPmpSupported)
+              if (kShowExperimentalSettings && TorrentService.natPmpSupported)
                 SwitchTile(
                   accentColor: accent,
                   title: isRtl ? 'تمكين NAT-PMP' : 'Enable NAT-PMP',
@@ -720,7 +724,8 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                     triggerHaptic(settings);
                   },
                 ),
-              if (TorrentService.localPeerDiscoverySupported)
+              if (kShowExperimentalSettings &&
+                  TorrentService.localPeerDiscoverySupported)
                 SwitchTile(
                   accentColor: accent,
                   title:
@@ -785,7 +790,8 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                   triggerHaptic(settings);
                 },
               ),
-              if (TorrentService.localPeerDiscoverySupported)
+              if (kShowExperimentalSettings &&
+                  TorrentService.localPeerDiscoverySupported)
                 SwitchTile(
                   accentColor: accent,
                   title: 'Enable LSD (Local Service Discovery)',
@@ -809,7 +815,8 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                 },
                 onChangeEnd: (_) => TorrentService.reconfigureSession(),
               ),
-              if (TorrentService.perTorrentConnectionLimitSupported)
+              if (kShowExperimentalSettings &&
+                  TorrentService.perTorrentConnectionLimitSupported)
                 SliderTile(
                   accentColor: accent,
                   title: 'Max Connections per Torrent',
@@ -1016,51 +1023,53 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             ],
           ),
           const SizedBox(height: 12),
-          SettingsSectionHeader(
-            title: 'Disk Cache & Privacy',
-            accentColor: accent,
-            isDark: isDark,
-          ),
-          SettingsSectionGroup(
-            accentColor: accent,
-            children: [
-              SliderTile(
-                accentColor: accent,
-                title: 'Disk Cache Size (MB)',
-                subtitle: '${settings.diskCacheSizeMb} MB',
-                value: settings.diskCacheSizeMb.toDouble(),
-                min: 64,
-                max: 2048,
-                divisions: 31,
-                onChanged: (val) {
-                  settings.setDiskCacheSizeMb(val.round());
-                },
-                onChangeEnd: (_) => TorrentService.reconfigureSession(),
-              ),
-              if (TorrentService.ipFilterSupported)
-                SwitchTile(
+          if (kShowExperimentalSettings) ...[
+            SettingsSectionHeader(
+              title: 'Disk Cache & Privacy',
+              accentColor: accent,
+              isDark: isDark,
+            ),
+            SettingsSectionGroup(
+              accentColor: accent,
+              children: [
+                SliderTile(
                   accentColor: accent,
-                  title: 'Enable IP Filter / Blocklist',
-                  subtitle: 'Block known bad/malicious peers via P2P blocklist',
-                  value: settings.enableIpFilter,
+                  title: 'Disk Cache Size (MB)',
+                  subtitle: '${settings.diskCacheSizeMb} MB',
+                  value: settings.diskCacheSizeMb.toDouble(),
+                  min: 64,
+                  max: 2048,
+                  divisions: 31,
                   onChanged: (val) {
-                    settings.setEnableIpFilter(val);
-                    triggerHaptic(settings);
+                    settings.setDiskCacheSizeMb(val.round());
                   },
+                  onChangeEnd: (_) => TorrentService.reconfigureSession(),
                 ),
-              if (TorrentService.anonymousModeSupported)
-                SwitchTile(
-                  accentColor: accent,
-                  title: 'Anonymous Mode',
-                  subtitle: 'Conceal client identity & user-agent strings',
-                  value: settings.enableAnonymousMode,
-                  onChanged: (val) {
-                    settings.setEnableAnonymousMode(val);
-                    triggerHaptic(settings);
-                  },
-                ),
-            ],
-          ),
+                if (TorrentService.ipFilterSupported)
+                  SwitchTile(
+                    accentColor: accent,
+                    title: 'Enable IP Filter / Blocklist',
+                    subtitle: 'Block known bad/malicious peers via P2P blocklist',
+                    value: settings.enableIpFilter,
+                    onChanged: (val) {
+                      settings.setEnableIpFilter(val);
+                      triggerHaptic(settings);
+                    },
+                  ),
+                if (TorrentService.anonymousModeSupported)
+                  SwitchTile(
+                    accentColor: accent,
+                    title: 'Anonymous Mode',
+                    subtitle: 'Conceal client identity & user-agent strings',
+                    value: settings.enableAnonymousMode,
+                    onChanged: (val) {
+                      settings.setEnableAnonymousMode(val);
+                      triggerHaptic(settings);
+                    },
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show ProcessInfo;
+import 'dart:math' as math;
 import 'package:flutter/scheduler.dart';
 import 'download_engine.dart';
 import 'frame_watchdog.dart';
@@ -69,10 +70,10 @@ class PerformanceMonitor {
   double get currentFps {
     final buildMs = averageBuildMillis ?? 0.0;
     final rasterMs = averageRasterMillis ?? 0.0;
-    final totalMs = buildMs + rasterMs;
+    final frameMs = math.max(buildMs, rasterMs);
     // FIX(M-20): Return 0 instead of fabricated 60fps when no data available.
-    if (totalMs <= 0) return 0.0;
-    return (1000.0 / totalMs).clamp(0.0, 144.0);
+    if (frameMs <= 0) return 0.0;
+    return (1000.0 / frameMs).clamp(0.0, 144.0);
   }
 
   /// Average build duration over the sample window (ms), or null when empty.
@@ -156,7 +157,7 @@ class PerformanceMonitor {
       final build = timing.buildDuration;
       final raster = timing.rasterDuration;
 
-      if (build > jankThreshold) {
+      if (build > jankThreshold || raster > jankThreshold) {
         _jankyFrames++;
         _consecutiveJankCount++;
         if (_consecutiveJankCount >= 5) {
@@ -175,8 +176,13 @@ class PerformanceMonitor {
       _rasterSamples.add(raster);
     }
     if (_totalFrames >= 60 && jankRatio > 0.05) {
-      sustainedJankDetected = true;
-      onSustainedJank?.call(true);
+      if (!sustainedJankDetected) {
+        sustainedJankDetected = true;
+        onSustainedJank?.call(true);
+      }
+    } else if (sustainedJankDetected) {
+      sustainedJankDetected = false;
+      onSustainedJank?.call(false);
     }
     _trim();
     if (_metricsController.hasListener && !_metricsController.isClosed) {
@@ -221,6 +227,11 @@ class PerformanceMonitor {
     _rasterSamples.clear();
     _totalFrames = 0;
     _jankyFrames = 0;
+    _consecutiveJankCount = 0;
+    if (sustainedJankDetected) {
+      sustainedJankDetected = false;
+      onSustainedJank?.call(false);
+    }
   }
 
   void dispose() {

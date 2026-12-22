@@ -153,6 +153,27 @@ class UpdateService {
     return true;
   }
 
+  static Object? _sortJsonValue(Object? value) {
+    if (value is Map) {
+      final sorted = <String, Object?>{};
+      final keys = value.keys.map((k) => k.toString()).toList()..sort();
+      for (final key in keys) {
+        sorted[key] = _sortJsonValue(value[key]);
+      }
+      return sorted;
+    }
+    if (value is List) {
+      return value.map(_sortJsonValue).toList();
+    }
+    return value;
+  }
+
+  /// Returns a deterministic JSON encoding with recursively sorted object keys
+  /// for RSA-SHA256 signature verification.
+  static String canonicalizeJson(Map<String, dynamic> map) {
+    return jsonEncode(_sortJsonValue(map));
+  }
+
   static bool verifyManifestSignature(
     String canonicalJson,
     String signatureBase64,
@@ -206,8 +227,10 @@ class UpdateService {
     );
 
     final primary = manifestUrl ?? kDefaultUpdateManifestUrl;
-    final sources = <String>[primary, ...kUpdateManifestMirrors];
-    if (manifestUrl != null) sources.removeWhere((s) => s == primary);
+    final sources = <String>[
+      primary,
+      ...kUpdateManifestMirrors.where((s) => s != primary),
+    ];
 
     bool checkSucceeded = false;
     int backoffDelaySeconds = 2;
@@ -236,7 +259,7 @@ class UpdateService {
             continue;
           }
 
-          final canonical = jsonEncode(
+          final canonical = canonicalizeJson(
             Map<String, dynamic>.from(json)..remove('signature'),
           );
 
@@ -411,28 +434,33 @@ class UpdateService {
         );
       }
 
-      if (expectedFingerprint != null && expectedFingerprint.isNotEmpty) {
-        if (certFingerprint == null) {
-          return const ApkVerificationResult(
-            isValid: false,
-            failureReason: 'Native signature verification unavailable',
-          );
+      if (expectedFingerprint == null || expectedFingerprint.trim().isEmpty) {
+        return const ApkVerificationResult(
+          isValid: false,
+          failureReason: 'Expected certificate fingerprint missing',
+        );
+      }
+
+      if (certFingerprint == null) {
+        return const ApkVerificationResult(
+          isValid: false,
+          failureReason: 'Native signature verification unavailable',
+        );
+      }
+      if (certFingerprint.toLowerCase() !=
+          expectedFingerprint.trim().toLowerCase()) {
+        try {
+          await apkFile.delete();
+        } catch (e, st) {
+          LoggingService.logger('UpdateService')
+              .warning('Operation failed', e, st);
         }
-        if (certFingerprint.toLowerCase() !=
-            expectedFingerprint.trim().toLowerCase()) {
-          try {
-            await apkFile.delete();
-          } catch (e, st) {
-            LoggingService.logger('UpdateService')
-                .warning('Operation failed', e, st);
-          }
-          return ApkVerificationResult(
-            isValid: false,
-            certificateFingerprint: certFingerprint,
-            expectedFingerprint: expectedFingerprint,
-            failureReason: 'Certificate fingerprint mismatch',
-          );
-        }
+        return ApkVerificationResult(
+          isValid: false,
+          certificateFingerprint: certFingerprint,
+          expectedFingerprint: expectedFingerprint,
+          failureReason: 'Certificate fingerprint mismatch',
+        );
       }
 
       return ApkVerificationResult(

@@ -173,7 +173,7 @@ class SubscriptionService extends ChangeNotifier {
       _status = response.status;
       _tier = SubscriptionTier.forStatus(response.status);
       _expiresAt = response.expiresAt != null
-          ? DateTime.parse(response.expiresAt!)
+          ? DateTime.tryParse(response.expiresAt!)
           : null;
       _planId = response.planId;
       _lastValidated = DateTime.now();

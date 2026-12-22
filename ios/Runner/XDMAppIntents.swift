@@ -5,13 +5,17 @@ import UIKit
 struct StartDownloadIntent: AppIntent {
     static var title: LocalizedStringResource = "Start Download"
     static var description = IntentDescription("Start a download with a URL in XDM")
+    static var openAppWhenRun: Bool = true
 
     @Parameter(title: "URL")
     var url: String
 
     func perform() async throws -> some IntentResult {
-        let encoded = url.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? url
-        if let appURL = URL(string: "dmx://share?url=\(encoded)") {
+        var components = URLComponents()
+        components.scheme = "dmx"
+        components.host = "share"
+        components.queryItems = [URLQueryItem(name: "url", value: url)]
+        if let appURL = components.url {
             await UIApplication.shared.open(appURL)
         }
         return .result()
@@ -24,7 +28,8 @@ struct PauseAllDownloadsIntent: AppIntent {
     static var description = IntentDescription("Pause all active downloads in XDM")
 
     func perform() async throws -> some IntentResult {
-        UserDefaults(suiteName: "group.com.dmx.app")?.set(true, forKey: "xdm_pause_all")
+        UserDefaults(suiteName: XDMWidgetDataStore.appGroupID)?
+            .set(true, forKey: XDMWidgetDataStore.pauseAllKey)
         return .result()
     }
 }
@@ -35,7 +40,8 @@ struct ResumeAllDownloadsIntent: AppIntent {
     static var description = IntentDescription("Resume all paused downloads in XDM")
 
     func perform() async throws -> some IntentResult {
-        UserDefaults(suiteName: "group.com.dmx.app")?.set(true, forKey: "xdm_resume_all")
+        UserDefaults(suiteName: XDMWidgetDataStore.appGroupID)?
+            .set(true, forKey: XDMWidgetDataStore.resumeAllKey)
         return .result()
     }
 }
@@ -46,7 +52,8 @@ struct GetDownloadStatusIntent: AppIntent {
     static var description = IntentDescription("Returns the count of active downloads in XDM")
 
     func perform() async throws -> some IntentResult & ReturnsValue<Int> {
-        let count = UserDefaults(suiteName: "group.com.dmx.app")?.integer(forKey: "xdm_active_downloads_count") ?? 0
+        let count = UserDefaults(suiteName: XDMWidgetDataStore.appGroupID)?
+            .integer(forKey: XDMWidgetDataStore.activeDownloadsCountKey) ?? 0
         return .result(value: count)
     }
 }
@@ -55,6 +62,7 @@ struct GetDownloadStatusIntent: AppIntent {
 struct DownloadFileIntent: AppIntent {
     static var title: LocalizedStringResource = "Download File"
     static var description = IntentDescription("Download a file with an optional file name in XDM")
+    static var openAppWhenRun: Bool = true
 
     @Parameter(title: "URL")
     var url: String
@@ -63,13 +71,15 @@ struct DownloadFileIntent: AppIntent {
     var fileName: String?
 
     func perform() async throws -> some IntentResult {
-        let encodedUrl = url.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? url
-        var urlString = "dmx://add?url=\(encodedUrl)"
-        if let name = fileName, !name.isEmpty,
-           let encodedName = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            urlString += "&name=\(encodedName)"
+        var components = URLComponents()
+        components.scheme = "dmx"
+        components.host = "add"
+        var queryItems = [URLQueryItem(name: "url", value: url)]
+        if let name = fileName, !name.isEmpty {
+            queryItems.append(URLQueryItem(name: "name", value: name))
         }
-        if let appURL = URL(string: urlString) {
+        components.queryItems = queryItems
+        if let appURL = components.url {
             await UIApplication.shared.open(appURL)
         }
         return .result()

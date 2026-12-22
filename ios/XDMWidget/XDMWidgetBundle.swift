@@ -21,7 +21,7 @@ struct XDMDownloadWidget: Widget {
         .configurationDisplayName("XDM Downloads")
         .description("Monitor your active/completed downloads, speed, and status.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
-        .contentMarginsDisabled() // We handle our own padding
+        .xdmContentMarginsDisabled()
     }
 }
 
@@ -30,15 +30,40 @@ struct XDMWidgetEntryView: View {
     var entry: XDMWidgetEntry
 
     var body: some View {
-        switch family {
-        case .systemSmall:
-            XDMSmallWidgetView(entry: entry)
-        case .systemMedium:
-            XDMMediumWidgetView(entry: entry)
-        case .systemLarge:
-            XDMWidgetLargeView(entry: entry)
-        default:
-            XDMSmallWidgetView(entry: entry)
+        Group {
+            switch family {
+            case .systemSmall:
+                XDMSmallWidgetView(entry: entry)
+            case .systemMedium:
+                XDMMediumWidgetView(entry: entry)
+            case .systemLarge:
+                XDMWidgetLargeView(entry: entry)
+            default:
+                XDMSmallWidgetView(entry: entry)
+            }
+        }
+        .xdmWidgetContainerBackground()
+    }
+}
+
+private extension WidgetConfiguration {
+    func xdmContentMarginsDisabled() -> some WidgetConfiguration {
+        if #available(iOS 17.0, *) {
+            return contentMarginsDisabled()
+        } else {
+            return self
+        }
+    }
+}
+
+private extension View {
+    func xdmWidgetContainerBackground() -> some View {
+        if #available(iOS 17.0, *) {
+            return containerBackground(for: .widget) {
+                Color(red: 0.06, green: 0.07, blue: 0.09)
+            }
+        } else {
+            return self
         }
     }
 }

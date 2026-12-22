@@ -129,13 +129,13 @@ class PowerMonitor {
 
   /// Thermal and battery-aware thread limiter.
   static int get maxAllowedThreads {
+    if (batterySaverMode == BatterySaverMode.aggressive) {
+      return 1;
+    }
     if (thermalThreadLimitingEnabled &&
         (_thermal == ThermalStatus.severe ||
             _thermal == ThermalStatus.critical)) {
       return kThermalLimitedMaxThreads;
-    }
-    if (batterySaverMode == BatterySaverMode.aggressive) {
-      return 1;
     }
     return 16;
   }

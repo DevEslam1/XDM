@@ -59,23 +59,29 @@ class ShareViewController: UIViewController {
     }
 
     private func openMainApp(with urlString: String) {
+        // Persist shared URL in App Group UserDefaults as a reliable fallback
+        UserDefaults(suiteName: "group.com.dmx.app")?.set(urlString, forKey: "xdm_pending_share_url")
+
         // FIX(A-10): Use URLComponents to build the URL safely with proper query encoding
         var components = URLComponents()
         components.scheme = "dmx"
         components.host   = "share"
         components.queryItems = [URLQueryItem(name: "url", value: urlString)]
-        guard let appURL = components.url else { close(); return }
-
-
-        var responder: UIResponder? = self
-        while responder != nil {
-            if let application = responder as? UIApplication {
-                application.open(appURL, options: [:], completionHandler: nil)
-                break
-            }
-            responder = responder?.next
+        guard let appURL = components.url else {
+            close()
+            return
         }
-        close()
+
+        guard let context = extensionContext else {
+            close()
+            return
+        }
+
+        context.open(appURL) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.close()
+            }
+        }
     }
 
     private func close() {

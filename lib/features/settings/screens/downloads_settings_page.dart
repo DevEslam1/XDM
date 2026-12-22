@@ -16,6 +16,9 @@ import '../widgets/settings_tiles.dart';
 class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
   const DownloadsSettingsPage({super.key});
 
+  /// Gates incomplete/unwired settings out of production UI until implemented.
+  static const bool kShowExperimentalSettings = false;
+
   static List<SettingSearchEntry> searchEntries(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isRtl = L10n.isRtl(context);
@@ -290,89 +293,91 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
           ),
         ),
       ),
-      SettingSearchEntry(
-        id: 'downloads.category_subfolders',
-        categoryTitle: catTitle,
-        categoryIndex: 1,
-        title: isRtl ? 'مجلدات فرعية حسب التصنيف' : 'Category Subfolders',
-        subtitle: isRtl
-            ? 'حفظ الملفات تلقائياً في مجلدات فرعية (Videos, Music, Documents...)'
-            : 'Automatically organize completed files into subfolders by category',
-        keywords: const [
-          'category',
-          'subfolder',
-          'folder',
-          'organize',
-          'storage'
-        ],
-        accentColor: accent,
-        builder: (ctx) => Consumer<SettingsProvider>(
-          builder: (ctx, s, _) => SwitchTile(
-            accentColor: accent,
-            title: isRtl ? 'مجلدات فرعية حسب التصنيف' : 'Category Subfolders',
-            subtitle: isRtl
-                ? 'حفظ الملفات تلقائياً في مجلدات فرعية (Videos, Music, Documents...)'
-                : 'Automatically organize completed files into subfolders by category',
-            value: s.categoryFolders,
-            onChanged: (val) => s.setCategoryFolders(val),
+      if (kShowExperimentalSettings) ...[
+        SettingSearchEntry(
+          id: 'downloads.category_subfolders',
+          categoryTitle: catTitle,
+          categoryIndex: 1,
+          title: isRtl ? 'مجلدات فرعية حسب التصنيف' : 'Category Subfolders',
+          subtitle: isRtl
+              ? 'حفظ الملفات تلقائياً في مجلدات فرعية (Videos, Music, Documents...)'
+              : 'Automatically organize completed files into subfolders by category',
+          keywords: const [
+            'category',
+            'subfolder',
+            'folder',
+            'organize',
+            'storage'
+          ],
+          accentColor: accent,
+          builder: (ctx) => Consumer<SettingsProvider>(
+            builder: (ctx, s, _) => SwitchTile(
+              accentColor: accent,
+              title: isRtl ? 'مجلدات فرعية حسب التصنيف' : 'Category Subfolders',
+              subtitle: isRtl
+                  ? 'حفظ الملفات تلقائياً في مجلدات فرعية (Videos, Music, Documents...)'
+                  : 'Automatically organize completed files into subfolders by category',
+              value: s.categoryFolders,
+              onChanged: (val) => s.setCategoryFolders(val),
+            ),
           ),
         ),
-      ),
-      SettingSearchEntry(
-        id: 'downloads.auto_cleanup_logs',
-        categoryTitle: catTitle,
-        categoryIndex: 1,
-        title: isRtl ? 'التنظيف التلقائي للسجلات' : 'Auto-cleanup Logs',
-        subtitle: isRtl
-            ? 'حذف السجلات القديمة تلقائياً'
-            : 'Automatically clean old history logs',
-        keywords: const ['cleanup', 'logs', 'history', 'retention', 'days'],
-        accentColor: accent,
-        builder: (ctx) => Consumer<SettingsProvider>(
-          builder: (ctx, s, _) => DropdownTile<int>(
-            accentColor: accent,
-            title: isRtl ? 'التنظيف التلقائي للسجلات' : 'Auto-cleanup Logs',
-            subtitle: s.cleanupDays == 0
-                ? (isRtl ? 'معطل' : 'Disabled (0 days)')
-                : '${s.cleanupDays} days',
-            value: s.cleanupDays,
-            items: const [0, 7, 30],
-            itemLabels: const {0: 'DISABLED', 7: '7 DAYS', 30: '30 DAYS'},
-            onChanged: (val) {
-              if (val != null) s.setCleanupDays(val);
-            },
+        SettingSearchEntry(
+          id: 'downloads.auto_cleanup_logs',
+          categoryTitle: catTitle,
+          categoryIndex: 1,
+          title: isRtl ? 'التنظيف التلقائي للسجلات' : 'Auto-cleanup Logs',
+          subtitle: isRtl
+              ? 'حذف السجلات القديمة تلقائياً'
+              : 'Automatically clean old history logs',
+          keywords: const ['cleanup', 'logs', 'history', 'retention', 'days'],
+          accentColor: accent,
+          builder: (ctx) => Consumer<SettingsProvider>(
+            builder: (ctx, s, _) => DropdownTile<int>(
+              accentColor: accent,
+              title: isRtl ? 'التنظيف التلقائي للسجلات' : 'Auto-cleanup Logs',
+              subtitle: s.cleanupDays == 0
+                  ? (isRtl ? 'معطل' : 'Disabled (0 days)')
+                  : '${s.cleanupDays} days',
+              value: s.cleanupDays,
+              items: const [0, 7, 30],
+              itemLabels: const {0: 'DISABLED', 7: '7 DAYS', 30: '30 DAYS'},
+              onChanged: (val) {
+                if (val != null) s.setCleanupDays(val);
+              },
+            ),
           ),
         ),
-      ),
-      SettingSearchEntry(
-        id: 'downloads.max_concurrent_files_per_torrent',
-        categoryTitle: catTitle,
-        categoryIndex: 1,
-        title: isRtl
-            ? 'أقصى ملفات متزامنة لكل تورنت'
-            : 'Max Concurrent Files Per Torrent',
-        subtitle: isRtl
-            ? 'حد الملفات المتزامنة في التورنت'
-            : 'Concurrent file limit per torrent',
-        keywords: const ['concurrent', 'files', 'torrent', 'storage'],
-        accentColor: accent,
-        builder: (ctx) => Consumer<SettingsProvider>(
-          builder: (ctx, s, _) => DropdownTile<int>(
-            accentColor: accent,
-            title: isRtl
-                ? 'أقصى ملفات متزامنة لكل تورنت'
-                : 'Max Concurrent Files Per Torrent',
-            subtitle: s.maxConcurrentFilesPerTorrent == 0
-                ? (isRtl ? 'غير محدود' : 'Unlimited (0)')
-                : '${s.maxConcurrentFilesPerTorrent} files',
-            value: s.maxConcurrentFilesPerTorrent,
-            items: const [0, 1, 2, 3, 5, 10],
-            onChanged: (val) {
-              if (val != null) s.setMaxConcurrentFilesPerTorrent(val);
-            },
+        SettingSearchEntry(
+          id: 'downloads.max_concurrent_files_per_torrent',
+          categoryTitle: catTitle,
+          categoryIndex: 1,
+          title: isRtl
+              ? 'أقصى ملفات متزامنة لكل تورنت'
+              : 'Max Concurrent Files Per Torrent',
+          subtitle: isRtl
+              ? 'حد الملفات المتزامنة في التورنت'
+              : 'Concurrent file limit per torrent',
+          keywords: const ['concurrent', 'files', 'torrent', 'storage'],
+          accentColor: accent,
+          builder: (ctx) => Consumer<SettingsProvider>(
+            builder: (ctx, s, _) => DropdownTile<int>(
+              accentColor: accent,
+              title: isRtl
+                  ? 'أقصى ملفات متزامنة لكل تورنت'
+                  : 'Max Concurrent Files Per Torrent',
+              subtitle: s.maxConcurrentFilesPerTorrent == 0
+                  ? (isRtl ? 'غير محدود' : 'Unlimited (0)')
+                  : '${s.maxConcurrentFilesPerTorrent} files',
+              value: s.maxConcurrentFilesPerTorrent,
+              items: const [0, 1, 2, 3, 5, 10],
+              onChanged: (val) {
+                if (val != null) s.setMaxConcurrentFilesPerTorrent(val);
+              },
+            ),
           ),
         ),
-      ),
+      ],
       SettingSearchEntry(
         id: 'downloads.browser_plugins',
         categoryTitle: catTitle,
@@ -626,56 +631,58 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
                       }
                     : null,
               ),
-              SwitchTile(
-                accentColor: accent,
-                title:
-                    isRtl ? 'مجلدات فرعية حسب التصنيف' : 'Category Subfolders',
-                subtitle: isRtl
-                    ? 'حفظ الملفات تلقائياً في مجلدات فرعية (Videos, Music, Documents...)'
-                    : 'Automatically organize completed files into subfolders by category',
-                value: settings.categoryFolders,
-                onChanged: (val) {
-                  settings.setCategoryFolders(val);
-                  triggerHaptic(settings);
-                },
-              ),
-              DropdownTile<int>(
-                accentColor: accent,
-                title: isRtl ? 'التنظيف التلقائي للسجلات' : 'Auto-cleanup Logs',
-                subtitle: settings.cleanupDays == 0
-                    ? (isRtl ? 'معطل' : 'Disabled (0 days)')
-                    : '${settings.cleanupDays} days',
-                value: settings.cleanupDays,
-                items: const [0, 7, 30],
-                itemLabels: const {
-                  0: 'DISABLED',
-                  7: '7 DAYS',
-                  30: '30 DAYS',
-                },
-                onChanged: (val) {
-                  if (val != null) {
-                    settings.setCleanupDays(val);
+              if (kShowExperimentalSettings) ...[
+                SwitchTile(
+                  accentColor: accent,
+                  title:
+                      isRtl ? 'مجلدات فرعية حسب التصنيف' : 'Category Subfolders',
+                  subtitle: isRtl
+                      ? 'حفظ الملفات تلقائياً في مجلدات فرعية (Videos, Music, Documents...)'
+                      : 'Automatically organize completed files into subfolders by category',
+                  value: settings.categoryFolders,
+                  onChanged: (val) {
+                    settings.setCategoryFolders(val);
                     triggerHaptic(settings);
-                  }
-                },
-              ),
-              DropdownTile<int>(
-                accentColor: accent,
-                title: isRtl
-                    ? 'أقصى ملفات متزامنة لكل تورنت'
-                    : 'Max Concurrent Files Per Torrent',
-                subtitle: settings.maxConcurrentFilesPerTorrent == 0
-                    ? (isRtl ? 'غير محدود' : 'Unlimited (0)')
-                    : '${settings.maxConcurrentFilesPerTorrent} files',
-                value: settings.maxConcurrentFilesPerTorrent,
-                items: const [0, 1, 2, 3, 5, 10],
-                onChanged: (val) {
-                  if (val != null) {
-                    settings.setMaxConcurrentFilesPerTorrent(val);
-                    triggerHaptic(settings);
-                  }
-                },
-              ),
+                  },
+                ),
+                DropdownTile<int>(
+                  accentColor: accent,
+                  title: isRtl ? 'التنظيف التلقائي للسجلات' : 'Auto-cleanup Logs',
+                  subtitle: settings.cleanupDays == 0
+                      ? (isRtl ? 'معطل' : 'Disabled (0 days)')
+                      : '${settings.cleanupDays} days',
+                  value: settings.cleanupDays,
+                  items: const [0, 7, 30],
+                  itemLabels: const {
+                    0: 'DISABLED',
+                    7: '7 DAYS',
+                    30: '30 DAYS',
+                  },
+                  onChanged: (val) {
+                    if (val != null) {
+                      settings.setCleanupDays(val);
+                      triggerHaptic(settings);
+                    }
+                  },
+                ),
+                DropdownTile<int>(
+                  accentColor: accent,
+                  title: isRtl
+                      ? 'أقصى ملفات متزامنة لكل تورنت'
+                      : 'Max Concurrent Files Per Torrent',
+                  subtitle: settings.maxConcurrentFilesPerTorrent == 0
+                      ? (isRtl ? 'غير محدود' : 'Unlimited (0)')
+                      : '${settings.maxConcurrentFilesPerTorrent} files',
+                  value: settings.maxConcurrentFilesPerTorrent,
+                  items: const [0, 1, 2, 3, 5, 10],
+                  onChanged: (val) {
+                    if (val != null) {
+                      settings.setMaxConcurrentFilesPerTorrent(val);
+                      triggerHaptic(settings);
+                    }
+                  },
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 16),

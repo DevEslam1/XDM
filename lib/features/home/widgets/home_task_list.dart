@@ -175,18 +175,38 @@ class HomeTaskList extends StatelessWidget {
         itemHeight: 110,
       );
     } else {
-      child = Selector<DownloadProvider, List<DownloadTask>>(
-        selector: (_, p) => p.filteredTasks,
+      child = Selector<DownloadProvider, ({
+        List<DownloadTask> tasks,
+        bool isSelectionMode,
+        int selectedCount,
+        int selectedHash,
+        bool isReconciling,
+      })>(
+        selector: (_, p) => (
+          tasks: p.filteredTasks,
+          isSelectionMode: p.isSelectionMode,
+          selectedCount: p.selectedTaskIds.length,
+          selectedHash: Object.hashAllUnordered(p.selectedTaskIds),
+          isReconciling: p.isReconciling,
+        ),
         shouldRebuild: (prev, next) {
-          if (prev.length != next.length) return true;
-          for (var i = 0; i < prev.length; i++) {
-            if (prev[i].id != next[i].id || prev[i].status != next[i].status) {
+          if (prev.isSelectionMode != next.isSelectionMode ||
+              prev.selectedCount != next.selectedCount ||
+              prev.selectedHash != next.selectedHash ||
+              prev.isReconciling != next.isReconciling) {
+            return true;
+          }
+          if (prev.tasks.length != next.tasks.length) return true;
+          for (var i = 0; i < prev.tasks.length; i++) {
+            if (prev.tasks[i].id != next.tasks[i].id ||
+                prev.tasks[i].status != next.tasks[i].status) {
               return true;
             }
           }
           return false;
         },
-        builder: (context, fullList, __) {
+        builder: (context, state, __) {
+          final fullList = state.tasks;
           final provider = context.read<DownloadProvider>();
           final displayTasks = fullList
               .where((task) => selectedTab == 0

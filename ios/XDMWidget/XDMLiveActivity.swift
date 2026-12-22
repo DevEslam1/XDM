@@ -9,6 +9,8 @@ struct XDMDownloadAttributes: ActivityAttributes {
         var progress: Double
         var speedBytesPerSec: Int64
         var etaSeconds: Int
+        var downloadedBytes: Int64?
+        var totalBytes: Int64?
     }
     var taskId: String
     var fileName: String // FIX(A-1): Add fileName field to XDMDownloadAttributes
@@ -26,7 +28,9 @@ class XDMLiveActivityManager {
             fileName: fileName,
             progress: 0,
             speedBytesPerSec: 0,
-            etaSeconds: 0
+            etaSeconds: 0,
+            downloadedBytes: 0,
+            totalBytes: 0
         )
 
         do {
@@ -41,16 +45,26 @@ class XDMLiveActivityManager {
         }
     }
 
-    func updateActivity(taskId: String, progress: Double, speed: Int64, eta: Int) {
+    func updateActivity(
+        taskId: String,
+        progress: Double,
+        speed: Int64,
+        eta: Int,
+        downloadedBytes: Int64? = nil,
+        totalBytes: Int64? = nil
+    ) {
         guard let activity = Activity<XDMDownloadAttributes>.activities.first(where: {
             $0.attributes.taskId == taskId
         }) else { return }
 
+        let clampedProgress = min(max(progress, 0.0), 1.0)
         let contentState = XDMDownloadAttributes.ContentState(
             fileName: activity.attributes.fileName, // FIX(A-1): Use real fileName from attributes instead of taskId
-            progress: progress,
+            progress: clampedProgress,
             speedBytesPerSec: speed,
-            etaSeconds: eta
+            etaSeconds: eta,
+            downloadedBytes: downloadedBytes,
+            totalBytes: totalBytes
         )
 
         Task {
@@ -76,6 +90,7 @@ class XDMLiveActivityManager {
 struct XDMLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: XDMDownloadAttributes.self) { context in
+            let progress = min(max(context.state.progress, 0.0), 1.0)
             // Lock Screen / Banner view
             VStack(spacing: 8) {
                 HStack {
@@ -84,7 +99,7 @@ struct XDMLiveActivityWidget: Widget {
                         Circle()
                             .stroke(Color.blue.opacity(0.2), lineWidth: 4)
                         Circle()
-                            .trim(from: 0, to: context.state.progress)
+                            .trim(from: 0, to: progress)
                             .stroke(
                                 AngularGradient(
                                     colors: [.blue.opacity(0.6), .blue],
@@ -96,7 +111,7 @@ struct XDMLiveActivityWidget: Widget {
                             )
                             .rotationEffect(.degrees(-90))
 
-                        Text("\(Int(context.state.progress * 100))%")
+                        Text("\(Int(progress * 100))%")
                             .font(.system(size: 10, weight: .black, design: .monospaced))
                             .foregroundStyle(.white)
                     }
@@ -127,9 +142,12 @@ struct XDMLiveActivityWidget: Widget {
 
                     // Downloaded / Total
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(formatSpeed(context.state.speedBytesPerSec))
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.green)
+                        Text(formatDownloadedTotal(
+                            downloaded: context.state.downloadedBytes,
+                            total: context.state.totalBytes
+                        ))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.green)
                     }
                 }
 
@@ -145,7 +163,7 @@ struct XDMLiveActivityWidget: Widget {
                                     endPoint: .trailing
                                 )
                             )
-                            .frame(width: geo.size.width * context.state.progress)
+                            .frame(width: geo.size.width * progress)
                     }
                 }
                 .frame(height: 4)
@@ -154,6 +172,7 @@ struct XDMLiveActivityWidget: Widget {
             .activityBackgroundTint(Color(red: 0.06, green: 0.07, blue: 0.09))
 
         } dynamicIsland: { context in
+            let progress = min(max(context.state.progress, 0.0), 1.0)
             DynamicIsland {
                 // Expanded view
                 DynamicIslandExpandedRegion(.leading) {
@@ -161,7 +180,7 @@ struct XDMLiveActivityWidget: Widget {
                         Circle()
                             .stroke(Color.blue.opacity(0.2), lineWidth: 3)
                         Circle()
-                            .trim(from: 0, to: context.state.progress)
+                            .trim(from: 0, to: progress)
                             .stroke(Color.blue, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                     }
@@ -187,7 +206,7 @@ struct XDMLiveActivityWidget: Widget {
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("\(Int(context.state.progress * 100))%")
+                    Text("\(Int(progress * 100))%")
                         .font(.system(size: 14, weight: .black, design: .monospaced))
                         .foregroundStyle(.blue)
                 }
@@ -199,7 +218,7 @@ struct XDMLiveActivityWidget: Widget {
                             Capsule().fill(Color.white.opacity(0.1))
                             Capsule()
                                 .fill(Color.blue)
-                                .frame(width: geo.size.width * context.state.progress)
+                                .frame(width: geo.size.width * progress)
                         }
                     }
                     .frame(height: 3)
@@ -212,7 +231,7 @@ struct XDMLiveActivityWidget: Widget {
                     Circle()
                         .stroke(Color.blue.opacity(0.3), lineWidth: 2)
                     Circle()
-                        .trim(from: 0, to: context.state.progress)
+                        .trim(from: 0, to: progress)
                         .stroke(Color.blue, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
@@ -220,7 +239,7 @@ struct XDMLiveActivityWidget: Widget {
             }
 
             compactTrailing: {
-                Text("\(Int(context.state.progress * 100))%")
+                Text("\(Int(progress * 100))%")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(.blue)
             }
@@ -230,7 +249,7 @@ struct XDMLiveActivityWidget: Widget {
                     Circle()
                         .fill(Color.blue.opacity(0.2))
                     Circle()
-                        .trim(from: 0, to: context.state.progress)
+                        .trim(from: 0, to: progress)
                         .stroke(Color.blue, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .frame(width: 16, height: 16)
@@ -242,5 +261,16 @@ struct XDMLiveActivityWidget: Widget {
 
     private func formatSpeed(_ bytes: Int64) -> String {
         XDMWidgetDataLoader.formatSpeed(bytes)
+    }
+
+    private func formatDownloadedTotal(downloaded: Int64?, total: Int64?) -> String {
+        let dl = max(downloaded ?? 0, 0)
+        let tot = max(total ?? 0, 0)
+        if tot > 0 {
+            return "\(XDMWidgetDataLoader.formatBytes(dl)) / \(XDMWidgetDataLoader.formatBytes(tot))"
+        } else if dl > 0 {
+            return XDMWidgetDataLoader.formatBytes(dl)
+        }
+        return "--"
     }
 }

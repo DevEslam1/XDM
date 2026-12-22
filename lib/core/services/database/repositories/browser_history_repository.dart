@@ -102,6 +102,7 @@ class BrowserHistoryRepository {
     Map<String, dynamic> entry, {
     bool immediate = false,
   }) async {
+    await SettingsProvider.instance.ensureLoaded();
     if (!SettingsProvider.instance.saveBrowserHistory) return 0;
     if (entry['isIncognito'] == true) return 0;
     final url = (entry['url'] as String? ?? '').trim();

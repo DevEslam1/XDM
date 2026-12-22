@@ -409,6 +409,7 @@ LazyDatabase _openConnection(String path,
     return NativeDatabase.createInBackground(
       file,
       setup: (database) {
+        database.execute('PRAGMA auto_vacuum=INCREMENTAL;');
         database.execute('PRAGMA journal_mode=WAL;');
         if (stateCriticalSynchronous) {
           database.execute('PRAGMA synchronous=FULL;');
@@ -611,6 +612,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {
+          await customStatement('PRAGMA auto_vacuum = INCREMENTAL;');
           await m.createAll();
           await customStatement(
               'CREATE INDEX idx_download_tasks_status ON download_tasks (status)');

@@ -312,6 +312,7 @@ class HiveMigrationService {
     }
 
     final tabs = <SavedBrowserTab>[];
+    final parsedValues = <dynamic>[];
     final failedItems = <dynamic>[];
     for (final key in box.keys) {
       final val = box.get(key);
@@ -331,6 +332,7 @@ class HiveMigrationService {
               faviconUrl: val['faviconUrl'] as String?,
             ),
           );
+          parsedValues.add(val);
         } catch (e) {
           failedItems.add(val);
         }
@@ -348,7 +350,7 @@ class HiveMigrationService {
           ),
         );
       } catch (e) {
-        failedItems.addAll(box.values);
+        failedItems.addAll(parsedValues);
       }
     }
     if (failedItems.isNotEmpty) {
@@ -407,7 +409,12 @@ class HiveMigrationService {
           ),
         );
       } catch (e) {
-        failedItems.addAll(box.values);
+        final existingFailed = Set<dynamic>.identity()..addAll(failedItems);
+        for (final value in box.values) {
+          if (!existingFailed.contains(value)) {
+            failedItems.add(value);
+          }
+        }
       }
     }
     if (failedItems.isNotEmpty) {

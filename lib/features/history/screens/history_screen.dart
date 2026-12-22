@@ -205,7 +205,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                   decoration: InputDecoration(
                                     isDense: true,
                                     hintText: L10n.of(
-                                        context, 'search_settings_hint'),
+                                        context, 'browser_search_history_hint'),
                                     hintStyle: TextStyle(
                                       color: mutedClr,
                                       fontSize: 12,

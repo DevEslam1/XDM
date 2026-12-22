@@ -112,6 +112,10 @@ class _TorrentPieceMapStripState extends State<TorrentPieceMapStrip> {
   @override
   void didUpdateWidget(covariant TorrentPieceMapStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.fallbackProgress == widget.fallbackProgress &&
+        listEquals(oldWidget.chunks, widget.chunks)) {
+      return;
+    }
     final next = TorrentPieceMapStrip.normalizeCells(
       widget.chunks,
       fallbackProgress: widget.fallbackProgress,
@@ -177,6 +181,7 @@ class TorrentPieceMapPainter extends CustomPainter {
     final fullPaint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
+    final partialPaint = Paint()..style = PaintingStyle.fill;
 
     for (var i = 0; i < count; i++) {
       final left = i * (cellWidth + gap);
@@ -189,9 +194,7 @@ class TorrentPieceMapPainter extends CustomPainter {
         canvas.drawRRect(rrect, emptyPaint);
       } else {
         canvas.drawRRect(rrect, emptyPaint);
-        final partialPaint = Paint()
-          ..color = color.withValues(alpha: 0.28 + 0.62 * v)
-          ..style = PaintingStyle.fill;
+        partialPaint.color = color.withValues(alpha: 0.28 + 0.62 * v);
         canvas.drawRRect(rrect, partialPaint);
       }
     }

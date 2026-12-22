@@ -36,16 +36,10 @@ mixin DownloadBackupMixin {
   // ---------------------------------------------------------------------------
   // Encryption helpers
   // ---------------------------------------------------------------------------
-  /// Derives a 256-bit key from [password] and [salt] using PBKDF2-HMAC-SHA256.
-  /// 100k iterations makes brute-force cost ~hours per guess instead of instant.
-  List<int> _deriveKey(String password, List<int> salt) {
-    final pbkdf2 = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
-      ..init(Pbkdf2Parameters(
-        Uint8List.fromList(salt),
-        100000,
-        32,
-      ));
-    return pbkdf2.process(Uint8List.fromList(utf8.encode(password)));
+  /// Derives a key of [keyLength] bytes from [password] and [salt] using
+  /// PBKDF2-HMAC-SHA256 (100k iterations).
+  List<int> _deriveKey(String password, List<int> salt, {int keyLength = 32}) {
+    return _deriveKeyStatic(password, salt, keyLength: keyLength);
   }
 
   List<int> _secureRandomBytes(int length) {
@@ -53,43 +47,81 @@ mixin DownloadBackupMixin {
     return List<int>.generate(length, (_) => rng.nextInt(256));
   }
 
-  /// Encrypts [jsonStr] as XDMCRYPT4 (AES-256-CBC + HMAC-SHA256,
-  /// PBKDF2-derived key with random per-backup salt):
+  /// Encrypts [jsonStr] as XDMCRYPT5 (AES-256-CBC + HMAC-SHA256 with separate
+  /// 32-byte encryption and MAC keys derived from a 64-byte PBKDF2-HMAC-SHA256
+  /// output and a random per-backup salt):
   ///
-  ///   [XDMCRYPT4][salt 16][iv 16][ciphertext][hmac 32]
-  ///
-  /// The salt is stored alongside the ciphertext so decryptBackup can
-  /// re-derive the same key.
+  ///   [XDMCRYPT5][salt 16][iv 16][ciphertext][hmac 32]
   String encryptBackup(String jsonStr, String password) {
     final salt = _secureRandomBytes(16);
-    final keyBytes = _deriveKey(password, salt);
-    final key = encrypt_lib.Key(Uint8List.fromList(keyBytes));
+    final keyMaterial = _deriveKey(password, salt, keyLength: 64);
+    final aesKeyBytes = keyMaterial.sublist(0, 32);
+    final macKeyBytes = keyMaterial.sublist(32, 64);
+    final key = encrypt_lib.Key(Uint8List.fromList(aesKeyBytes));
     final iv = encrypt_lib.IV.fromSecureRandom(16);
 
     final encrypter = encrypt_lib.Encrypter(encrypt_lib.AES(key));
     final encrypted = encrypter.encrypt(jsonStr, iv: iv);
 
-    final magic = utf8.encode('XDMCRYPT4');
+    final magic = utf8.encode('XDMCRYPT5');
     final payload = [...magic, ...salt, ...iv.bytes, ...encrypted.bytes];
-    final mac = Hmac(sha256, keyBytes).convert(payload).bytes;
+    final mac = Hmac(sha256, macKeyBytes).convert(payload).bytes;
     final finalBytes = [...payload, ...mac];
     return base64Encode(finalBytes);
   }
 
   String? decryptBackup(String encryptedBase64, String password) {
+    return _decryptBackupStatic(encryptedBase64, password);
+  }
+
+  static String? _decryptBackupStatic(String encryptedBase64, String password) {
     try {
       final bytes = base64Decode(encryptedBase64);
+      final v5Magic = utf8.encode('XDMCRYPT5');
+      if (_hasMagicStatic(bytes, v5Magic)) {
+        // XDMCRYPT5 (PBKDF2 64B split keys): [magic][salt 16][iv 16][ciphertext][hmac 32]
+        const minLen = 9 + 16 + 16 + 32; // magic(9) + salt + iv + hmac
+        if (bytes.length < minLen) return null;
+        final saltStart = v5Magic.length;
+        final ivStart = saltStart + 16;
+        final keyMaterial = _deriveKeyStatic(
+          password,
+          bytes.sublist(saltStart, ivStart),
+          keyLength: 64,
+        );
+        final aesKeyBytes = keyMaterial.sublist(0, 32);
+        final macKeyBytes = keyMaterial.sublist(32, 64);
+        final payload = bytes.sublist(0, bytes.length - 32);
+        final expectedMac = Hmac(sha256, macKeyBytes).convert(payload).bytes;
+        final actualMac = bytes.sublist(bytes.length - 32);
+        if (!_constantTimeEqualsStatic(expectedMac, actualMac)) return null;
+
+        final ivBytes = payload.sublist(ivStart, ivStart + 16);
+        final cipherBytes = payload.sublist(ivStart + 16);
+        final encrypter = encrypt_lib.Encrypter(encrypt_lib.AES(encrypt_lib.Key(
+          Uint8List.fromList(aesKeyBytes),
+        )));
+        final encrypted =
+            encrypt_lib.Encrypted(Uint8List.fromList(cipherBytes));
+        return encrypter.decrypt(
+          encrypted,
+          iv: encrypt_lib.IV(Uint8List.fromList(ivBytes)),
+        );
+      }
+
       final v4Magic = utf8.encode('XDMCRYPT4');
-      if (_hasMagic(bytes, v4Magic)) {
-        // XDMCRYPT4 (PBKDF2): [magic][salt 16][iv 16][ciphertext][hmac 32]
+      if (_hasMagicStatic(bytes, v4Magic)) {
+        // XDMCRYPT4 (PBKDF2 32B shared key, legacy compat): [magic][salt 16][iv 16][ciphertext][hmac 32]
+        const minLen = 9 + 16 + 16 + 32; // magic(9) + salt + iv + hmac
+        if (bytes.length < minLen) return null;
         final saltStart = v4Magic.length;
         final ivStart = saltStart + 16;
         final keyBytes =
-            _deriveKey(password, bytes.sublist(saltStart, ivStart));
+            _deriveKeyStatic(password, bytes.sublist(saltStart, ivStart));
         final payload = bytes.sublist(0, bytes.length - 32);
         final expectedMac = Hmac(sha256, keyBytes).convert(payload).bytes;
         final actualMac = bytes.sublist(bytes.length - 32);
-        if (!_constantTimeEquals(expectedMac, actualMac)) return null;
+        if (!_constantTimeEqualsStatic(expectedMac, actualMac)) return null;
 
         final ivBytes = payload.sublist(ivStart, ivStart + 16);
         final cipherBytes = payload.sublist(ivStart + 16);
@@ -106,7 +138,7 @@ mixin DownloadBackupMixin {
 
       final authenticatedMagic = utf8.encode('XDMCRYPT3');
       final isAuthenticated = bytes.length >= authenticatedMagic.length &&
-          _hasMagic(bytes, authenticatedMagic);
+          _hasMagicStatic(bytes, authenticatedMagic);
       final legacyMagic = utf8.encode('XDMCRYPT');
 
       bool isLegacy = !isAuthenticated && bytes.length >= legacyMagic.length;
@@ -128,7 +160,7 @@ mixin DownloadBackupMixin {
 
       final magic = utf8.encode('XDMCRYPT2');
       if (!isAuthenticated && bytes.length < magic.length + 16) return null;
-      if (!isAuthenticated && !_hasMagic(bytes, magic)) return null;
+      if (!isAuthenticated && !_hasMagicStatic(bytes, magic)) return null;
 
       if (isAuthenticated) {
         if (bytes.length < authenticatedMagic.length + 16 + 32) return null;
@@ -140,7 +172,7 @@ mixin DownloadBackupMixin {
         final keyBytes = sha256.convert(utf8.encode(password)).bytes;
         final expectedMac = Hmac(sha256, keyBytes).convert(payload).bytes;
         final actualMac = bytes.sublist(bytes.length - 32);
-        if (!_constantTimeEquals(expectedMac, actualMac)) return null;
+        if (!_constantTimeEqualsStatic(expectedMac, actualMac)) return null;
       }
 
       final header = isAuthenticated ? authenticatedMagic : magic;
@@ -161,7 +193,21 @@ mixin DownloadBackupMixin {
     }
   }
 
-  bool _hasMagic(List<int> bytes, List<int> magic) {
+  static List<int> _deriveKeyStatic(
+    String password,
+    List<int> salt, {
+    int keyLength = 32,
+  }) {
+    final pbkdf2 = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
+      ..init(Pbkdf2Parameters(
+        Uint8List.fromList(salt),
+        100000,
+        keyLength,
+      ));
+    return pbkdf2.process(Uint8List.fromList(utf8.encode(password)));
+  }
+
+  static bool _hasMagicStatic(List<int> bytes, List<int> magic) {
     if (bytes.length < magic.length) return false;
     for (var i = 0; i < magic.length; i++) {
       if (bytes[i] != magic[i]) return false;
@@ -169,7 +215,7 @@ mixin DownloadBackupMixin {
     return true;
   }
 
-  bool _constantTimeEquals(List<int> left, List<int> right) {
+  static bool _constantTimeEqualsStatic(List<int> left, List<int> right) {
     if (left.length != right.length) return false;
     var difference = 0;
     for (var i = 0; i < left.length; i++) {
@@ -232,7 +278,10 @@ mixin DownloadBackupMixin {
         if (password == null || password.isEmpty) {
           return false;
         }
-        final decrypted = decryptBackup(jsonStr, password);
+        final decrypted = await compute(
+          _decryptBackupIsolate,
+          (jsonStr, password),
+        );
         if (decrypted == null) {
           return false;
         }
@@ -329,8 +378,8 @@ mixin DownloadBackupMixin {
             ..clear()
             ..addAll(newTasks);
 
-          for (final id in toRemoveIds) {
-            await providerDatabaseService.deleteTask(id);
+          if (toRemoveIds.isNotEmpty) {
+            await providerDatabaseService.deleteTasks(toRemoveIds);
           }
         } else {
           final existingIds = providerTasks.map((t) => t.id).toSet();
@@ -348,8 +397,8 @@ mixin DownloadBackupMixin {
         // If importing empty list with replace=true
         final oldTaskIds = providerTasks.map((t) => t.id).toList();
         providerTasks.clear();
-        for (final id in oldTaskIds) {
-          await providerDatabaseService.deleteTask(id);
+        if (oldTaskIds.isNotEmpty) {
+          await providerDatabaseService.deleteTasks(oldTaskIds);
         }
         filteredTasksDirty = true;
         notifyListeners();
@@ -502,4 +551,8 @@ mixin DownloadBackupMixin {
       return 0;
     }
   }
+}
+
+String? _decryptBackupIsolate((String, String) args) {
+  return DownloadBackupMixin._decryptBackupStatic(args.$1, args.$2);
 }

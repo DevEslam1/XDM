@@ -198,7 +198,7 @@ class FFmpegMuxService {
       case MergeStrategy.hwReencode:
         final videoCodec = Platform.isAndroid
             ? 'h264_mediacodec'
-            : Platform.isMacOS
+            : (Platform.isMacOS || Platform.isIOS)
                 ? 'h264_videotoolbox'
                 : 'libx264';
         final isHwEncoder = videoCodec != 'libx264';

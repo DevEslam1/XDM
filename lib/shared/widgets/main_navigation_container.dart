@@ -19,8 +19,6 @@ import '../../core/services/power_monitor.dart';
 import '../../core/services/share_service.dart';
 import '../../core/services/share_url_handler.dart';
 import '../../core/services/single_instance_service.dart';
-import '../../core/services/torrent_resume_store.dart';
-import '../../core/services/torrent_service.dart';
 import '../../core/services/update_service.dart';
 import '../../core/utils/responsive.dart';
 import '../../features/browser/screens/browser_screen.dart';
@@ -151,9 +149,6 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
       _checkClipboard();
       _showAppLockIfNeeded();
     }
-    if (state == AppLifecycleState.paused) {
-      _saveTorrentResumeStateWithTimeout();
-    }
   }
 
   Future<void> _showAppLockIfNeeded() async {
@@ -167,23 +162,6 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
       ),
     );
     _lockScreenVisible = false;
-  }
-
-  Future<void> _saveTorrentResumeStateWithTimeout() async {
-    try {
-      await Future.any([
-        TorrentResumeStore.saveAll(
-          TorrentService.activeTorrentIds,
-          TorrentService.resumeBlobFor,
-        ),
-        Future.delayed(const Duration(seconds: 3)),
-      ]);
-    } catch (e) {
-      LoggingService.logger('MainNavigationContainer').warning(
-        '[MainNavigationContainer] saving torrent resume state failed',
-        e,
-      );
-    }
   }
 
   void _onUrlReceived(String url, {bool isShareLaunch = false}) {
@@ -281,7 +259,14 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
                     () {
                   AddDownloadDialog.show(context);
                 },
+                const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () {
+                  AddDownloadDialog.show(context);
+                },
                 const SingleActivator(LogicalKeyboardKey.digit1, control: true):
+                    () {
+                  context.read<DownloadProvider>().setActiveTabIndex(0);
+                },
+                const SingleActivator(LogicalKeyboardKey.digit1, meta: true):
                     () {
                   context.read<DownloadProvider>().setActiveTabIndex(0);
                 },
@@ -289,7 +274,15 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
                     () {
                   context.read<DownloadProvider>().setActiveTabIndex(1);
                 },
+                const SingleActivator(LogicalKeyboardKey.digit2, meta: true):
+                    () {
+                  context.read<DownloadProvider>().setActiveTabIndex(1);
+                },
                 const SingleActivator(LogicalKeyboardKey.digit3, control: true):
+                    () {
+                  context.read<DownloadProvider>().setActiveTabIndex(2);
+                },
+                const SingleActivator(LogicalKeyboardKey.digit3, meta: true):
                     () {
                   context.read<DownloadProvider>().setActiveTabIndex(2);
                 },
@@ -305,7 +298,7 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
             );
 
             return PopScope(
-              canPop: false,
+              canPop: currentIndex == 0,
               onPopInvokedWithResult: (didPop, result) async {
                 if (didPop) return;
                 if (currentIndex != 0) {

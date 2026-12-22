@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -12,6 +14,7 @@ import '../../../shared/widgets/dmx_backdrop_filter.dart';
 import '../../../shared/widgets/geometric_grid_background.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
 import '../../settings/provider/settings_provider.dart';
+import '../../../shared/widgets/main_navigation_container.dart';
 import 'permission_request_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -105,8 +108,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<SettingsProvider>();
-    final isDark = settings.isDarkMode;
+    final isDark =
+        context.select<SettingsProvider, bool>((s) => s.isDarkMode);
+    final settings = context.read<SettingsProvider>();
     final reduceMotion = DmxMotion.shouldReduceMotion(context);
     if (reduceMotion != _reduceMotion) {
       _reduceMotion = reduceMotion;
@@ -356,7 +360,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   if (mounted) {
                     Navigator.of(context).pushReplacement(
                       MaterialPageRoute(
-                        builder: (_) => const PermissionRequestScreen(),
+                        builder: (_) => (!kIsWeb && Platform.isAndroid)
+                            ? const PermissionRequestScreen()
+                            : const MainNavigationContainer(),
                       ),
                     );
                   }
@@ -519,7 +525,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       if (mounted) {
                         Navigator.of(context).pushReplacement(
                           MaterialPageRoute(
-                            builder: (_) => const PermissionRequestScreen(),
+                            builder: (_) => (!kIsWeb && Platform.isAndroid)
+                                ? const PermissionRequestScreen()
+                                : const MainNavigationContainer(),
                           ),
                         );
                       }
@@ -1963,8 +1971,17 @@ class _QuickSetupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<SettingsProvider>();
-    final isDark = settings.isDarkMode;
+    final setup = context.select<SettingsProvider,
+        ({bool isDarkMode, String languageCode, String themeMode, bool classicUi})>(
+      (s) => (
+        isDarkMode: s.isDarkMode,
+        languageCode: s.languageCode,
+        themeMode: s.themeMode,
+        classicUi: s.classicUi,
+      ),
+    );
+    final settings = context.read<SettingsProvider>();
+    final isDark = setup.isDarkMode;
     final labelClr =
         isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary;
 
@@ -1986,7 +2003,7 @@ class _QuickSetupCard extends StatelessWidget {
               _SegmentedSelector(
                 accent: accentColor,
                 isDark: isDark,
-                selectedValue: settings.languageCode,
+                selectedValue: setup.languageCode,
                 options: const [
                   _SegmentOption(value: 'en', label: 'English'),
                   _SegmentOption(value: 'ar', label: 'العربية'),
@@ -2003,7 +2020,7 @@ class _QuickSetupCard extends StatelessWidget {
               _SegmentedSelector(
                 accent: accentColor,
                 isDark: isDark,
-                selectedValue: settings.themeMode,
+                selectedValue: setup.themeMode,
                 options: [
                   _SegmentOption(
                     value: 'light',
@@ -2038,7 +2055,7 @@ class _QuickSetupCard extends StatelessWidget {
               _SegmentedSelector(
                 accent: accentColor,
                 isDark: isDark,
-                selectedValue: settings.classicUi ? 'classic' : 'modern',
+                selectedValue: setup.classicUi ? 'classic' : 'modern',
                 options: [
                   _SegmentOption(
                     value: 'modern',

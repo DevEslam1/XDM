@@ -154,7 +154,7 @@ class FrameWatchdog {
     }
     for (final t in timings) {
       _total++;
-      if (t.totalSpan.inMilliseconds > _budgetMs) _dropped++;
+      if (t.totalSpan.inMicroseconds > _budgetMs * 1000) _dropped++;
     }
 
     final elapsed = DateTime.now().difference(_windowStart);

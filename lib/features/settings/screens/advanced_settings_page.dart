@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -140,8 +142,9 @@ class AdvancedSettingsPage extends StatefulWidget {
           ),
         ),
       ),
-      SettingSearchEntry(
-        id: 'advanced.use_local_yt_fallback',
+      if (!kIsWeb && Platform.isAndroid)
+        SettingSearchEntry(
+          id: 'advanced.use_local_yt_fallback',
         categoryTitle: catTitle,
         categoryIndex: 4,
         title: L10n.of(context, 'settings_use_local_yt_fallback'),
@@ -610,17 +613,18 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                   onChanged: (val) => _onBackendUrlChanged(val, settings),
                 ),
               ],
-              SwitchTile(
-                accentColor: accent,
-                title: L10n.of(context, 'settings_use_local_yt_fallback'),
-                subtitle:
-                    L10n.of(context, 'settings_use_local_yt_fallback_sub'),
-                value: settings.useLocalYtFallback,
-                onChanged: (val) {
-                  settings.setUseLocalYtFallback(val);
-                  triggerHaptic(settings);
-                },
-              ),
+              if (!kIsWeb && Platform.isAndroid)
+                SwitchTile(
+                  accentColor: accent,
+                  title: L10n.of(context, 'settings_use_local_yt_fallback'),
+                  subtitle:
+                      L10n.of(context, 'settings_use_local_yt_fallback_sub'),
+                  value: settings.useLocalYtFallback,
+                  onChanged: (val) {
+                    settings.setUseLocalYtFallback(val);
+                    triggerHaptic(settings);
+                  },
+                ),
               SwitchTile(
                 accentColor: accent,
                 title: isRtl

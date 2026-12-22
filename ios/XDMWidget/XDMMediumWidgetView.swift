@@ -230,6 +230,17 @@ struct MediumTaskRow: View {
     }
 }
 
+// MARK: - Safe URL Helper
+
+private func safeWidgetURL(raw: String) -> URL? {
+    URL(string: raw)
+}
+
+private func safeTaskURL(action: String, taskId: String) -> URL? {
+    let encodedId = taskId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? taskId
+    return URL(string: "dmx://\(action)/\(encodedId)")
+}
+
 // MARK: - Tab Pill
 
 struct TabPill: View {
@@ -238,19 +249,27 @@ struct TabPill: View {
     let color: Color
     let url: String
 
+    private var pillContent: some View {
+        Text(label)
+            .font(.system(size: 8, weight: .bold))
+            .foregroundStyle(isActive ? color : .gray)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(isActive ? color.opacity(0.15) : Color.white.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7)
+                    .stroke(isActive ? color.opacity(0.4) : Color.white.opacity(0.08), lineWidth: 0.6)
+            )
+    }
+
     var body: some View {
-        Link(destination: URL(string: url)!) {
-            Text(label)
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(isActive ? color : .gray)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(isActive ? color.opacity(0.15) : Color.white.opacity(0.04))
-                .clipShape(RoundedRectangle(cornerRadius: 7))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7)
-                        .stroke(isActive ? color.opacity(0.4) : Color.white.opacity(0.08), lineWidth: 0.6)
-                )
+        if let destination = safeWidgetURL(raw: url) {
+            Link(destination: destination) {
+                pillContent
+            }
+        } else {
+            pillContent
         }
     }
 }
@@ -265,48 +284,38 @@ struct TaskActionButton: View {
 
     var body: some View {
         let isSmall = size == .small
-        let iconSize: CGFloat = isSmall ? 9 : 11
-        let padding: CGFloat = isSmall ? 5 : 7
+        let iconSize: CGFloat = isSmall ? 10 : 12
+        let padding: CGFloat = isSmall ? 6 : 8
+        let hitTarget: CGFloat = max(padding * 2 + iconSize, 36)
 
-        if task.isCompleted {
-            Link(destination: URL(string: "dmx://open/\(task.id)")!) {
-                Image(systemName: "folder")
-                    .font(.system(size: iconSize, weight: .bold))
-                    .foregroundStyle(.green)
-                    .frame(width: padding * 2 + iconSize, height: padding * 2 + iconSize)
-                    .background(Color.green.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: isSmall ? 6 : 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: isSmall ? 6 : 8)
-                            .stroke(Color.green.opacity(0.3), lineWidth: 0.5)
-                    )
+        let (action, iconName, tintColor): (String, String, Color) = {
+            if task.isCompleted {
+                return ("open", "folder", .green)
+            } else if task.status == "downloading" || task.status == "queued" {
+                return ("toggle", "pause.fill", .blue)
+            } else {
+                return ("toggle", "play.fill", .green)
             }
-        } else if task.status == "downloading" || task.status == "queued" {
-            Link(destination: URL(string: "dmx://toggle/\(task.id)")!) {
-                Image(systemName: "pause.fill")
-                    .font(.system(size: iconSize, weight: .bold))
-                    .foregroundStyle(.blue)
-                    .frame(width: padding * 2 + iconSize, height: padding * 2 + iconSize)
-                    .background(Color.blue.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: isSmall ? 6 : 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: isSmall ? 6 : 8)
-                            .stroke(Color.blue.opacity(0.3), lineWidth: 0.5)
-                    )
+        }()
+
+        let buttonContent = Image(systemName: iconName)
+            .font(.system(size: iconSize, weight: .bold))
+            .foregroundStyle(tintColor)
+            .frame(width: hitTarget, height: hitTarget)
+            .background(tintColor.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: isSmall ? 6 : 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: isSmall ? 6 : 8)
+                    .stroke(tintColor.opacity(0.3), lineWidth: 0.5)
+            )
+            .contentShape(Rectangle())
+
+        if let destination = safeTaskURL(action: action, taskId: task.id) {
+            Link(destination: destination) {
+                buttonContent
             }
         } else {
-            Link(destination: URL(string: "dmx://toggle/\(task.id)")!) {
-                Image(systemName: "play.fill")
-                    .font(.system(size: iconSize, weight: .bold))
-                    .foregroundStyle(.green)
-                    .frame(width: padding * 2 + iconSize, height: padding * 2 + iconSize)
-                    .background(Color.green.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: isSmall ? 6 : 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: isSmall ? 6 : 8)
-                            .stroke(Color.green.opacity(0.3), lineWidth: 0.5)
-                    )
-            }
+            buttonContent
         }
     }
 }

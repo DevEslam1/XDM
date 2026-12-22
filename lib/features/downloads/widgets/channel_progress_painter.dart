@@ -67,6 +67,10 @@ class ChannelProgressPainter extends CustomPainter {
       final highlightPaint = Paint()
         ..color = AppTheme.textPrimary.withValues(alpha: isDark ? 0.16 : 0.24)
         ..style = PaintingStyle.fill;
+      final stripePaint = Paint()
+        ..color = accent.withValues(alpha: 0.34)
+        ..style = PaintingStyle.fill;
+      final activePaint = Paint()..style = PaintingStyle.fill;
 
       for (int i = 0; i < count; i++) {
         final chunk = chunkDetails[i];
@@ -78,9 +82,6 @@ class ChannelProgressPainter extends CustomPainter {
         canvas.drawRRect(segmentRRect, trackPaint);
 
         if (chunk.isIndeterminate) {
-          final stripePaint = Paint()
-            ..color = accent.withValues(alpha: 0.34)
-            ..style = PaintingStyle.fill;
           canvas.save();
           canvas.clipRRect(segmentRRect);
           const stripeWidth = 4.0;
@@ -110,14 +111,12 @@ class ChannelProgressPainter extends CustomPainter {
             canvas.drawRRect(fillRRect, completePaint);
           } else {
             // Active chunk: subtle directional gradient for live motion feel
-            final activePaint = Paint()
-              ..shader = LinearGradient(
-                colors: [
-                  accent.withValues(alpha: 0.72),
-                  accent,
-                ],
-              ).createShader(fillRect)
-              ..style = PaintingStyle.fill;
+            activePaint.shader = LinearGradient(
+              colors: [
+                accent.withValues(alpha: 0.72),
+                accent,
+              ],
+            ).createShader(fillRect);
             canvas.drawRRect(fillRRect, activePaint);
 
             // Crisp leading glint on active segment
@@ -262,19 +261,17 @@ class IsolatedProgressBar extends StatelessWidget {
             child: child,
           );
         },
-        child: RepaintBoundary(
-          child: SizedBox(
-            height: height,
-            width: double.infinity,
-            child: ExcludeSemantics(
-              child: CustomPaint(
-                painter: ChannelProgressPainter(
-                  progress: progress,
-                  isDark: isDark,
-                  isTorrent: isTorrent,
-                  chunkFingerprint: chunkFingerprint,
-                  color: color,
-                ),
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: ExcludeSemantics(
+            child: CustomPaint(
+              painter: ChannelProgressPainter(
+                progress: progress,
+                isDark: isDark,
+                isTorrent: isTorrent,
+                chunkFingerprint: chunkFingerprint,
+                color: color,
               ),
             ),
           ),

@@ -40,7 +40,9 @@ class MainActivity : FlutterActivity() {
 
     private var widgetBridgeChannel: MethodChannel? = null
     private var powerChannel: MethodChannel? = null
-    private var pendingDeepLink: String? = null
+    private val pendingDeepLinks = ArrayDeque<String>()
+    private var isForwardingDeepLink = false
+    private var isScreenReceiverRegistered = false
     private var forwardAttempts = 0
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -58,9 +60,13 @@ class MainActivity : FlutterActivity() {
         backgroundExecutor.shutdownNow()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        try {
-            unregisterReceiver(screenReceiver)
-        } catch (_: Exception) {}
+        if (isScreenReceiverRegistered) {
+            try {
+                unregisterReceiver(screenReceiver)
+            } catch (_: Exception) {} finally {
+                isScreenReceiverRegistered = false
+            }
+        }
         powerChannel?.setMethodCallHandler(null)
         powerChannel = null
         widgetBridgeChannel?.setMethodCallHandler(null)
@@ -148,35 +154,57 @@ class MainActivity : FlutterActivity() {
             return
         }
 
-        if (widgetBridgeChannel != null && pendingDeepLink == null) {
-            forwardDeepLink(url)
-        } else {
-            pendingDeepLink = url
+        pendingDeepLinks.addLast(url)
+        if (widgetBridgeChannel != null && !isForwardingDeepLink) {
+            forwardNextDeepLink()
         }
     }
 
-    private fun forwardDeepLink(url: String) {
+    private fun forwardNextDeepLink() {
         val channel = widgetBridgeChannel ?: return
+        val url = pendingDeepLinks.firstOrNull() ?: run {
+            isForwardingDeepLink = false
+            return
+        }
+        isForwardingDeepLink = true
         channel.invokeMethod("onOpenUrl", url, object : MethodChannel.Result {
             override fun success(result: Any?) {
-                pendingDeepLink = null
+                if (pendingDeepLinks.firstOrNull() == url) {
+                    pendingDeepLinks.removeFirst()
+                }
                 forwardAttempts = 0
+                isForwardingDeepLink = false
+                if (pendingDeepLinks.isNotEmpty()) {
+                    forwardNextDeepLink()
+                }
             }
 
             override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
                 // Flutter side has not registered its handler yet — retry shortly.
                 if (forwardAttempts < 20) {
                     forwardAttempts++
-                    mainHandler.postDelayed({ forwardDeepLink(url) }, 250)
+                    mainHandler.postDelayed({ forwardNextDeepLink() }, 250)
                 } else {
-                    pendingDeepLink = null
+                    if (pendingDeepLinks.firstOrNull() == url) {
+                        pendingDeepLinks.removeFirst()
+                    }
                     forwardAttempts = 0
+                    isForwardingDeepLink = false
+                    if (pendingDeepLinks.isNotEmpty()) {
+                        forwardNextDeepLink()
+                    }
                 }
             }
 
             override fun notImplemented() {
-                pendingDeepLink = null
+                if (pendingDeepLinks.firstOrNull() == url) {
+                    pendingDeepLinks.removeFirst()
+                }
                 forwardAttempts = 0
+                isForwardingDeepLink = false
+                if (pendingDeepLinks.isNotEmpty()) {
+                    forwardNextDeepLink()
+                }
             }
         })
     }
@@ -436,13 +464,16 @@ class MainActivity : FlutterActivity() {
         }
         val pChan = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.dmx.app/power")
         powerChannel = pChan
-        try {
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-            }
-            registerReceiver(screenReceiver, filter)
-        } catch (_: Exception) {}
+        if (!isScreenReceiverRegistered) {
+            try {
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                }
+                registerReceiver(screenReceiver, filter)
+                isScreenReceiverRegistered = true
+            } catch (_: Exception) {}
+        }
 
         pChan.setMethodCallHandler { call, result ->
             when (call.method) {

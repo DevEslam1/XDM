@@ -151,6 +151,13 @@ class DatabaseService {
     return tasks;
   }
 
+  static String _escapeLike(String input) {
+    return input
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
+  }
+
   /// Paginated load of download tasks (DB-02 / Fix 6).
   Future<List<DownloadTask>> loadTasksPage({
     int limit = 50,
@@ -167,8 +174,11 @@ class DatabaseService {
       query = query..where((t) => t.category.equals(category));
     }
     if (search != null && search.trim().isNotEmpty) {
-      final term = '%${search.trim()}%';
-      query = query..where((t) => t.fileName.like(term) | t.url.like(term));
+      final term = '%${_escapeLike(search.trim())}%';
+      query = query
+        ..where((t) =>
+            t.fileName.like(term, escapeChar: r'\') |
+            t.url.like(term, escapeChar: r'\'));
     }
     query = query
       ..orderBy([(t) => drift.OrderingTerm.desc(t.createdAt)])
@@ -204,10 +214,10 @@ class DatabaseService {
       query = query..where(_db.downloadTasks.category.equals(category));
     }
     if (search != null && search.trim().isNotEmpty) {
-      final term = '%${search.trim()}%';
+      final term = '%${_escapeLike(search.trim())}%';
       query = query
-        ..where(_db.downloadTasks.fileName.like(term) |
-            _db.downloadTasks.url.like(term));
+        ..where(_db.downloadTasks.fileName.like(term, escapeChar: r'\') |
+            _db.downloadTasks.url.like(term, escapeChar: r'\'));
     }
     final result = await query.getSingle();
     return result.read(countExp) ?? 0;
@@ -346,7 +356,9 @@ class DatabaseService {
   }
 
   Future<void> saveTask(DownloadTask task) async {
-    _pendingProgressSaves.remove(task.id);
+    await _pendingSavesLock.synchronized(() {
+      _pendingProgressSaves.remove(task.id);
+    });
     if (!_dbCircuit.allowRequest()) {
       _log.warning(
           'saveTask rejected by database circuit breaker for task ${task.id}');

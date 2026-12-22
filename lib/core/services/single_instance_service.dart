@@ -168,9 +168,7 @@ class SingleInstanceService {
     _serverSubscription = _server?.listen((HttpRequest request) async {
       try {
         final tokenHeader = request.headers.value('X-DMX-Auth-Token');
-        final tokenParam = request.uri.queryParameters['token'];
-        final token = tokenHeader ?? tokenParam;
-        if (token == null || !timingSafeEqual(token, _securityToken!)) {
+        if (tokenHeader == null || !timingSafeEqual(tokenHeader, _securityToken!)) {
           request.response.statusCode = HttpStatus.forbidden;
           await request.response.close();
           return;
@@ -178,8 +176,7 @@ class SingleInstanceService {
 
         final urlParam = request.uri.queryParameters['url'];
         if (urlParam != null && urlParam.trim().isNotEmpty) {
-          final decoded = Uri.decodeComponent(urlParam.trim());
-          _onUrlListener?.call(decoded);
+          _onUrlListener?.call(urlParam.trim());
         }
 
         request.response.statusCode = HttpStatus.ok;
@@ -215,32 +212,36 @@ class SingleInstanceService {
     );
   }
 
-  // FIX-S4: Atomic token file with exclusive file lock
+  // FIX-S4: Atomic token file write via temp file + rename so readers never
+  // observe a truncated file.
   Future<void> _writeTokenFileWithLock() async {
     if (_disposed || _securityToken == null) return;
     try {
       await _ensureTokenDirectory();
       final file = _tokenFile;
+      final tmpFile = File('${file.path}.tmp.$pid');
       final contents =
           '$_securityToken\n${_server?.port ?? _port}\n${_clock().millisecondsSinceEpoch}';
 
-      final raf = await file.open(mode: FileMode.write);
-      var locked = false;
+      final raf = await tmpFile.open(mode: FileMode.write);
       try {
-        await raf.lock(FileLock.exclusive);
-        locked = true;
         await raf.writeString(contents);
         await raf.flush();
       } finally {
-        if (locked) {
-          try {
-            await raf.unlock();
-          } catch (_) {}
-        }
         await raf.close();
       }
+
+      if (Platform.isLinux || Platform.isMacOS) {
+        try {
+          await Process.run('chmod', ['600', tmpFile.path]);
+        } catch (e) {
+          _log.info('[SingleInstanceService] chmod on token file skipped: $e');
+        }
+      }
+
+      await tmpFile.rename(file.path);
     } catch (e) {
-      _log.warning('Atomic write with lock failed: $e');
+      _log.warning('Atomic write failed: $e');
     }
   }
 

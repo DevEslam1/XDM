@@ -2,6 +2,9 @@ import Flutter
 import UIKit
 import UserNotifications
 import BackgroundTasks
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -176,6 +179,247 @@ import BackgroundTasks
           }
         }
       }
+
+      if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "XDMThermalChannel")?.messenger() {
+        let thermalChannel = FlutterMethodChannel(
+          name: "com.dmx.app/thermal",
+          binaryMessenger: messenger
+        )
+        thermalChannel.setMethodCallHandler { call, result in
+          switch call.method {
+          case "getThermalStatus":
+            result(ProcessInfo.processInfo.thermalState.rawValue)
+          default:
+            result(FlutterMethodNotImplemented)
+          }
+        }
+      }
+
+      if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "XDMPowerChannel")?.messenger() {
+        let powerChannel = FlutterMethodChannel(
+          name: "com.dmx.app/power",
+          binaryMessenger: messenger
+        )
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        powerChannel.setMethodCallHandler { call, result in
+          switch call.method {
+          case "isLowPowerModeEnabled", "isLowPowerMode":
+            result(ProcessInfo.processInfo.isLowPowerModeEnabled)
+          case "getBatteryLevel":
+            result(UIDevice.current.batteryLevel)
+          case "getBatteryState":
+            let state: String
+            switch UIDevice.current.batteryState {
+            case .charging: state = "charging"
+            case .full: state = "full"
+            case .unplugged: state = "unplugged"
+            default: state = "unknown"
+            }
+            result(state)
+          case "isScreenOn":
+            result(UIApplication.shared.applicationState == .active)
+          case "getPowerInfo":
+            let state: String
+            switch UIDevice.current.batteryState {
+            case .charging: state = "charging"
+            case .full: state = "full"
+            case .unplugged: state = "unplugged"
+            default: state = "unknown"
+            }
+            result([
+              "isLowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled,
+              "batteryLevel": UIDevice.current.batteryLevel,
+              "batteryState": state
+            ])
+          default:
+            result(FlutterMethodNotImplemented)
+          }
+        }
+      }
+
+      if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "XDMDeviceChannel")?.messenger() {
+        let deviceChannel = FlutterMethodChannel(
+          name: "com.dmx.app/device",
+          binaryMessenger: messenger
+        )
+        deviceChannel.setMethodCallHandler { call, result in
+          let totalBytes = Int64(ProcessInfo.processInfo.physicalMemory)
+          let totalRamMb = totalBytes / (1024 * 1024)
+          switch call.method {
+          case "getTotalMemoryBytes":
+            result(totalBytes)
+          case "getDeviceInfo":
+            result([
+              "totalRamMb": totalRamMb,
+              "totalMemoryBytes": totalBytes
+            ])
+          default:
+            result(FlutterMethodNotImplemented)
+          }
+        }
+      }
+
+      if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "XDMSpotlightChannel")?.messenger() {
+        let spotlightChannel = FlutterMethodChannel(
+          name: "com.dmx.app/spotlight",
+          binaryMessenger: messenger
+        )
+        spotlightChannel.setMethodCallHandler { call, result in
+          guard let args = call.arguments as? [String: Any] else {
+            result(FlutterMethodNotImplemented)
+            return
+          }
+          switch call.method {
+          case "indexDownloadedFile":
+            guard let taskId = args["taskId"] as? String,
+                  let title = args["title"] as? String,
+                  let filePath = args["filePath"] as? String else {
+              result(false)
+              return
+            }
+            let mimeType = args["mimeType"] as? String
+            XDMSpotlightService.shared.indexDownloadedFile(
+              taskId: taskId,
+              title: title,
+              filePath: filePath,
+              mimeType: mimeType
+            )
+            result(true)
+          case "deindexFile":
+            guard let taskId = args["taskId"] as? String else {
+              result(false)
+              return
+            }
+            XDMSpotlightService.shared.deindexFile(taskId: taskId)
+            result(true)
+          default:
+            result(FlutterMethodNotImplemented)
+          }
+        }
+      }
+
+      if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "XDMWidgetDataChannel")?.messenger() {
+        let widgetDataChannel = FlutterMethodChannel(
+          name: "com.dmx.app/widget_data",
+          binaryMessenger: messenger
+        )
+        widgetDataChannel.setMethodCallHandler { call, result in
+          switch call.method {
+          case "updateWidgetData":
+            guard let args = call.arguments as? [String: Any] else {
+              result(false)
+              return
+            }
+            let activeCount = (args["activeCount"] as? Int) ?? 0
+            let speedBytesPerSec = (args["speedBytesPerSec"] as? NSNumber)?.int64Value ?? 0
+            let completedCount = (args["completedCount"] as? Int) ?? 0
+            let progress = (args["progress"] as? Double) ?? 0.0
+            let topFileName = (args["topFileName"] as? String) ?? ""
+            XDMWidgetDataStore.shared.updateWidgetData(
+              activeCount: activeCount,
+              speedBytesPerSec: speedBytesPerSec,
+              completedCount: completedCount,
+              progress: progress,
+              topFileName: topFileName
+            )
+            result(true)
+          case "reloadWidget":
+            XDMWidgetDataStore.shared.reloadTimelinesIfNeeded(force: true)
+            result(true)
+          default:
+            result(FlutterMethodNotImplemented)
+          }
+        }
+      }
+
+      if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "XDMLiveActivityChannel")?.messenger() {
+        let liveActivityChannel = FlutterMethodChannel(
+          name: "com.dmx.app/live_activity",
+          binaryMessenger: messenger
+        )
+        liveActivityChannel.setMethodCallHandler { call, result in
+          #if canImport(ActivityKit)
+          if #available(iOS 16.1, *) {
+            switch call.method {
+            case "isSupported":
+              result(["areActivitiesEnabled": ActivityAuthorizationInfo().areActivitiesEnabled])
+            case "startActivity":
+              guard let args = call.arguments as? [String: Any],
+                    let taskId = args["taskId"] as? String,
+                    let fileName = args["fileName"] as? String else {
+                result(false)
+                return
+              }
+              let attributes = XDMDownloadAttributes(taskId: taskId, fileName: fileName)
+              let contentState = XDMDownloadAttributes.ContentState(
+                fileName: fileName,
+                progress: 0.0,
+                speedBytesPerSec: 0,
+                etaSeconds: 0,
+                downloadedBytes: 0,
+                totalBytes: 0
+              )
+              do {
+                _ = try Activity.request(attributes: attributes, contentState: contentState, pushType: nil)
+                result(true)
+              } catch {
+                result(false)
+              }
+            case "updateActivity":
+              guard let args = call.arguments as? [String: Any],
+                    let taskId = args["taskId"] as? String else {
+                result(false)
+                return
+              }
+              let progress = min(max((args["progress"] as? Double) ?? 0.0, 0.0), 1.0)
+              let speed = (args["speed"] as? NSNumber)?.int64Value ?? 0
+              let eta = (args["eta"] as? Int) ?? 0
+              let downloadedBytes = (args["downloadedBytes"] as? NSNumber)?.int64Value
+              let totalBytes = (args["totalBytes"] as? NSNumber)?.int64Value
+              if let activity = Activity<XDMDownloadAttributes>.activities.first(where: { $0.attributes.taskId == taskId }) {
+                let state = XDMDownloadAttributes.ContentState(
+                  fileName: activity.attributes.fileName,
+                  progress: progress,
+                  speedBytesPerSec: speed,
+                  etaSeconds: eta,
+                  downloadedBytes: downloadedBytes,
+                  totalBytes: totalBytes
+                )
+                Task {
+                  await activity.update(using: state)
+                }
+              }
+              result(true)
+            case "endActivity":
+              guard let args = call.arguments as? [String: Any],
+                    let taskId = args["taskId"] as? String else {
+                result(false)
+                return
+              }
+              if let activity = Activity<XDMDownloadAttributes>.activities.first(where: { $0.attributes.taskId == taskId }) {
+                Task {
+                  await activity.end(dismissalPolicy: .after(.now + 30))
+                }
+              }
+              result(true)
+            case "endAllActivities":
+              for activity in Activity<XDMDownloadAttributes>.activities {
+                Task {
+                  await activity.end(dismissalPolicy: .immediate)
+                }
+              }
+              result(true)
+            default:
+              result(FlutterMethodNotImplemented)
+            }
+          } else {
+            result(call.method == "isSupported" ? ["areActivitiesEnabled": false] : false)
+          }
+          #else
+          result(call.method == "isSupported" ? ["areActivitiesEnabled": false] : false)
+          #endif
+        }
+      }
     }
   }
 
@@ -267,3 +511,19 @@ import BackgroundTasks
     super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
   }
 }
+
+#if canImport(ActivityKit)
+@available(iOS 16.1, *)
+struct XDMDownloadAttributes: ActivityAttributes {
+  public struct ContentState: Codable, Hashable {
+    var fileName: String
+    var progress: Double
+    var speedBytesPerSec: Int64
+    var etaSeconds: Int
+    var downloadedBytes: Int64?
+    var totalBytes: Int64?
+  }
+  var taskId: String
+  var fileName: String
+}
+#endif

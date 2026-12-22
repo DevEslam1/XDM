@@ -11,7 +11,7 @@ import 'package:window_manager/window_manager.dart';
 import 'background_service.dart';
 import 'database_service.dart';
 
-class DesktopTrayService with TrayListener {
+class DesktopTrayService with TrayListener, WindowListener {
   static final Logger _log = Logger('DesktopTrayService');
   static final DesktopTrayService instance = DesktopTrayService._();
 
@@ -35,8 +35,12 @@ class DesktopTrayService with TrayListener {
       await windowManager.ensureInitialized();
       await windowManager.setPreventClose(true);
       await windowManager.setMinimumSize(const Size(420, 320));
+      windowManager.addListener(this);
 
-      await trayManager.setIcon('assets/app_icon/icon.png');
+      final iconPath = Platform.isWindows
+          ? 'windows/runner/resources/app_icon.ico'
+          : 'assets/app_icon/icon.png';
+      await trayManager.setIcon(iconPath);
       await trayManager.setToolTip('XDM — Extreme Download Manager');
       await trayManager.setContextMenu(
         Menu(
@@ -55,6 +59,11 @@ class DesktopTrayService with TrayListener {
     } catch (e) {
       _log.warning('Desktop tray initialization warning: $e');
     }
+  }
+
+  @override
+  void onWindowClose() {
+    windowManager.hide();
   }
 
   @override
@@ -107,6 +116,7 @@ class DesktopTrayService with TrayListener {
       _log.fine('trayManager destroy skipped on exit: $e');
     }
     try {
+      windowManager.removeListener(this);
       await windowManager.destroy();
     } catch (e) {
       _log.fine('windowManager destroy skipped on exit: $e');

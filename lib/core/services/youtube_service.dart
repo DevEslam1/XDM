@@ -107,7 +107,9 @@ class YoutubeService {
   static Future<List<Map<String, dynamic>>?> _getLocalFallbackStreams(
       String url) async {
     try {
-      if (!kIsWeb && Platform.isAndroid) {
+      if (!kIsWeb &&
+          Platform.isAndroid &&
+          SettingsProvider.instance.useLocalYtFallback) {
         final res = await _extractorChannel.invokeMethod<List<dynamic>>(
           'getStreams',
           {'url': url},

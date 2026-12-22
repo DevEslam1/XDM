@@ -107,7 +107,7 @@ class DesktopUpdateService {
 
     final canonicalMap = Map<String, dynamic>.from(manifest)
       ..remove('signature');
-    final canonical = jsonEncode(canonicalMap);
+    final canonical = UpdateService.canonicalizeJson(canonicalMap);
 
     final overrideKey = _publicKeyPemOverride;
     if (overrideKey != null && overrideKey.trim().isNotEmpty) {

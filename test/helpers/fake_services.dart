@@ -33,6 +33,13 @@ class FakeDatabaseService extends DatabaseService {
   }
 
   @override
+  Future<void> deleteTasks(Iterable<String> ids) async {
+    for (final id in ids) {
+      await deleteTask(id);
+    }
+  }
+
+  @override
   Future<List<Bookmark>> loadBookmarks({String? searchQuery}) async =>
       List.unmodifiable(_bookmarks);
 

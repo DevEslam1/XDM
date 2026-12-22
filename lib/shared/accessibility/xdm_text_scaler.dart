@@ -9,12 +9,13 @@ class XdmTextScaler extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = Provider.of<SettingsProvider>(context);
+    final textScaleFactor =
+        context.select<SettingsProvider, double>((s) => s.textScaleFactor);
     final mediaQuery = MediaQuery.of(context);
     return MediaQuery(
       data: mediaQuery.copyWith(
         textScaler: TextScaler.linear(
-          (mediaQuery.textScaler.scale(1.0) * settings.textScaleFactor)
+          (mediaQuery.textScaler.scale(1.0) * textScaleFactor)
               .clamp(0.8, 2.5),
         ),
       ),

@@ -1,6 +1,8 @@
 import Foundation
 import CoreSpotlight
-import MobileCoreServices
+#if canImport(UniformTypeIdentifiers)
+import UniformTypeIdentifiers
+#endif
 
 /// Service for indexing completed download files into iOS Spotlight.
 @available(iOS 9.0, *)
@@ -9,7 +11,17 @@ public class XDMSpotlightService: NSObject {
 
     /// Indexes a completed download item into iOS Spotlight.
     public func indexDownloadedFile(taskId: String, title: String, filePath: String, mimeType: String?) {
-        let attributeSet = CSSearchableItemAttributeSet(itemContentType: (mimeType as CFString?) ?? kUTTypeData)
+        let contentType: String
+        if #available(iOS 14.0, *) {
+            if let mime = mimeType, !mime.isEmpty, let utType = UTType(mimeType: mime) {
+                contentType = utType.identifier
+            } else {
+                contentType = UTType.data.identifier
+            }
+        } else {
+            contentType = "public.data"
+        }
+        let attributeSet = CSSearchableItemAttributeSet(itemContentType: contentType)
         attributeSet.title = title
         attributeSet.contentDescription = "Downloaded file managed by XDM"
         attributeSet.contentURL = URL(fileURLWithPath: filePath)
