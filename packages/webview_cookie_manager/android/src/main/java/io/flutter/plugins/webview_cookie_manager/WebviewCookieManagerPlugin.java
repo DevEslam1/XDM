@@ -58,7 +58,7 @@ public class WebviewCookieManagerPlugin implements FlutterPlugin, MethodCallHand
         if (!(methodCall.arguments() instanceof Map)) {
             result.error(
                     "Invalid argument. Expected Map<String,String>, received "
-                            + (methodCall.arguments().getClass().getSimpleName()),
+                            + (methodCall.arguments() == null ? "null" : methodCall.arguments().getClass().getSimpleName()),
                     null,
                     null);
             return;
@@ -104,7 +104,7 @@ public class WebviewCookieManagerPlugin implements FlutterPlugin, MethodCallHand
         if (!(methodCall.arguments() instanceof List)) {
             result.error(
                     "Invalid argument. Expected List<Map<String,String>>, received "
-                            + (methodCall.arguments().getClass().getSimpleName()),
+                            + (methodCall.arguments() == null ? "null" : methodCall.arguments().getClass().getSimpleName()),
                     null,
                     null);
             return;

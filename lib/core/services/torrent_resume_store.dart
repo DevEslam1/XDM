@@ -1216,4 +1216,65 @@ class TorrentResumeStore {
       return false;
     }
   }
+
+  /// Persists selective file priorities in `<key>.meta.json` so file selection
+  /// survives app restarts across both ABI-1 and libtorrent_dart 2.0.11.
+  static Future<bool> saveFilePrioritiesForSource({
+    required String sourceUrl,
+    required List<int> filePriorities,
+    int? torrentId,
+    String? infoHash,
+  }) async {
+    try {
+      if (sourceUrl.isEmpty || filePriorities.isEmpty) return false;
+      final dir = await _dir();
+      final key = _stableKey(sourceUrl, infoHash: infoHash);
+      final metaFile = File('${dir.path}/$key.meta.json');
+      Map<String, dynamic> meta = <String, dynamic>{};
+      if (await metaFile.exists()) {
+        try {
+          final decoded = jsonDecode(await metaFile.readAsString());
+          if (decoded is Map<String, dynamic>) {
+            meta = Map<String, dynamic>.from(decoded);
+          }
+        } catch (_) {}
+      }
+      meta['sourceUrl'] = sourceUrl;
+      if (torrentId != null) meta['torrentId'] = torrentId;
+      if (infoHash != null && infoHash.isNotEmpty) meta['infoHash'] = infoHash;
+      meta['filePriorities'] = List<int>.from(filePriorities);
+      meta['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+      final tmp = File('${metaFile.path}.tmp');
+      await tmp.writeAsString(jsonEncode(meta), flush: true);
+      await tmp.rename(metaFile.path);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Loads previously persisted selective file priorities for [sourceUrl].
+  static Future<List<int>?> loadFilePrioritiesForSource(
+    String sourceUrl, {
+    String? infoHash,
+  }) async {
+    try {
+      if (sourceUrl.isEmpty) return null;
+      final dir = await _dir();
+      final keys = await _candidateKeys(dir, sourceUrl, infoHash: infoHash);
+      for (final key in keys) {
+        final metaFile = File('${dir.path}/$key.meta.json');
+        if (!await metaFile.exists()) continue;
+        final decoded = jsonDecode(await metaFile.readAsString());
+        if (decoded is! Map) continue;
+        final raw = decoded['filePriorities'];
+        if (raw is List && raw.isNotEmpty) {
+          return raw.map((e) => (e as num).toInt()).toList();
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
 }

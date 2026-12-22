@@ -17,12 +17,18 @@ public class SwiftWebviewCookieManagerPlugin: NSObject, FlutterPlugin {
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
         case "getCookies":
-            let arguments = call.arguments as! NSDictionary
+            guard let arguments = call.arguments as? NSDictionary else {
+                result(FlutterError(code: "INVALID_ARG", message: "Expected dictionary for getCookies", details: nil))
+                return
+            }
             let url = arguments["url"] as? String
             SwiftWebviewCookieManagerPlugin.getCookies(urlString: url, result: result)
             break
         case "setCookies":
-            let cookies = call.arguments as! Array<NSDictionary>
+            guard let cookies = call.arguments as? [NSDictionary] else {
+                result(FlutterError(code: "INVALID_ARG", message: "Expected array for setCookies", details: nil))
+                return
+            }
             SwiftWebviewCookieManagerPlugin.setCookies(cookies: cookies, result: result)
             break
         case "hasCookies":
@@ -46,9 +52,16 @@ public class SwiftWebviewCookieManagerPlugin: NSObject, FlutterPlugin {
     
     public static func clearCookies(result: @escaping FlutterResult) {
 
-        httpCookieStore!.getAllCookies { (cookies) in
+        guard let store = httpCookieStore else {
+            if let cookies = HTTPCookieStorage.shared.cookies {
+                for cookie in cookies { HTTPCookieStorage.shared.deleteCookie(cookie) }
+            }
+            result(nil)
+            return
+        }
+        store.getAllCookies { (cookies) in
             for cookie in cookies {
-                httpCookieStore!.delete(cookie, completionHandler: nil)
+                store.delete(cookie, completionHandler: nil)
             }
             // delete HTTPCookieStorage all cookies
             if let cookies = HTTPCookieStorage.shared.cookies {
@@ -61,7 +74,12 @@ public class SwiftWebviewCookieManagerPlugin: NSObject, FlutterPlugin {
     }
     
     public static func hasCookies(result: @escaping FlutterResult) {
-        httpCookieStore!.getAllCookies { (cookies) in
+        guard let store = httpCookieStore else {
+            let isEmpty = HTTPCookieStorage.shared.cookies?.isEmpty ?? true
+            result(!isEmpty)
+            return
+        }
+        store.getAllCookies { (cookies) in
             var isEmpty = cookies.isEmpty
             if isEmpty {
                 // If it is empty, check whether the HTTPCookieStorage cookie is also empty.
@@ -168,9 +186,8 @@ public class SwiftWebviewCookieManagerPlugin: NSObject, FlutterPlugin {
         result.setValue(cookie.isSecure, forKey: "secure")
         result.setValue(cookie.isHTTPOnly, forKey: "httpOnly")
         
-        if cookie.expiresDate != nil {
-            let expiredDate = cookie.expiresDate?.timeIntervalSince1970
-            result.setValue(Int(expiredDate!), forKey: "expires")
+        if let expiredDate = cookie.expiresDate?.timeIntervalSince1970 {
+            result.setValue(Int(expiredDate), forKey: "expires")
         }
         
         return result;

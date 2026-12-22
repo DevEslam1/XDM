@@ -308,7 +308,7 @@ class ShareUrlHandler {
           if (validMagnet ||
               (targetUri != null && (validHttp || validTorrentFile))) {
             final name = uri.queryParameters['name'];
-            final referer = uri.queryParameters['referer'];
+            final referer = uri.queryParameters['referer'] ?? uri.queryParameters['referrer'];
             final source = uri.queryParameters['source'];
             if (onDeepLink != null) {
               onDeepLink(

@@ -662,6 +662,21 @@ class _AppLifecycleObserver with WidgetsBindingObserver {
   // background so foregrounding never unpauses user- or policy-paused items.
   final Set<int> _autoPausedTorrentIds = {};
 
+  _AppLifecycleObserver() {
+    if (!kIsWeb && Platform.isIOS) {
+      _iosTorrentChannel.setMethodCallHandler((call) async {
+        switch (call.method) {
+          case 'onTorrentsPaused':
+            await _saveTorrentState();
+            break;
+          case 'onTorrentsResumed':
+            await _resumeTorrents();
+            break;
+        }
+      });
+    }
+  }
+
   @override
   void didChangeMetrics() {
     unawaited(PowerMonitor.updateScreenStateFromPlatform());

@@ -265,7 +265,7 @@ function openInXdm(url, filename, referrer, isIncognito = false) {
     deepLink += `&name=${encodeURIComponent(filename)}`;
   }
   if (referrer && !isIncognito) {
-    deepLink += `&referrer=${encodeURIComponent(referrer)}`;
+    deepLink += `&referer=${encodeURIComponent(referrer)}`;
   }
   deepLink += "&source=browser_ext";
 

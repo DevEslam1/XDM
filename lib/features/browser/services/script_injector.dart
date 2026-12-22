@@ -186,6 +186,17 @@ class ScriptInjector {
           return origOpen.apply(this, arguments);
         };
       } catch(e) {}
+
+      // 5. Hook EME requestMediaKeySystemAccess for honest DRM detection
+      try {
+        if (navigator && navigator.requestMediaKeySystemAccess) {
+          var origRmk = navigator.requestMediaKeySystemAccess.bind(navigator);
+          navigator.requestMediaKeySystemAccess = function() {
+            window.__dmxDrmDetected = true;
+            return origRmk.apply(navigator, arguments);
+          };
+        }
+      } catch(e) {}
     })();
   ''';
 

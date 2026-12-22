@@ -46,19 +46,54 @@ document.addEventListener(
     }
     const target = e.target;
     if (!target || typeof target.closest !== "function") return;
-    const anchor = target.closest('a[href^="magnet:"], a[href^="MAGNET:"]');
+    const anchor = target.closest("a[href]");
     if (!anchor) return;
-    const href = anchor.getAttribute("href") || "";
-    if (!href.toLowerCase().startsWith("magnet:")) return;
+    const href = (anchor.href || anchor.getAttribute("href") || "").trim();
+    const lower = href.toLowerCase();
+    if (
+      !href ||
+      lower.startsWith("blob:") ||
+      lower.startsWith("data:") ||
+      lower.startsWith("javascript:") ||
+      lower.startsWith("about:") ||
+      lower.startsWith("dmx://")
+    ) {
+      return;
+    }
+
+    if (lower.startsWith("magnet:")) {
+      e.preventDefault();
+      e.stopPropagation();
+      ext.runtime
+        .sendMessage({
+          type: "magnetClick",
+          url: href,
+          referrer: String(window.location.href || "")
+        })
+        .catch(() => {});
+      return;
+    }
+
+    const DOWNLOAD_EXT_RE = /\.(zip|rar|7z|tar|gz|bz2|xz|iso|dmg|pkg|exe|msi|apk|ipa|deb|rpm|pdf|mp4|mkv|avi|mov|webm|mp3|flac|wav|m4a|torrent)(\?|#|$)/i;
+    if (!anchor.hasAttribute("download") && !DOWNLOAD_EXT_RE.test(href)) return;
+
+    const dlAttr = (anchor.getAttribute("download") || "").trim();
+    let filename = dlAttr;
+    if (!filename) {
+      try {
+        const seg = new URL(href).pathname.split("/").pop();
+        filename = seg ? decodeURIComponent(seg) : "";
+      } catch (_) {}
+    }
 
     e.preventDefault();
     e.stopPropagation();
-
     ext.runtime
       .sendMessage({
-        type: "magnetClick",
+        type: "downloadLink",
         url: href,
-        referrer: String(window.location.href || "")
+        filename,
+        referer: String(window.location.href || "")
       })
       .catch(() => {});
   },
