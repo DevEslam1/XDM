@@ -128,6 +128,18 @@ class _BrowserExtensionsSheetState extends State<BrowserExtensionsSheet>
           );
         }
       },
+      onDeepLink: (url, {name, referer, source}) {
+        if (rootCtx.mounted) {
+          ShareUrlHandler.handle(
+            rootCtx,
+            url,
+            isShareLaunch: false,
+            prefilledName: name ?? 'Sample_Video.mp4',
+            referer: referer,
+            source: source,
+          );
+        }
+      },
     );
   }
 

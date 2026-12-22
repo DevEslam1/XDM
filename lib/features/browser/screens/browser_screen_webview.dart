@@ -126,6 +126,8 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         currentSettings.javaScriptEnabled = true;
         currentSettings.domStorageEnabled = true;
         currentSettings.databaseEnabled = true;
+        currentSettings.thirdPartyCookiesEnabled = true;
+        currentSettings.cacheEnabled = true;
         currentSettings.supportMultipleWindows = true;
         currentSettings.javaScriptCanOpenWindowsAutomatically = true;
         await tab.controller?.setSettings(settings: currentSettings);
@@ -144,6 +146,8 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
             javaScriptEnabled: true,
             domStorageEnabled: true,
             databaseEnabled: true,
+            thirdPartyCookiesEnabled: true,
+            cacheEnabled: true,
             supportMultipleWindows: true,
             javaScriptCanOpenWindowsAutomatically: true,
           ),
@@ -373,8 +377,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       try {
         final currentSettings = await tab.controller?.getSettings();
         if (mounted && !tab.isDisposed && currentSettings != null) {
-          currentSettings.userAgent =
-              'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+          currentSettings.userAgent = FingerprintManager.mobileUserAgent;
           currentSettings.incognito = tab.isIncognito;
           await tab.controller?.setSettings(settings: currentSettings);
         }
@@ -1141,7 +1144,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
   /// UX 3.19: Injects saved autofill data (if any) into the current page.
   Future<void> _autofillFormFields(BrowserTab tab) async {
     final settings = _settings;
-    if (!settings.formAutofill || tab.isHome || tab.url.isEmpty) return;
+    if (!settings.formAutofill || tab.isIncognito || tab.isHome || tab.url.isEmpty) return;
     final host = Uri.tryParse(tab.url)?.host.toLowerCase() ?? '';
     if (host.isEmpty) return;
     try {

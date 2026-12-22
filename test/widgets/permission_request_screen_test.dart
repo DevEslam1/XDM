@@ -110,12 +110,14 @@ void main() {
 
     final resolved = await PermissionRequestScreen.resolvePickedDirectoryPath(
       safUri,
+      isAndroid: true,
       ensureDirectoryExists: (path) async => path == '/storage/emulated/0/Download/xdm',
     );
     expect(resolved, '/storage/emulated/0/Download/xdm');
 
     final fallback = await PermissionRequestScreen.resolvePickedDirectoryPath(
       safUri,
+      isAndroid: true,
       ensureDirectoryExists: (_) async => false,
     );
     expect(fallback, safUri.toString());

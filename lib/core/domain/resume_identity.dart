@@ -145,9 +145,16 @@ class ResumeIdentity {
   }
 
   static bool _etagsMatch(String a, String b) {
-    final cleanA = a.startsWith('W/') ? a.substring(2) : a;
-    final cleanB = b.startsWith('W/') ? b.substring(2) : b;
-    return cleanA.trim() == cleanB.trim();
+    final trimmedA = a.trim();
+    final trimmedB = b.trim();
+    // RFC 9110 §8.8.3.2: strong comparison requires both ETags to be strong
+    // (must NOT carry the weak validator prefix "W/"). Reject weak ETags for
+    // byte-range resume because weak validators do not guarantee byte-for-byte
+    // equivalence.
+    if (trimmedA.startsWith('W/') || trimmedB.startsWith('W/')) {
+      return false;
+    }
+    return trimmedA.isNotEmpty && trimmedA == trimmedB;
   }
 
   @override

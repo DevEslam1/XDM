@@ -174,14 +174,18 @@ class FrameWatchdog {
                   '[Jank] ${(rate * 100).toStringAsFixed(1)}% frames dropped '
                   '($_dropped/$_total) in ${elapsed.inSeconds}s (during heavy downloads)',
                 );
-                onJankDetected?.call(rate);
+                if (!kDebugMode) {
+                  onJankDetected?.call(rate);
+                }
               }
             } else {
               _log.warning(
                 '[Jank] ${(rate * 100).toStringAsFixed(1)}% frames dropped '
                 '($_dropped/$_total) in ${elapsed.inSeconds}s',
               );
-              onJankDetected?.call(rate);
+              if (!kDebugMode) {
+                onJankDetected?.call(rate);
+              }
             }
           }
         }

@@ -658,6 +658,9 @@ class _AppLifecycleObserver with WidgetsBindingObserver {
     'com.dmx.app/torrent_background',
   );
   bool _transitionInProgress = false;
+  // Track only torrents that were actively running when the app entered the
+  // background so foregrounding never unpauses user- or policy-paused items.
+  final Set<int> _autoPausedTorrentIds = {};
 
   @override
   void didChangeMetrics() {
@@ -755,9 +758,16 @@ class _AppLifecycleObserver with WidgetsBindingObserver {
     _transitionInProgress = true;
     try {
       final ids = TorrentService.activeTorrentIds.toList();
+      final latestStats = TorrentService.latestStats;
+      _autoPausedTorrentIds.clear();
+      for (final id in ids) {
+        if (latestStats[id]?.isPaused != true) {
+          _autoPausedTorrentIds.add(id);
+        }
+      }
       if (!kIsWeb && Platform.isIOS) {
         await _iosTorrentChannel.invokeMethod<void>('setActiveTorrentIds', {
-          'ids': ids,
+          'ids': _autoPausedTorrentIds.toList(),
         });
       }
       await TorrentService.saveAllResumeData();
@@ -801,8 +811,13 @@ class _AppLifecycleObserver with WidgetsBindingObserver {
     if (_transitionInProgress) return;
     _transitionInProgress = true;
     try {
-      for (final id in TorrentService.activeTorrentIds.toList()) {
-        TorrentService.resumeTorrent(id);
+      final toResume = _autoPausedTorrentIds.toList();
+      _autoPausedTorrentIds.clear();
+      final activeIds = TorrentService.activeTorrentIds;
+      for (final id in toResume) {
+        if (activeIds.contains(id)) {
+          TorrentService.resumeTorrent(id);
+        }
       }
     } catch (e, st) {
       _mainLog.warning('Failed to resume torrents after foregrounding', e, st);

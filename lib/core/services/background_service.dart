@@ -592,39 +592,25 @@ class BackgroundService {
             try {
               final existingState =
                   await StateStore.load(t.tempFilePath, taskId: t.id);
-              final TransferState state;
               if (existingState != null) {
+                // Preserve exact chunk offsets, etag, lastModified, and
+                // resumeIdentity written by the transfer worker.
                 existingState.status = DmxStateStatus.paused;
-                state = existingState;
+                existingState.pauseReason = PauseReason.scheduled;
+                await StateStore.save(t.tempFilePath, existingState,
+                    durable: true, taskId: t.id);
               } else {
-                final ratios = t.sanitizedChunks;
-                final count = ratios.length;
-                final chunkSize = t.fileSize > 0 && count > 0
-                    ? (t.fileSize / count).round()
-                    : 0;
-                state = TransferState(
-                  url: t.url,
-                  totalSize: t.fileSize,
-                  threadCount: t.threadCount,
-                  chunks: ratios.asMap().entries.map((e) {
-                    final start = e.key * chunkSize;
-                    final end = (e.key == count - 1 && t.fileSize > 0)
-                        ? t.fileSize - 1
-                        : start + chunkSize - 1;
-                    return ChunkState(
-                      start: start,
-                      end: end,
-                      downloaded: end >= start
-                          ? (e.value * (end - start + 1)).round()
-                          : 0,
-                    );
-                  }).toList(),
-                  status: DmxStateStatus.paused,
+                _log.info(
+                  'No existing .dmxstate found for ${t.id} during dataSync timeout; skipping lossy reconstruction.',
                 );
               }
-              await StateStore.save(t.tempFilePath, state,
-                  durable: true, taskId: t.id);
-            } catch (_) {}
+            } catch (e, st) {
+              _log.warning(
+                'Failed to checkpoint .dmxstate for ${t.id} on timeout',
+                e,
+                st,
+              );
+            }
           }
           await DatabaseService.instance.saveTask(t.copyWith(
             status: DownloadStatus.paused,

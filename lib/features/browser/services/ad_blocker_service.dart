@@ -960,6 +960,19 @@ class AdBlockerService {
     return '''
 (function() {
   if (window.__xdmAdBlockEarly) return;
+  var _host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+  var _path = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+  var _search = (window.location && window.location.search) ? window.location.search.toLowerCase() : '';
+  if (_host === 'challenges.cloudflare.com' || _host.endsWith('.challenges.cloudflare.com') ||
+      _host.endsWith('turnstile.com') || _host.endsWith('hcaptcha.com') ||
+      _host.endsWith('recaptcha.net') || _host.endsWith('arkoselabs.com') ||
+      _host.endsWith('funcaptcha.com') || _host.endsWith('geetest.com') ||
+      _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
+      _host.endsWith('friendlycaptcha.com') ||
+      _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+      _search.indexOf('__cf_chl_') !== -1) {
+    return;
+  }
   window.__xdmAdBlockEarly = true;
 
   var _origOpen = window.open;
@@ -994,6 +1007,19 @@ class AdBlockerService {
     return '''
 (function() {
   if (window.__xdmAntiDetect) return;
+  var _host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+  var _path = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+  var _search = (window.location && window.location.search) ? window.location.search.toLowerCase() : '';
+  if (_host === 'challenges.cloudflare.com' || _host.endsWith('.challenges.cloudflare.com') ||
+      _host.endsWith('turnstile.com') || _host.endsWith('hcaptcha.com') ||
+      _host.endsWith('recaptcha.net') || _host.endsWith('arkoselabs.com') ||
+      _host.endsWith('funcaptcha.com') || _host.endsWith('geetest.com') ||
+      _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
+      _host.endsWith('friendlycaptcha.com') ||
+      _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+      _search.indexOf('__cf_chl_') !== -1) {
+    return;
+  }
   window.__xdmAntiDetect = true;
 
   var _adDomains = [

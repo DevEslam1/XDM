@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
@@ -16,6 +17,7 @@ import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../services/browser_detector.dart';
+import '../services/fingerprint_manager.dart';
 import '../services/long_press_parser.dart';
 
 /// Detected-media and download capture bottom sheet shown when the browser
@@ -899,7 +901,39 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         category = categoryFromFileName(finalFileName);
       }
 
-      // 5. Fire
+      // 5. Build authenticated request headers (Cookie, Referer, User-Agent)
+      final customHeaders = <String, String>{};
+      if (widget.downloadPageUrl != null &&
+          widget.downloadPageUrl!.isNotEmpty) {
+        customHeaders['Referer'] = widget.downloadPageUrl!;
+      }
+      final ua = settingsProvider.desktopMode
+          ? FingerprintManager.desktopUserAgent
+          : (settingsProvider.customUserAgent.isNotEmpty
+              ? settingsProvider.customUserAgent
+              : FingerprintManager.mobileUserAgent);
+      customHeaders['User-Agent'] = ua;
+
+      final targetUri = Uri.tryParse(targetUrl);
+      if (targetUri != null &&
+          (targetUri.scheme == 'http' || targetUri.scheme == 'https')) {
+        try {
+          final cookies = await CookieManager.instance().getCookies(
+            url: WebUri(targetUrl),
+          );
+          if (cookies.isNotEmpty) {
+            final cookieHeader = cookies
+                .where((c) => c.name.isNotEmpty)
+                .map((c) => '${c.name}=${c.value}')
+                .join('; ');
+            if (cookieHeader.isNotEmpty) {
+              customHeaders['Cookie'] = cookieHeader;
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 6. Fire
       await downloadProvider.addDownload(
         name: finalFileName,
         url: targetUrl,
@@ -907,6 +941,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         category: category,
         savePath: '',
         downloadPageUrl: widget.downloadPageUrl,
+        customHeaders: customHeaders.isEmpty ? null : customHeaders,
       );
       if (context.mounted) {
         if (downloadProvider.lastError != null) {

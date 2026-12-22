@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -49,6 +50,9 @@ class MetadataProbeService {
     String? referer,
     String? cookies,
     String? oauthToken,
+    Map<String, String>? customHeaders,
+    String? authUsername,
+    String? authPassword,
     CancelToken? cancelToken,
   }) async {
     final isTorrent = isTorrentUrl(url, fileName: requestedFileName);
@@ -84,6 +88,17 @@ class MetadataProbeService {
       cookies: cookies,
       oauthToken: oauthToken,
     );
+    if (customHeaders != null && customHeaders.isNotEmpty) {
+      headClient.options.headers.addAll(customHeaders);
+      getClient.options.headers.addAll(customHeaders);
+    }
+    if ((oauthToken == null || oauthToken.isEmpty) &&
+        authUsername != null &&
+        authUsername.isNotEmpty) {
+      final creds = base64Encode(utf8.encode('$authUsername:${authPassword ?? ''}'));
+      headClient.options.headers['Authorization'] = 'Basic $creds';
+      getClient.options.headers['Authorization'] = 'Basic $creds';
+    }
     final getProbeCancel = CancelToken();
     // Propagate outer cancellation to GET probe.
     cancelToken?.whenCancel.then((_) {

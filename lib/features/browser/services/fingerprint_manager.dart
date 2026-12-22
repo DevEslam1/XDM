@@ -37,16 +37,31 @@ class FingerprintManager {
   static const String fingerprintHideJs = r'''
 (function() {
   if (window.__xdmFpProtected) return;
+  var _host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+  var _path = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+  var _search = (window.location && window.location.search) ? window.location.search.toLowerCase() : '';
+  if (_host === 'challenges.cloudflare.com' || _host.endsWith('.challenges.cloudflare.com') ||
+      _host.endsWith('turnstile.com') || _host.endsWith('hcaptcha.com') ||
+      _host.endsWith('recaptcha.net') || _host.endsWith('arkoselabs.com') ||
+      _host.endsWith('funcaptcha.com') || _host.endsWith('geetest.com') ||
+      _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
+      _host.endsWith('friendlycaptcha.com') ||
+      _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+      _search.indexOf('__cf_chl_') !== -1) {
+    return;
+  }
   window.__xdmFpProtected = true;
 
   var _fpSeed = (Math.floor(Math.random() * 253) + 1) & 0xFF;
 
-  // 1. Webdriver Stub
+  // 1. Webdriver Stub (only patch if truthy to avoid leaving an own-property descriptor)
   try {
-    Object.defineProperty(navigator, 'webdriver', {
-      get: function() { return false; },
-      configurable: true
-    });
+    if (navigator.webdriver === true) {
+      Object.defineProperty(navigator, 'webdriver', {
+        get: function() { return false; },
+        configurable: true
+      });
+    }
   } catch (e) {}
 
   // 2. Align Client Hints (navigator.userAgentData), platform & chrome stub with active UA
@@ -130,7 +145,8 @@ class FingerprintManager {
     }
   } catch (e) {}
 
-  // 5. WebGL1 & WebGL2 Vendor & Renderer Spoofing
+  // 5. WebGL1 & WebGL2 Vendor & Renderer Spoofing (only on desktop Windows UA;
+  // spoofing Direct3D11/Intel on Android or iOS triggers bot-detection mismatches)
   function patchWebGL(proto) {
     if (!proto || !proto.getParameter) return;
     var orgGetParameter = proto.getParameter;
@@ -143,8 +159,11 @@ class FingerprintManager {
     };
   }
   try {
-    if (typeof WebGLRenderingContext !== 'undefined') patchWebGL(WebGLRenderingContext.prototype);
-    if (typeof WebGL2RenderingContext !== 'undefined') patchWebGL(WebGL2RenderingContext.prototype);
+    var _ua = navigator.userAgent || '';
+    if (_ua.indexOf('Windows NT') !== -1) {
+      if (typeof WebGLRenderingContext !== 'undefined') patchWebGL(WebGLRenderingContext.prototype);
+      if (typeof WebGL2RenderingContext !== 'undefined') patchWebGL(WebGL2RenderingContext.prototype);
+    }
   } catch (e) {}
 
   // 6. Subtle AudioBuffer Fingerprint Perturbation
@@ -194,6 +213,10 @@ class FingerprintManager {
         settings: settings,
       );
       if (currentSettings != null) {
+        if (currentSettings.userAgent == ua &&
+            currentSettings.incognito == tab.isIncognito) {
+          return;
+        }
         currentSettings.userAgent = ua;
         currentSettings.incognito = tab.isIncognito;
         await tab.controller?.setSettings(settings: currentSettings);

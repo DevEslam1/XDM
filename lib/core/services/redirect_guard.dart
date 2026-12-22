@@ -56,6 +56,11 @@ class _TabState {
   /// auto-follow target — normal pages (searches, articles, ...) must not be
   /// hijacked or have their history polluted.
   bool isAdBridge = false;
+
+  /// Set when a verification/captcha challenge (e.g. Cloudflare Turnstile)
+  /// was observed on this tab so the post-verification reload/redirect back to
+  /// the original page is not blocked by the loop guard.
+  bool challengeSeen = false;
   int depth = 0;
 }
 
@@ -83,7 +88,6 @@ class _AdPatterns {
     '/continue/',
     '/proceed/',
     '/step/',
-    '/verify/',
   ];
 
   static const queryKeys = <String>{
@@ -131,6 +135,54 @@ class RedirectGuard {
 
   final Map<String, _TabState> _tabs = {};
 
+  static const Set<String> _verificationHosts = <String>{
+    'challenges.cloudflare.com',
+    'turnstile.com',
+    'hcaptcha.com',
+    'recaptcha.net',
+    'arkoselabs.com',
+    'funcaptcha.com',
+    'geetest.com',
+    'geevisit.com',
+    'datadome.co',
+    'captcha-delivery.com',
+    'perimeterx.net',
+    'px-cdn.net',
+    'pxchk.net',
+    'friendlycaptcha.com',
+    'mtcaptcha.com',
+    'kasada.io',
+  };
+
+  /// Returns `true` when [url] belongs to a bot-verification, CAPTCHA, or
+  /// Cloudflare challenge flow that must never be blocked or hijacked.
+  static bool isVerificationOrChallengeUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase();
+    if (lower.contains('/cdn-cgi/challenge-platform') ||
+        lower.contains('/cdn-cgi/l/chk_') ||
+        lower.contains('__cf_chl_') ||
+        lower.contains('cf_chl_') ||
+        lower.contains('/recaptcha/')) {
+      return true;
+    }
+    final uri = Uri.tryParse(lower);
+    final host = uri?.host ?? '';
+    if (host.isEmpty) return false;
+    return _verificationHosts
+        .any((h) => host == h || host.endsWith('.$h'));
+  }
+
+  /// Marks that a verification/challenge flow was observed on [tabId] so
+  /// completing the challenge and reloading the target page is not treated
+  /// as a redirect loop.
+  void markChallengeSeen(String tabId) {
+    final st = _tabs[tabId];
+    if (st != null) {
+      st.challengeSeen = true;
+    }
+  }
+
   // ── Public API ──────────────────────────────────────────────────────────
 
   /// Called whenever a navigation starts. Records the chain and decides
@@ -149,6 +201,21 @@ class RedirectGuard {
       return RedirectResult.ignored;
     }
     final st = _tabs.putIfAbsent(tabId, () => _TabState());
+
+    // Never block or track Cloudflare / CAPTCHA / bot-verification URLs.
+    if (isVerificationOrChallengeUrl(navigatingTo)) {
+      st.challengeSeen = true;
+      return RedirectResult.ignored;
+    }
+
+    // If a challenge was just active on this tab, allow the post-verification
+    // navigation/reload back to the target page without triggering loop-guard.
+    if (st.challengeSeen) {
+      st.challengeSeen = false;
+      st.chain.clear();
+      st.depth = 0;
+    }
+
     st.currentUrl = navigatingTo;
     st.isAdBridge = _looksLikeAdBridge(navigatingTo);
 
@@ -225,7 +292,9 @@ class RedirectGuard {
   }) async {
     final st = _tabs.putIfAbsent(tabId, () => _TabState());
     final currentUrl = st.currentUrl ?? '';
-    if (currentUrl.isEmpty) return RedirectResult.ignored;
+    if (currentUrl.isEmpty || isVerificationOrChallengeUrl(currentUrl)) {
+      return RedirectResult.ignored;
+    }
 
     // Only inspect pages that look like ad/redirect bridges. Running the JS
     // extraction on normal pages (Google search, articles, media sites) was

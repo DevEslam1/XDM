@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/device_tier.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
@@ -237,6 +238,11 @@ class HomeTaskList extends StatelessWidget {
 
           final horizontalPad = screenPadding(context).left;
           final bottomPadding = isTablet(context) ? 108.0 : 96.0;
+          final double listCacheExtent = switch (DeviceTierService.current.tier) {
+            DeviceTier.low => 200.0,
+            DeviceTier.balanced => 250.0,
+            DeviceTier.high => 350.0,
+          };
 
           final Widget contentWidget;
           if (isReorderable) {
@@ -244,7 +250,7 @@ class HomeTaskList extends StatelessWidget {
               key: const ValueKey('reorderable'),
               child: ReorderableListView.builder(
                 // ignore: deprecated_member_use
-                cacheExtent: 500.0,
+                cacheExtent: listCacheExtent,
                 padding: EdgeInsets.fromLTRB(
                   horizontalPad,
                   0,
@@ -318,7 +324,8 @@ class HomeTaskList extends StatelessWidget {
                 key: const ValueKey('grid'),
                 child: GridView.builder(
                   // ignore: deprecated_member_use
-                  cacheExtent: 500.0,
+                  cacheExtent: listCacheExtent,
+                  addAutomaticKeepAlives: false,
                   padding: EdgeInsetsDirectional.only(
                     start: horizontalPad,
                     end: horizontalPad,
@@ -363,7 +370,8 @@ class HomeTaskList extends StatelessWidget {
                 key: const ValueKey('list'),
                 child: ListView.separated(
                   // ignore: deprecated_member_use
-                  cacheExtent: 500.0,
+                  cacheExtent: listCacheExtent,
+                  addAutomaticKeepAlives: false,
                   padding: EdgeInsetsDirectional.only(
                     start: horizontalPad,
                     end: horizontalPad,

@@ -78,17 +78,48 @@ import BackgroundTasks
         let taskId = args["taskId"] as? String ?? ""
         let url = args["url"] as? String ?? ""
         let destinationPath = args["destinationPath"] as? String ?? ""
-        
+        var headers = args["headers"] as? [String: String] ?? [:]
+        if let customHeaders = args["customHeaders"] as? [String: String] {
+            for (k, v) in customHeaders { headers[k] = v }
+        }
+        if let ua = args["customUserAgent"] as? String, !ua.isEmpty {
+            headers["User-Agent"] = ua
+        }
+        if let referer = args["referer"] as? String, !referer.isEmpty {
+            headers["Referer"] = referer
+        }
+        if let cookies = args["cookies"] as? String, !cookies.isEmpty {
+            headers["Cookie"] = cookies
+        }
+        if let oauthToken = args["oauthToken"] as? String, !oauthToken.isEmpty {
+            headers["Authorization"] = "Bearer \(oauthToken)"
+        } else if let authUser = args["authUsername"] as? String, !authUser.isEmpty {
+            let authPass = args["authPassword"] as? String ?? ""
+            if let data = "\(authUser):\(authPass)".data(using: .utf8) {
+                headers["Authorization"] = "Basic \(data.base64EncodedString())"
+            }
+        }
+
         switch call.method {
         case "startNativeDownload":
-            XDMBackgroundDownloadManager.shared.startDownload(taskId: taskId, urlStr: url, destinationPath: destinationPath)
+            XDMBackgroundDownloadManager.shared.startDownload(
+                taskId: taskId,
+                urlStr: url,
+                destinationPath: destinationPath,
+                headers: headers.isEmpty ? nil : headers
+            )
             scheduleBackgroundProcessing()
             result(true)
         case "pauseNativeDownload":
             XDMBackgroundDownloadManager.shared.pauseDownload(taskId: taskId)
             result(true)
         case "resumeNativeDownload":
-            XDMBackgroundDownloadManager.shared.resumeDownload(taskId: taskId, urlStr: url, destinationPath: destinationPath)
+            XDMBackgroundDownloadManager.shared.resumeDownload(
+                taskId: taskId,
+                urlStr: url,
+                destinationPath: destinationPath,
+                headers: headers.isEmpty ? nil : headers
+            )
             scheduleBackgroundProcessing()
             result(true)
         case "cancelNativeDownload":

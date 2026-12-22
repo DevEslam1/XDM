@@ -240,6 +240,10 @@ class DioClientPool implements DisposableService, MemoryPressureListener {
         // buildTransferDio re-sets createHttpClient on every acquire, so proxy
         // config must be re-layered here (the httpsOnly interceptor persists).
         _applyProxy(cached, url);
+        _activeClients.add(cached);
+        _reservedClients.add(cached);
+        _activeDownloadsPerClient.putIfAbsent(cached, () => <String>{});
+        _clientHosts[cached] = host;
         return cached;
       }
     }
@@ -402,6 +406,16 @@ class DioClientPool implements DisposableService, MemoryPressureListener {
             .warning('Operation failed', e, st);
       }
     }
+    for (final client in List<Dio>.from(_idleClientsByHost.values)) {
+      try {
+        client.close(force: true);
+      } catch (e, st) {
+        LoggingService.logger('DioClientPool')
+            .warning('Operation failed', e, st);
+      }
+    }
+    _idleClientsByHost.clear();
+    _clientHosts.clear();
     _activeClients.clear();
     _reservedClients.clear();
     _clientCreationTimes.clear();

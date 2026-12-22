@@ -621,7 +621,9 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             'cdnjs.cloudflare.com',
                             'challenges.cloudflare.com',
                             'static.cloudflareinsights.com',
+                            'cloudflareinsights.com',
                             'cloudflarestream.com',
+                            'turnstile.com',
                             'jsdelivr.net',
                             'jsdelivr.com',
                             'unpkg.com',
@@ -637,6 +639,18 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             'use.fontawesome.com',
                             'recaptcha.net',
                             'hcaptcha.com',
+                            'arkoselabs.com',
+                            'funcaptcha.com',
+                            'geetest.com',
+                            'geevisit.com',
+                            'datadome.co',
+                            'captcha-delivery.com',
+                            'perimeterx.net',
+                            'px-cdn.net',
+                            'pxchk.net',
+                            'friendlycaptcha.com',
+                            'mtcaptcha.com',
+                            'kasada.io',
                             'githubassets.com',
                             'github.com',
                             'wordpress.org',
@@ -668,6 +682,13 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           }
 
                           final url = request.url.toString();
+
+                          // Never block bot-verification / Cloudflare challenge subresources,
+                          // and record that a challenge is active on this tab.
+                          if (RedirectGuard.isVerificationOrChallengeUrl(url)) {
+                            widget.state._redirectGuard.markChallengeSeen(tab.id);
+                            return null;
+                          }
 
                           // 1DM Parity: Real-time network stream sniffer
                           final lowerUrl = url.toLowerCase();
@@ -758,13 +779,27 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return NavigationActionPolicy.CANCEL;
                           }
 
-                          final res =
-                              await widget.state._redirectGuard.evaluate(
-                            tabId: tab.id,
-                            navigatingTo: url,
-                          );
-                          if (res.decision == RedirectDecision.block) {
-                            return NavigationActionPolicy.CANCEL;
+                          // Always allow Cloudflare / CAPTCHA / bot-verification
+                          // navigations (including Turnstile iframes and challenge redirects)
+                          // without loop-blocking or tab-hijacking them.
+                          if (RedirectGuard.isVerificationOrChallengeUrl(url)) {
+                            widget.state._redirectGuard.markChallengeSeen(tab.id);
+                            return NavigationActionPolicy.ALLOW;
+                          }
+
+                          final method =
+                              (navigationAction.request.method ?? 'GET')
+                                  .toUpperCase();
+                          if (navigationAction.isForMainFrame == true &&
+                              method == 'GET') {
+                            final res =
+                                await widget.state._redirectGuard.evaluate(
+                              tabId: tab.id,
+                              navigatingTo: url,
+                            );
+                            if (res.decision == RedirectDecision.block) {
+                              return NavigationActionPolicy.CANCEL;
+                            }
                           }
 
                           // 0. Ad-blocker: cancel navigation-level ad redirects

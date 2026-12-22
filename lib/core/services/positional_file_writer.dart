@@ -240,12 +240,24 @@ class PositionalFileWriter
     return _handles[handleKey]!;
   }
 
-  /// FIX(C-2): Highest absolute file offset durably written per buffer key
-  /// (chunk index), updated ONLY after the OS write inside
-  /// [_flushBufferInternal] succeeds. Lets callers clamp persisted progress
-  /// so saved state can never claim more bytes than actually reached the
-  /// file (the fsync-then-serialize TOCTOU window).
+  /// Highest absolute file offset written to the OS page cache per buffer key
+  /// (chunk index), updated inside [_flushBufferInternal] after `writeFrom`.
+  final Map<int, int> _writtenHighWater = {};
+
+  /// FIX(C-2): Highest absolute file offset durably fsynced per buffer key
+  /// (chunk index), promoted from [_writtenHighWater] ONLY after
+  /// `handle.flush()` completes. Lets callers clamp persisted progress so saved
+  /// state can never claim more bytes than are actually durable on disk.
   final Map<int, int> _flushedHighWater = {};
+
+  void _promoteFlushedHighWater(int bufferKey) {
+    final written = _writtenHighWater[bufferKey];
+    if (written == null) return;
+    final flushed = _flushedHighWater[bufferKey] ?? 0;
+    if (written > flushed) {
+      _flushedHighWater[bufferKey] = written;
+    }
+  }
 
   /// Point-in-time copy of per-key flushed high-water offsets.
   Map<int, int> snapshotFlushedHighWater() =>
@@ -273,8 +285,10 @@ class PositionalFileWriter
           }
         }
         if (baselineAbsoluteEnd == null || baselineAbsoluteEnd <= 0) {
+          _writtenHighWater.remove(key);
           _flushedHighWater.remove(key);
         } else {
+          _writtenHighWater[key] = baselineAbsoluteEnd;
           _flushedHighWater[key] = baselineAbsoluteEnd;
         }
       }
@@ -368,12 +382,12 @@ class PositionalFileWriter
     try {
       await raf.setPosition(pos);
       await raf.writeFrom(bytes);
-      // FIX(C-2): record durable progress only after the write succeeded.
-      // Already called within _metaLock context from _flushAllInternal / _flushBuffersInternal
+      // Track OS page-cache write offset; promoted to _flushedHighWater only
+      // after handle.flush() (fsync) succeeds.
       if (bufferKey != null) {
         final end = pos + bytes.length;
-        final existing = _flushedHighWater[bufferKey] ?? 0;
-        if (end > existing) _flushedHighWater[bufferKey] = end;
+        final existing = _writtenHighWater[bufferKey] ?? 0;
+        if (end > existing) _writtenHighWater[bufferKey] = end;
         onBytesFlushed?.call(bufferKey, pos, bytes);
       }
     } on FileSystemException catch (e) {
@@ -410,6 +424,7 @@ class PositionalFileWriter
           _checkOpen();
           await _flushBufferInternal(handle, buffer, bufferKey: threadIndex);
           await handle.flush();
+          _promoteFlushedHighWater(threadIndex);
         });
       }
     } else {
@@ -437,16 +452,21 @@ class PositionalFileWriter
       final lock = _handleLocks[handleKey]!;
       await lock.synchronized(() async {
         if (!_closed) {
+          final keysForHandle = <int>[];
           final bufferKeys = _buffers.keys.toList(growable: false);
           for (final bKey in bufferKeys) {
             if (bKey % _maxHandles == handleKey) {
               final buf = _buffers[bKey];
               if (buf != null) {
+                keysForHandle.add(bKey);
                 await _flushBufferInternal(handle, buf, bufferKey: bKey);
               }
             }
           }
           await handle.flush();
+          for (final key in keysForHandle) {
+            _promoteFlushedHighWater(key);
+          }
         }
       });
     }

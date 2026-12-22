@@ -5,13 +5,20 @@ import Flutter
 
 /// Controller handling native iOS out-of-process background downloads
 /// via BGProcessingTaskRequest and URLSessionConfiguration.background.
+///
+/// DEPRECATED: Consolidated into `XDMBackgroundDownloadManager` /
+/// `IosBackgroundDownloadHandler`. Creating a second `URLSession` with the
+/// same identifier (`com.dmx.app.background`) triggers undefined delegate
+/// routing on iOS. `register(with:)` now delegates to
+/// `IosBackgroundDownloadHandler`.
 @available(iOS 13.0, *)
+@available(*, deprecated, message: "Use XDMBackgroundDownloadManager and IosBackgroundDownloadHandler instead.")
 @objc public class BackgroundDownloadController: NSObject, URLSessionDownloadDelegate, FlutterPlugin, FlutterStreamHandler {
     public static let shared = BackgroundDownloadController()
     public static let downloadTaskIdentifier = "com.dmx.app.download"
     public static let sessionIdentifier = "com.dmx.app.background"
     
-    private var session: URLSession!
+    private var session: URLSession?
     private var activeTasks: [String: URLSessionDownloadTask] = [:]
     private var taskMetadata: [String: [String: String]] = [:]
     private var taskIdMap: [Int: String] = [:]
@@ -20,41 +27,25 @@ import Flutter
     private var eventChannel: FlutterEventChannel?
     private var eventSink: FlutterEventSink?
     
-    public var backgroundCompletionHandler: (() -> Void)?
+    public var backgroundCompletionHandler: (() -> Void)? {
+        get { XDMBackgroundDownloadManager.shared.backgroundCompletionHandler }
+        set { XDMBackgroundDownloadManager.shared.backgroundCompletionHandler = newValue }
+    }
     
     private let serialQueue = DispatchQueue(label: "com.dmx.app.background_download_queue")
     
     private override init() {
         super.init()
-        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
-        config.isDiscretionary = false
-        config.sessionSendsLaunchEvents = true
-        config.shouldSetCookies = true
-        
-        let opQueue = OperationQueue()
-        opQueue.maxConcurrentOperationCount = 1
-        opQueue.name = "com.dmx.app.download.delegate_queue"
-        
-        session = URLSession(configuration: config, delegate: self, delegateQueue: opQueue)
+        // Intentionally disabled: do NOT create a duplicate background
+        // URLSession with identifier `com.dmx.app.background`. All active
+        // background session management is owned by XDMBackgroundDownloadManager.
         loadPersistedState()
     }
     
     public static func register(with registrar: FlutterPluginRegistrar) {
-        let instance = BackgroundDownloadController.shared
-        
-        let methodChan = FlutterMethodChannel(
-            name: "com.dmx.app/background_download",
-            binaryMessenger: registrar.messenger()
-        )
-        instance.methodChannel = methodChan
-        registrar.addMethodCallDelegate(instance, channel: methodChan)
-        
-        let eventChan = FlutterEventChannel(
-            name: "com.dmx.app/background_download_events",
-            binaryMessenger: registrar.messenger()
-        )
-        instance.eventChannel = eventChan
-        eventChan.setStreamHandler(instance)
+        // Delegate registration to the canonical handler so only one plugin
+        // owns the method/event channels and background URLSession.
+        IosBackgroundDownloadHandler.register(with: registrar)
     }
     
     // MARK: - Flutter Method Handling
@@ -141,8 +132,11 @@ import Flutter
         }
         
         serialQueue.async { [weak self] in
-            guard let self = self else { return }
-            let task = self.session.downloadTask(with: url)
+            guard let self = self, let session = self.session else {
+                XDMBackgroundDownloadManager.shared.startDownload(taskId: taskId, urlStr: urlString, destinationPath: destinationPath)
+                return
+            }
+            let task = session.downloadTask(with: url)
             self.activeTasks[taskId] = task
             self.taskIdMap[task.taskIdentifier] = taskId
             self.taskMetadata[taskId] = [
@@ -168,9 +162,12 @@ import Flutter
     
     public func resumeDownload(taskId: String, urlString: String, destinationPath: String) {
         serialQueue.async { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, let session = self.session else {
+                XDMBackgroundDownloadManager.shared.resumeDownload(taskId: taskId, urlStr: urlString, destinationPath: destinationPath)
+                return
+            }
             if let resumeData = self.loadResumeData(taskId: taskId) {
-                let task = self.session.downloadTask(withResumeData: resumeData)
+                let task = session.downloadTask(withResumeData: resumeData)
                 self.activeTasks[taskId] = task
                 self.taskIdMap[task.taskIdentifier] = taskId
                 self.taskMetadata[taskId] = [

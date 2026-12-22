@@ -30,6 +30,9 @@ class _DmxAppIconState extends State<DmxAppIcon>
   AnimationController get loopController => _ring;
 
   @override
+  bool get loopWanted => widget.showGlow && super.loopWanted;
+
+  @override
   void initState() {
     super.initState();
     _ring = AnimationController(
@@ -37,6 +40,14 @@ class _DmxAppIconState extends State<DmxAppIcon>
       duration: const Duration(seconds: 6),
     );
     startPausableLoop();
+  }
+
+  @override
+  void didUpdateWidget(DmxAppIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.showGlow != widget.showGlow) {
+      syncPausableLoop();
+    }
   }
 
   @override

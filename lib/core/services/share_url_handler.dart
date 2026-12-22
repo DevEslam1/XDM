@@ -40,6 +40,8 @@ class ShareUrlHandler {
     String url, {
     required bool isShareLaunch,
     String? prefilledName,
+    String? referer,
+    String? source,
   }) async {
     // Validate URL scheme to reject malicious URLs (e.g., unauthorized file://)
     final trimmedUrl = url.replaceAll('\x00', '').trim();
@@ -110,6 +112,10 @@ class ShareUrlHandler {
       }
     }
 
+    if (source != null && source.isNotEmpty) {
+      _log.info('[ShareUrlHandler] Incoming link from source=$source');
+    }
+
     if (YoutubeService.isPlaylistUrl(trimmedUrl)) {
       await YoutubePlaylistSheet.show(context, trimmedUrl);
     } else if (YoutubeService.isExtractableMediaUrl(trimmedUrl) &&
@@ -151,6 +157,8 @@ class ShareUrlHandler {
       final settings = context.read<SettingsProvider>();
       final threadCount = settings.defaultThreadCount;
       final savePath = settings.customDownloadPath ?? '';
+      final effectiveReferer =
+          (referer != null && referer.isNotEmpty) ? referer : trimmedUrl;
 
       try {
         await provider.addDownload(
@@ -160,11 +168,12 @@ class ShareUrlHandler {
           category: category,
           savePath: savePath,
           threadCount: threadCount,
-          downloadPageUrl: trimmedUrl,
+          downloadPageUrl: effectiveReferer,
           youtubeQualityPreset: qualityPreset,
           mergedAudioUrl: audioUrl,
           audioSize: audioSize ?? 0,
           thumbnailUrl: thumbnailUrl,
+          customHeaders: {'Referer': effectiveReferer},
         );
       } catch (e) {
         debugPrint('ShareUrlHandler addDownload error: $e');
@@ -271,6 +280,12 @@ class ShareUrlHandler {
   static Future<void> handleDeepLink(
     Uri uri, {
     required void Function(String url) onUrl,
+    void Function(
+      String url, {
+      String? name,
+      String? referer,
+      String? source,
+    })? onDeepLink,
   }) async {
     final scheme = uri.scheme.toLowerCase();
     if (scheme != 'dmx' && scheme != 'xdm') return;
@@ -292,7 +307,20 @@ class ShareUrlHandler {
                   UrlSpecifications.isTorrentFileUrl(url);
           if (validMagnet ||
               (targetUri != null && (validHttp || validTorrentFile))) {
-            onUrl(url);
+            final name = uri.queryParameters['name'];
+            final referer = uri.queryParameters['referer'];
+            final source = uri.queryParameters['source'];
+            if (onDeepLink != null) {
+              onDeepLink(
+                url,
+                name: (name != null && name.isNotEmpty) ? name : null,
+                referer:
+                    (referer != null && referer.isNotEmpty) ? referer : null,
+                source: (source != null && source.isNotEmpty) ? source : null,
+              );
+            } else {
+              onUrl(url);
+            }
           } else {
             _log.warning(
                 '[ShareUrlHandler] Rejected deep link target URL with scheme "$targetScheme"');

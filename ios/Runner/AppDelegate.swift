@@ -79,31 +79,74 @@ import BackgroundTasks
           binaryMessenger: messenger
         )
 
+        XDMTorrentBackgroundManager.shared.onTorrentsPaused = { [weak torrentBgChannel] in
+          DispatchQueue.main.async {
+            torrentBgChannel?.invokeMethod("onTorrentsPaused", arguments: nil)
+          }
+        }
+        XDMTorrentBackgroundManager.shared.onTorrentsResumed = { [weak torrentBgChannel] in
+          DispatchQueue.main.async {
+            torrentBgChannel?.invokeMethod("onTorrentsResumed", arguments: nil)
+          }
+        }
+
         torrentBgChannel.setMethodCallHandler { call, result in
           switch call.method {
           case "saveTorrentResumeData":
             guard let args = call.arguments as? [String: Any],
-                  let torrentId = args["torrentId"] as? Int,
                   let data = args["data"] as? FlutterStandardTypedData else {
               result(false)
               return
             }
-            XDMTorrentBackgroundManager.shared.saveTorrentResumeData(
-              torrentId: torrentId,
-              data: data.data
-            )
-            result(true)
+            if let infoHash = args["infoHash"] as? String, !infoHash.isEmpty {
+              XDMTorrentBackgroundManager.shared.saveTorrentResumeData(
+                infoHash: infoHash,
+                data: data.data
+              )
+              result(true)
+            } else if let torrentId = args["torrentId"] as? Int {
+              XDMTorrentBackgroundManager.shared.saveTorrentResumeData(
+                torrentId: torrentId,
+                data: data.data
+              )
+              result(true)
+            } else {
+              result(false)
+            }
 
           case "loadTorrentResumeData":
-            guard let args = call.arguments as? [String: Any],
-                  let torrentId = args["torrentId"] as? Int else {
+            guard let args = call.arguments as? [String: Any] else {
               result(nil)
               return
             }
-            let data = XDMTorrentBackgroundManager.shared.loadTorrentResumeData(
-              torrentId: torrentId
-            )
+            let data: Data?
+            if let infoHash = args["infoHash"] as? String, !infoHash.isEmpty {
+              data = XDMTorrentBackgroundManager.shared.loadTorrentResumeData(
+                infoHash: infoHash
+              )
+            } else if let torrentId = args["torrentId"] as? Int {
+              data = XDMTorrentBackgroundManager.shared.loadTorrentResumeData(
+                torrentId: torrentId
+              )
+            } else {
+              data = nil
+            }
             result(data != nil ? FlutterStandardTypedData(bytes: data!) : nil)
+
+          case "clearTorrentResumeData":
+            guard let args = call.arguments as? [String: Any] else {
+              result(false)
+              return
+            }
+            if let infoHash = args["infoHash"] as? String, !infoHash.isEmpty {
+              XDMTorrentBackgroundManager.shared.clearTorrentResumeData(infoHash: infoHash)
+              result(true)
+            } else if let torrentId = args["torrentId"] as? Int {
+              XDMTorrentBackgroundManager.shared.clearTorrentResumeData(torrentId: torrentId)
+              result(true)
+            } else {
+              result(false)
+            }
 
           case "setActiveTorrentIds":
             guard let args = call.arguments as? [String: Any],

@@ -956,19 +956,21 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                           children: [
                                             Offstage(
                                               offstage: activeTab.isHome,
-                                              child: IndexedStack(
-                                                index: _currentTabIndex >= 0 &&
-                                                        _currentTabIndex <
-                                                            _tabs.length
-                                                    ? _currentTabIndex
-                                                    : 0,
-                                                children: _tabs.map((tab) {
-                                                  final tabIndex =
-                                                      tabIndexById[tab.id] ??
-                                                          -1;
-                                                  final isActiveTab =
-                                                      tabIndex ==
-                                                          _currentTabIndex;
+                                              child: TickerMode(
+                                                enabled: !activeTab.isHome,
+                                                child: IndexedStack(
+                                                  index: _currentTabIndex >= 0 &&
+                                                          _currentTabIndex <
+                                                              _tabs.length
+                                                      ? _currentTabIndex
+                                                      : 0,
+                                                  children: _tabs.map((tab) {
+                                                    final tabIndex =
+                                                        tabIndexById[tab.id] ??
+                                                            -1;
+                                                    final isActiveTab =
+                                                        tabIndex ==
+                                                            _currentTabIndex;
 
                                                   if (tab.isHome) {
                                                     return KeyedSubtree(
@@ -1076,18 +1078,22 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                       ),
                                                     );
                                                   }
-                                                  return RepaintBoundary(
-                                                    key: ValueKey(
-                                                        'tab_live_${tab.id}'),
-                                                    child: _BrowserTabView(
+                                                  return TickerMode(
+                                                    enabled: isActiveTab,
+                                                    child: RepaintBoundary(
                                                       key: ValueKey(
-                                                          'tab_view_${tab.id}'),
-                                                      tab: tab,
-                                                      state: this,
-                                                      settings: settings,
+                                                          'tab_live_${tab.id}'),
+                                                      child: _BrowserTabView(
+                                                        key: ValueKey(
+                                                            'tab_view_${tab.id}'),
+                                                        tab: tab,
+                                                        state: this,
+                                                        settings: settings,
+                                                      ),
                                                     ),
                                                   );
                                                 }).toList(),
+                                                ),
                                               ),
                                             ),
                                             if (activeTab.isHome)

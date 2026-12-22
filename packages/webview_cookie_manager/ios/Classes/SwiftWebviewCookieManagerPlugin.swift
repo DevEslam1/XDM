@@ -72,6 +72,11 @@ public class SwiftWebviewCookieManagerPlugin: NSObject, FlutterPlugin {
     }
     
     private static func _setCookie(cookie: NSDictionary, result: @escaping FlutterResult) {
+        guard let name = cookie["name"] as? String,
+              let value = cookie["value"] as? String,
+              let store = httpCookieStore else {
+            return
+        }
         let domain = cookie["domain"] as? String
         let expiresDate = cookie["expires"] as? Double
         let isSecure = cookie["secure"] as? Bool
@@ -79,28 +84,30 @@ public class SwiftWebviewCookieManagerPlugin: NSObject, FlutterPlugin {
         let origin = cookie["origin"] as? String
         
         var properties: [HTTPCookiePropertyKey: Any] = [:]
-        properties[.name] = cookie["name"] as! String
-        properties[.value] = cookie["value"] as! String
+        properties[.name] = name
+        properties[.value] = value
         properties[.path] = cookie["path"] as? String ?? "/"
-        if domain != nil {
-            properties[.domain] = domain;
+        if let domain = domain {
+            properties[.domain] = domain
         }
-        if origin != nil {
-            properties[.originURL] = origin;
+        if let origin = origin {
+            properties[.originURL] = origin
         }
-        if expiresDate != nil {
-            properties[.expires] = Date(timeIntervalSince1970: expiresDate!)
+        if let expiresDate = expiresDate {
+            properties[.expires] = Date(timeIntervalSince1970: expiresDate)
         }
-        if isSecure != nil && isSecure! {
+        if isSecure == true {
             properties[.secure] = "TRUE"
         }
-        if isHttpOnly != nil && isHttpOnly! {
+        if isHttpOnly == true {
             properties[.init("HttpOnly")] = "YES"
         }
         
-        let cookie = HTTPCookie(properties: properties)!
+        guard let httpCookie = HTTPCookie(properties: properties) else {
+            return
+        }
         
-        httpCookieStore!.setCookie(cookie)
+        store.setCookie(httpCookie)
     }
     
     public static func getCookies(urlString: String?, result: @escaping FlutterResult) {
@@ -108,16 +115,30 @@ public class SwiftWebviewCookieManagerPlugin: NSObject, FlutterPlugin {
         let url = urlString.map{ $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
 
         // ensure passed in url is parseable, and extract the host
-        let host = URL(string: url)?.host           
+        let host = URL(string: url)?.host
+
+        guard let store = httpCookieStore else {
+            result(NSMutableArray())
+            return
+        }
        
         // fetch and filter cookies from WKHTTPCookieStore
-        httpCookieStore!.getAllCookies { (wkCookies) in
+        store.getAllCookies { (wkCookies) in
                     
             func matches(cookie: HTTPCookie) -> Bool {
-                // nil host means unparseable url or empty string
-                let containsHost = host.map{cookie.domain.contains($0)} ?? false
-                let containsDomain = host?.contains(cookie.domain) ?? false
-                return url == "" || containsHost || containsDomain
+                if url == "" {
+                    return true
+                }
+                guard let rawHost = host else {
+                    return false
+                }
+                let cleanHost = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                let cleanDomain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                if cleanHost.isEmpty || cleanDomain.isEmpty {
+                    return false
+                }
+                // RFC 6265 domain-suffix matching
+                return cleanHost == cleanDomain || cleanHost.hasSuffix("." + cleanDomain)
             }
                                         
             var cookies = wkCookies.filter{ matches(cookie: $0) }

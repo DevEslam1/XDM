@@ -1074,19 +1074,36 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
           if (detectedSources.length > 1) {
             _showDetectedMediaSheet(context, activeTab.id);
           } else {
-            final stream =
-                await YoutubeQualitySheet.show(context, activeTab.url);
+            final preloaded = detectedSources
+                .map((src) => <String, dynamic>{
+                      'src': src['src'],
+                      'url': src['src'],
+                      'label': src['label'] ?? 'Detected Stream',
+                      'title': src['title'],
+                      'ext': src['ext'] ?? 'mp4',
+                      if (src['drm'] == true) 'drm': true,
+                    })
+                .toList();
+            final stream = await MediaQualitySheet.show(
+              context,
+              activeTab.url,
+              preloadedStreams: preloaded,
+            );
             if (stream != null && context.mounted) {
               final title = stream['title'] as String? ?? 'Media video';
               final ext = stream['ext'] as String? ?? 'mp4';
-              _startDirectDownload(
-                stream['src'] as String,
-                suggestedName: '$title.$ext',
-                type: 'video',
-                audioUrl: stream['audioSrc'] as String?,
-                videoSize: stream['videoSize'] as int?,
-                audioSize: stream['audioSize'] as int?,
-              );
+              final streamUrl =
+                  (stream['src'] ?? stream['url'] ?? '') as String;
+              if (streamUrl.isNotEmpty) {
+                _startDirectDownload(
+                  streamUrl,
+                  suggestedName: '$title.$ext',
+                  type: 'video',
+                  audioUrl: stream['audioSrc'] as String?,
+                  videoSize: stream['videoSize'] as int?,
+                  audioSize: stream['audioSize'] as int?,
+                );
+              }
             }
           }
         },

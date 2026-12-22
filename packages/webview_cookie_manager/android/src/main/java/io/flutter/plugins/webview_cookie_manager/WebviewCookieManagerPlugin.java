@@ -76,8 +76,15 @@ public class WebviewCookieManagerPlugin implements FlutterPlugin, MethodCallHand
 
         ArrayList<Map<String, Object>> serializedCookies = new ArrayList<>();
         for (String cookieString : individualCookieStrings) {
+            if (cookieString == null || cookieString.trim().isEmpty()) {
+                continue;
+            }
             try {
-                final HttpCookie cookie = HttpCookie.parse(cookieString).get(0);
+                final List<HttpCookie> parsed = HttpCookie.parse(cookieString.trim());
+                if (parsed.isEmpty()) {
+                    continue;
+                }
+                final HttpCookie cookie = parsed.get(0);
                 if (cookie.getDomain() == null) {
                     cookie.setDomain(Uri.parse(url).getHost());
                 }

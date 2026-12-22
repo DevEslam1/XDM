@@ -73,20 +73,22 @@ class _LiveDotState extends State<_LiveDot>
       );
     }
     return ExcludeSemantics(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, child) => Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: widget.color,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: widget.color.withValues(alpha: 0.3 + _c.value * 0.4),
-                blurRadius: 4 + _c.value * 4,
-              ),
-            ],
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, child) => Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: widget.color,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: widget.color.withValues(alpha: 0.3 + _c.value * 0.4),
+                  blurRadius: 6,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -167,31 +169,38 @@ class _PulsingIconBadgeState extends State<_PulsingIconBadge>
         child: Icon(widget.icon, color: widget.color, size: 20),
       );
     }
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) => Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: 44 + _c.value * 10,
-            height: 44 + _c.value * 10,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: widget.color.withValues(alpha: 0.35 * (1 - _c.value)),
-                width: 1.2,
+    final innerBadge = Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: widget.color.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(widget.icon, color: widget.color, size: 20),
+    );
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _c,
+        child: innerBadge,
+        builder: (context, child) => Stack(
+          alignment: Alignment.center,
+          children: [
+            Transform.scale(
+              scale: 1.0 + _c.value * 0.22,
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: widget.color.withValues(alpha: 0.35 * (1 - _c.value)),
+                    width: 1.2,
+                  ),
+                ),
               ),
             ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: widget.color.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(widget.icon, color: widget.color, size: 20),
-          ),
-        ],
+            child!,
+          ],
+        ),
       ),
     );
   }
@@ -361,35 +370,45 @@ class _ScanlineProgressState extends State<_ScanlineProgress>
             backgroundColor: Colors.transparent,
             color: accent.withValues(alpha: 0.85),
           )
-        : SizedBox(
-            height: 3,
-            child: AnimatedBuilder(
-              animation: _c,
-              builder: (context, child) => Stack(
-                children: [
-                  LinearProgressIndicator(
-                    value: widget.progress,
-                    minHeight: 3,
-                    backgroundColor: Colors.transparent,
-                    color: accent.withValues(alpha: 0.85),
-                  ),
-                  Positioned(
-                    left: (widget.progress *
-                            MediaQuery.of(context).size.width *
-                            _c.value) -
-                        30,
-                    child: Container(
-                      width: 30,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [
-                          Colors.transparent,
-                          accent.withValues(alpha: 0.9)
-                        ]),
-                      ),
+        : RepaintBoundary(
+            child: SizedBox(
+              height: 3,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final barWidth = constraints.maxWidth.isFinite
+                      ? constraints.maxWidth
+                      : MediaQuery.sizeOf(context).width;
+                  return AnimatedBuilder(
+                    animation: _c,
+                    child: LinearProgressIndicator(
+                      value: widget.progress,
+                      minHeight: 3,
+                      backgroundColor: Colors.transparent,
+                      color: accent.withValues(alpha: 0.85),
                     ),
-                  ),
-                ],
+                    builder: (context, child) => Stack(
+                      children: [
+                        child!,
+                        Transform.translate(
+                          offset: Offset(
+                            (widget.progress * barWidth * _c.value) - 30,
+                            0,
+                          ),
+                          child: Container(
+                            width: 30,
+                            height: 3,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(colors: [
+                                Colors.transparent,
+                                accent.withValues(alpha: 0.9)
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           );

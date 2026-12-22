@@ -4,7 +4,6 @@ import '../../core/app_theme.dart';
 import '../../core/utils/localization.dart';
 import '../../features/downloads/models/download_task.dart';
 import '../../features/settings/provider/settings_provider.dart';
-import '../widgets/dmx_backdrop_filter.dart';
 import 'dmx_semantics.dart';
 
 SettingsProvider _settingsOf(BuildContext context) {
@@ -238,7 +237,7 @@ class DmxSectionGroup extends StatelessWidget {
         ? baseSurface
         : baseSurface.withValues(alpha: isDark ? 0.86 : 0.94);
 
-    Widget content = Material(
+    final Widget content = Material(
       color: backgroundColor,
       child: Column(
         children: List.generate(children.length, (index) {
@@ -253,14 +252,6 @@ class DmxSectionGroup extends StatelessWidget {
         }),
       ),
     );
-
-    if (!classicUi) {
-      content = DmxBackdropFilter(
-        sigmaX: 12,
-        sigmaY: 12,
-        child: content,
-      );
-    }
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),

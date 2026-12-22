@@ -10,10 +10,13 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
         if let dict = message as? [String: Any],
            let urlStr = dict["openUrl"] as? String,
-           let url = URL(string: urlStr) {
+           let url = URL(string: urlStr),
+           url.scheme?.lowercased() == "dmx" {
             context.open(url) { success in
                 os_log(.default, "Opened XDM app URL scheme: %d", success)
             }
+        } else if message != nil {
+            os_log(.error, "Rejected Safari extension openUrl with invalid or disallowed scheme")
         }
 
         let response = NSExtensionItem()

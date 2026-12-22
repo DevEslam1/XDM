@@ -1114,24 +1114,33 @@ class _BrowserHistorySheetState extends State<BrowserHistorySheet>
                     borderRadius: BorderRadius.circular(DmxTokens.badgeRadius),
                   ),
                   child: faviconUrl != null && faviconUrl.isNotEmpty
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: CachedNetworkImage(
-                            imageUrl: faviconUrl,
-                            width: 18,
-                            height: 18,
-                            fit: BoxFit.contain,
-                            placeholder: (context, url) => const SizedBox(
-                              width: 18,
-                              height: 18,
-                            ),
-                            errorWidget: (context, url, error) => Icon(
-                              Icons.language_rounded,
-                              color: accent,
-                              size: 18,
-                            ),
-                            memCacheWidth: 36,
-                          ),
+                      ? Builder(
+                          builder: (context) {
+                            final faviconPx =
+                                (18 * MediaQuery.devicePixelRatioOf(context))
+                                    .round()
+                                    .clamp(36, 72);
+                            return ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: CachedNetworkImage(
+                                imageUrl: faviconUrl,
+                                width: 18,
+                                height: 18,
+                                fit: BoxFit.contain,
+                                placeholder: (context, url) => const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                ),
+                                errorWidget: (context, url, error) => Icon(
+                                  Icons.language_rounded,
+                                  color: accent,
+                                  size: 18,
+                                ),
+                                memCacheWidth: faviconPx,
+                                memCacheHeight: faviconPx,
+                              ),
+                            );
+                          },
                         )
                       : Icon(
                           Icons.language_rounded,

@@ -1,9 +1,11 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../core/services/download_engine.dart';
 import '../../../core/services/engine/torrent_file_normalizer.dart';
+import '../../../core/services/power_monitor.dart';
+import '../../../core/services/tick_manager.dart';
 import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/localization.dart';
 import '../../downloads/models/download_task.dart';
@@ -19,7 +21,7 @@ class DetailsViewModel extends ChangeNotifier {
   List<FlSpot> _downloadSpots = const [];
   List<FlSpot> _uploadSpots = const [];
   int _maxGraphLen = 1;
-  Timer? _speedRefreshTimer;
+  late final String _tickId = 'details_vm_${identityHashCode(this)}';
 
   bool get isDisposed => _disposed;
 
@@ -28,22 +30,27 @@ class DetailsViewModel extends ChangeNotifier {
     required this.downloadProvider,
   }) {
     updateSpeedSpots();
-    _speedRefreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (task == null) {
-        _speedRefreshTimer?.cancel();
-        _speedRefreshTimer = null;
-        return;
-      }
-      updateSpeedSpots();
-    });
+    TickManager.instance.registerTick(
+      id: _tickId,
+      interval: const Duration(seconds: 1),
+      priority: TickPriority.normal,
+      callback: (_) {
+        if (_disposed || task == null) {
+          TickManager.instance.unregisterTick(_tickId);
+          return;
+        }
+        if (!PowerMonitor.screenOff && DownloadEngine.appInForeground) {
+          updateSpeedSpots();
+        }
+      },
+    );
   }
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _speedRefreshTimer?.cancel();
-    _speedRefreshTimer = null;
+    TickManager.instance.unregisterTick(_tickId);
     super.dispose();
   }
 

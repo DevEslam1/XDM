@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'libtorrent_flutter'
-  s.version          = '2.0.0'
+  s.version          = '1.9.2'
   s.summary          = 'Flutter plugin for libtorrent with built-in streaming server.'
   s.description      = <<-DESC
   Native libtorrent 2.1.1 bindings for Flutter with an integrated HTTP streaming server.

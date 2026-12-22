@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:logging/logging.dart';
+import '../../../core/services/redirect_guard.dart';
 import '../../../core/services/user_script_manager.dart';
 import '../../../core/services/youtube_service.dart';
 import '../../settings/provider/settings_provider.dart';
@@ -88,6 +90,19 @@ class ScriptInjector {
   static const String kMediaSnifferEarlyJs = r'''
     (function() {
       if (window.__dmxSnifferV2Installed) return;
+      var _host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+      var _path = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+      var _search = (window.location && window.location.search) ? window.location.search.toLowerCase() : '';
+      if (_host === 'challenges.cloudflare.com' || _host.endsWith('.challenges.cloudflare.com') ||
+          _host.endsWith('turnstile.com') || _host.endsWith('hcaptcha.com') ||
+          _host.endsWith('recaptcha.net') || _host.endsWith('arkoselabs.com') ||
+          _host.endsWith('funcaptcha.com') || _host.endsWith('geetest.com') ||
+          _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
+          _host.endsWith('friendlycaptcha.com') ||
+          _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+          _search.indexOf('__cf_chl_') !== -1) {
+        return;
+      }
       window.__dmxSnifferV2Installed = true;
 
       var STREAM_EXT_RE = /\.(m3u8|mpd)(?:[?#]|$)/i;
@@ -178,6 +193,19 @@ class ScriptInjector {
   static const String kWindowOpenDefuserJs = '''
     (function() {
       if (window.__dmxWindowOpenDefuserInstalled) return;
+      var _host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+      var _path = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+      var _search = (window.location && window.location.search) ? window.location.search.toLowerCase() : '';
+      if (_host === 'challenges.cloudflare.com' || _host.endsWith('.challenges.cloudflare.com') ||
+          _host.endsWith('turnstile.com') || _host.endsWith('hcaptcha.com') ||
+          _host.endsWith('recaptcha.net') || _host.endsWith('arkoselabs.com') ||
+          _host.endsWith('funcaptcha.com') || _host.endsWith('geetest.com') ||
+          _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
+          _host.endsWith('friendlycaptcha.com') ||
+          _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+          _search.indexOf('__cf_chl_') !== -1) {
+        return;
+      }
       window.__dmxWindowOpenDefuserInstalled = true;
       try {
         var originalOpen = window.open;
@@ -387,7 +415,7 @@ class ScriptInjector {
       ..writeln('      var tag = el.tagName.toLowerCase();')
       ..writeln('      if (tag === "textarea") { el.value = hit; }')
       ..writeln(
-          '      else if (el.type === "email" || el.type === "text" || el.type === "tel" || el.type === "url" || el.type === "search" || el.type === "password") { el.value = hit; }')
+          '      else if (el.type === "email" || el.type === "text" || el.type === "tel" || el.type === "url" || el.type === "search") { el.value = hit; }')
       ..writeln('      else return;')
       ..writeln(
           '      el.dispatchEvent(new Event("input", { bubbles: true }));')
@@ -609,36 +637,65 @@ class ScriptInjector {
     })();
   ''';
 
-  Future<void> injectTimerSpeedScript(BrowserTab tab) async {
-    final url = tab.url;
-    if (url.isEmpty || !isMediaDomain(url)) return;
+  /// Evaluates [source] on [controller] if [tab] is still attached and active.
+  /// Returns `false` if the WebView was disposed or detached (`MissingPluginException`
+  /// or controller mismatch), so callers can stop injecting further script groups.
+  Future<bool> _evaluateSafe(
+    BrowserTab tab,
+    InAppWebViewController? controller,
+    String source, {
+    ContentWorld? contentWorld,
+    required String label,
+  }) async {
+    if (controller == null ||
+        tab.controller != controller ||
+        tab.isSuspended ||
+        tab.hasCrashed) {
+      return false;
+    }
     try {
-      await tab.controller?.evaluateJavascript(source: kTimerSpeedScript);
+      await controller.evaluateJavascript(
+        source: source,
+        contentWorld: contentWorld,
+      );
+      return true;
+    } on MissingPluginException catch (e) {
+      _log.fine('[Browser] $label skipped (WebView disposed): $e');
+      return false;
     } catch (e) {
-      _log.warning('[DMX Browser] Failed to inject timer speed script: $e');
+      _log.warning('[Browser] $label failed: $e');
+      return true;
     }
   }
 
+  Future<void> injectTimerSpeedScript(BrowserTab tab) async {
+    final url = tab.url;
+    if (url.isEmpty || !isMediaDomain(url)) return;
+    await _evaluateSafe(
+      tab,
+      tab.controller,
+      kTimerSpeedScript,
+      label: 'Timer speed script injection',
+    );
+  }
+
   Future<void> injectLongPressScriptToTab(BrowserTab tab) async {
-    try {
-      await tab.controller?.evaluateJavascript(source: kLongPressScript);
-    } catch (e) {
-      _log.warning('[DMX Browser] Failed to inject long press script: $e');
-    }
+    await _evaluateSafe(
+      tab,
+      tab.controller,
+      kLongPressScript,
+      label: 'Long press script injection',
+    );
   }
 
   void injectDesktopModeScript(BrowserTab tab, SettingsProvider settings) {
     if (!settings.desktopMode) return;
-    try {
-      tab.controller
-          ?.evaluateJavascript(source: kDesktopModeScript)
-          .catchError((Object e) {
-        _log.warning('[DMX Browser] Error injecting desktop script: $e');
-        return null;
-      });
-    } catch (e) {
-      _log.warning('[DMX Browser] Error injecting desktop script: $e');
-    }
+    _evaluateSafe(
+      tab,
+      tab.controller,
+      kDesktopModeScript,
+      label: 'Desktop script injection',
+    );
   }
 
   Future<void> injectCustomJsCss(
@@ -647,9 +704,9 @@ class ScriptInjector {
     required String customCss,
   }) async {
     if (tab.isHome) return;
+    final controller = tab.controller;
     if (customJs.isNotEmpty) {
-      try {
-        final jsWrapper = '''
+      final jsWrapper = '''
 if (!window._xdmCustomJsInjected) {
   window._xdmCustomJsInjected = true;
   (function() {
@@ -657,15 +714,17 @@ $customJs
   })();
 }
 ''';
-        await tab.controller?.evaluateJavascript(source: jsWrapper);
-      } catch (e) {
-        _log.warning('[DMX Browser] Failed to inject custom JS: $e');
-      }
+      final ok = await _evaluateSafe(
+        tab,
+        controller,
+        jsWrapper,
+        label: 'Custom JS injection',
+      );
+      if (!ok) return;
     }
     if (customCss.isNotEmpty) {
-      try {
-        final jsonCss = jsonEncode(customCss);
-        final cssWrapper = '''
+      final jsonCss = jsonEncode(customCss);
+      final cssWrapper = '''
 (function() {
   var style = document.getElementById('xdm-custom-css');
   if (!style) {
@@ -677,10 +736,12 @@ $customJs
   style.textContent = $jsonCss;
 })();
 ''';
-        await tab.controller?.evaluateJavascript(source: cssWrapper);
-      } catch (e) {
-        _log.warning('[DMX Browser] Failed to inject custom CSS: $e');
-      }
+      await _evaluateSafe(
+        tab,
+        controller,
+        cssWrapper,
+        label: 'Custom CSS injection',
+      );
     }
   }
 
@@ -699,7 +760,9 @@ $customJs
     final scripts = <String>[];
 
     final effectiveAdBlock =
-        adBlocker.isEnabled && !adBlocker.isUserAllowListed(url);
+        adBlocker.isEnabled &&
+        !adBlocker.isUserAllowListed(url) &&
+        !RedirectGuard.isVerificationOrChallengeUrl(url);
 
     // Dynamic ad blocker MutationObserver + YouTube early script + CSS + scriptlets
     if (effectiveAdBlock) {
@@ -827,8 +890,9 @@ $siteCustomJs
 ''');
     }
 
-    // Fingerprint hiding (only when the user has opted in)
-    if (settings.antiFingerprinting) {
+    // Fingerprint hiding (only when the user has opted in and not on a challenge page)
+    if (settings.antiFingerprinting &&
+        !RedirectGuard.isVerificationOrChallengeUrl(url)) {
       scripts.add(FingerprintManager.fingerprintHideJs);
     }
 
@@ -849,12 +913,13 @@ $s
 }
 ''').join('\n;\n');
 
-      try {
-        await controller.evaluateJavascript(source: safeGroup);
-      } catch (e) {
-        _log.warning(
-            '[Browser] Script group ${start ~/ groupSize} injection failed: $e');
-      }
+      final ok = await _evaluateSafe(
+        tab,
+        controller,
+        safeGroup,
+        label: 'Script group ${start ~/ groupSize} injection',
+      );
+      if (!ok) return;
     }
 
     // FIX P0 #1: Inject user scripts separately from internal browser scripts
@@ -864,22 +929,21 @@ $s
     if (userJs.isNotEmpty) {
       final useIsolatedWorld = defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS;
-      try {
-        await controller.evaluateJavascript(
-          source: '''
+      await _evaluateSafe(
+        tab,
+        controller,
+        '''
 try {
 $userJs
 } catch(e) {
   console.warn('[DMX UserScript Injection Error]', e);
 }
 ''',
-          contentWorld: useIsolatedWorld
-              ? ContentWorld.world(name: 'dmx_userscript_world')
-              : null,
-        );
-      } catch (e) {
-        _log.warning('[Browser] UserScript injection failed: $e');
-      }
+        contentWorld: useIsolatedWorld
+            ? ContentWorld.world(name: 'dmx_userscript_world')
+            : null,
+        label: 'UserScript injection',
+      );
     }
   }
 }

@@ -81,6 +81,9 @@ class HttpDownloadOrchestrator {
           referer: referer,
           cookies: cookies,
           oauthToken: oauthToken,
+          customHeaders: customHeaders,
+          authUsername: authUsername,
+          authPassword: authPassword,
           cancelToken: cancelToken,
         );
         if (resolvedFileSize <= 0 && meta.fileSize > 0) {
@@ -136,6 +139,9 @@ class HttpDownloadOrchestrator {
                   referer: referer,
                   cookies: cookies,
                   oauthToken: oauthToken,
+                  customHeaders: customHeaders,
+                  authUsername: authUsername,
+                  authPassword: authPassword,
                   cancelToken: cancelToken,
                 );
                 final candidateIdentity = ResumeIdentity(

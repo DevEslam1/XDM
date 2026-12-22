@@ -15,61 +15,70 @@ browserAPI.storage.onChanged.addListener((changes) => {
 });
 
 function shouldIgnoreUrl(url) {
-  if (!url) return true;
+  if (!url || typeof url !== "string") return true;
+  const lower = url.trim().toLowerCase();
   const ignoredPrefixes = [
     "dmx://",
     "about:",
     "chrome://",
     "moz-extension://",
-    "safari-web-extension://"
+    "safari-web-extension://",
+    "blob:",
+    "data:"
   ];
-  return ignoredPrefixes.some(prefix => url.startsWith(prefix));
+  return ignoredPrefixes.some(prefix => lower.startsWith(prefix));
 }
 
-// ── Intercept every Safari download ──
-browserAPI.downloads.onCreated.addListener((downloadItem) => {
-  if (!enabled) return;
-
-  const url = downloadItem.url || downloadItem.finalUrl;
+function openInXdm(url, filename, referer) {
   if (shouldIgnoreUrl(url)) return;
-
-  console.log("[XDM] Safari download intercept:", url);
-
-  // Cancel the Safari download
-  try {
-    browserAPI.downloads.cancel(downloadItem.id, () => {});
-  } catch (e) {
-    console.warn("[XDM] Failed to cancel browser download:", e);
+  let deepLink = `dmx://add?url=${encodeURIComponent(url)}`;
+  if (filename) {
+    deepLink += `&name=${encodeURIComponent(filename)}`;
   }
-
-  // Build deep link
-  const encoded = encodeURIComponent(url);
-  let deepLink = `dmx://add?url=${encoded}`;
-  if (downloadItem.filename) {
-    deepLink += `&name=${encodeURIComponent(downloadItem.filename)}`;
+  if (referer) {
+    deepLink += `&referer=${encodeURIComponent(referer)}`;
   }
   deepLink += `&source=browser_ext`;
 
-  // Open the deep link via tabs API
+  // Open the deep link via tabs API, falling back to native extension handler
   browserAPI.tabs.create({ url: deepLink }, () => {
     if (browserAPI.runtime.lastError) {
       console.warn("[XDM] tabs.create error, sending native message fallback");
       try {
-        browserAPI.runtime.sendNativeMessage("application.id", { openUrl: deepLink });
+        browserAPI.runtime.sendNativeMessage({ openUrl: deepLink });
       } catch (err) {
         console.error("[XDM] Native message error:", err);
       }
     }
   });
-});
+}
 
-// Listen for blob download messages from content script
-browserAPI.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg && msg.type === "blobDownload") {
+// ── Intercept Safari downloads where browser.downloads is supported ──
+if (browserAPI.downloads && browserAPI.downloads.onCreated) {
+  browserAPI.downloads.onCreated.addListener((downloadItem) => {
     if (!enabled) return;
-    const deepLink = `dmx://add?url=${encodeURIComponent(msg.url)}`
-      + `&name=${encodeURIComponent(msg.filename || 'download')}`
-      + `&source=browser_ext`;
-    browserAPI.tabs.create({ url: deepLink });
+
+    const url = downloadItem.url || downloadItem.finalUrl;
+    if (shouldIgnoreUrl(url)) return;
+
+    console.log("[XDM] Safari download intercept:", url);
+
+    try {
+      browserAPI.downloads.cancel(downloadItem.id, () => {});
+    } catch (e) {
+      console.warn("[XDM] Failed to cancel browser download:", e);
+    }
+
+    const referer = downloadItem.referrer || "";
+    openInXdm(url, downloadItem.filename || "", referer);
+  });
+}
+
+// Listen for intercepted download link messages from content script (needed on iOS)
+browserAPI.runtime.onMessage.addListener((msg, sender) => {
+  if (!enabled || !msg) return;
+  if (msg.type === "downloadLink") {
+    const referer = msg.referer || (sender && sender.tab && sender.tab.url) || "";
+    openInXdm(msg.url, msg.filename || "", referer);
   }
 });

@@ -1353,6 +1353,22 @@ class TorrentService {
   static final Map<int, ({List<TorrentFileItem> files, DateTime fetched})>
       _filesCache = {};
 
+  static String? sourceFor(int id) => _torrentSources[id];
+
+  static List<int> getFilePriorities(int id) {
+    final cached = _cachedPrioritiesSnapshot[id];
+    if (cached != null && cached.isNotEmpty) return List<int>.from(cached);
+    if (!isInitialized || id < 0) return const [];
+    try {
+      final nativePriorities = _native.getFilePriorities(id);
+      if (nativePriorities.isNotEmpty) {
+        _cachedPrioritiesSnapshot[id] = List.unmodifiable(nativePriorities);
+        return List<int>.from(nativePriorities);
+      }
+    } catch (_) {}
+    return const [];
+  }
+
   static void setFilePriorities(int id, List<int> priorities) {
     if (!isInitialized || id < 0) return;
     _filesCache.remove(id);
@@ -1371,6 +1387,17 @@ class TorrentService {
 
     _cachedPrioritiesSnapshot[id] = List.unmodifiable(priorities);
     _native.setFilePriorities(id, priorities);
+
+    final source = _torrentSources[id];
+    if (source != null && source.isNotEmpty) {
+      unawaited(
+        TorrentResumeStore.saveFilePrioritiesForSource(
+          sourceUrl: source,
+          filePriorities: List<int>.from(priorities),
+          torrentId: id,
+        ).catchError((_) => false),
+      );
+    }
   }
 
   static int getFileCount(int id) {

@@ -34,6 +34,7 @@ class PermissionRequestScreen extends StatefulWidget {
   static Future<String> resolvePickedDirectoryPath(
     Uri uri, {
     Future<bool> Function(String path)? ensureDirectoryExists,
+    bool? isAndroid,
   }) async {
     Future<bool> checkOrCreate(String path) async {
       if (ensureDirectoryExists != null) {
@@ -55,7 +56,9 @@ class PermissionRequestScreen extends StatefulWidget {
       return path;
     }
 
-    if (uri.scheme == 'content' &&
+    final onAndroid = isAndroid ?? (!kIsWeb && Platform.isAndroid);
+    if (onAndroid &&
+        uri.scheme == 'content' &&
         uri.authority == 'com.android.externalstorage.documents') {
       final segments = uri.pathSegments;
       final treeIdx = segments.indexOf('tree');

@@ -328,7 +328,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
     super.didChangeDependencies();
     _cachedSettings = Provider.of<SettingsProvider>(context);
     final settings = _cachedSettings!;
-    final newProvider = Provider.of<DownloadProvider>(context);
+    final newProvider = Provider.of<DownloadProvider>(context, listen: false);
     if (_downloadProvider != newProvider) {
       _downloadProvider?.removeListener(_onDownloadProviderChanged);
       _downloadProvider = newProvider;

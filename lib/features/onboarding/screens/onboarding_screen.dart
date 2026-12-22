@@ -883,34 +883,38 @@ class _SpeedometerGraphicState extends State<_SpeedometerGraphic>
       alignment: Alignment.center,
       children: [
         // Thread activity indicators (orbiting dots)
-        AnimatedBuilder(
-          animation: _threadController,
-          builder: (context, _) {
-            return CustomPaint(
-              size: const Size(200, 200),
-              painter: _ThreadOrbitsPainter(
-                progress: _threadController.value,
-                color: baseColor,
-                isDark: isDark,
-              ),
-            );
-          },
+        RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _threadController,
+            builder: (context, _) {
+              return CustomPaint(
+                size: const Size(200, 200),
+                painter: _ThreadOrbitsPainter(
+                  progress: _threadController.value,
+                  color: baseColor,
+                  isDark: isDark,
+                ),
+              );
+            },
+          ),
         ),
 
         // Main speedometer
-        AnimatedBuilder(
-          animation: Listenable.merge([_speedController, _glowController]),
-          builder: (context, _) {
-            return CustomPaint(
-              size: const Size(180, 180),
-              painter: _SpeedometerPainter(
-                animationValue: _speedController.value,
-                glowValue: _glowController.value,
-                color: baseColor,
-                isDark: isDark,
-              ),
-            );
-          },
+        RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_speedController, _glowController]),
+            builder: (context, _) {
+              return CustomPaint(
+                size: const Size(180, 180),
+                painter: _SpeedometerPainter(
+                  animationValue: _speedController.value,
+                  glowValue: _glowController.value,
+                  color: baseColor,
+                  isDark: isDark,
+                ),
+              );
+            },
+          ),
         ),
       ],
     );
@@ -954,7 +958,10 @@ class _ThreadOrbitsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _ThreadOrbitsPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.color != color ||
+      oldDelegate.isDark != isDark;
 }
 
 class _SpeedometerPainter extends CustomPainter {
@@ -1139,7 +1146,11 @@ class _SpeedometerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _SpeedometerPainter oldDelegate) =>
+      oldDelegate.animationValue != animationValue ||
+      oldDelegate.glowValue != glowValue ||
+      oldDelegate.color != color ||
+      oldDelegate.isDark != isDark;
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -1354,14 +1365,16 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Network visualization
-                SizedBox(
-                  height: 75,
-                  child: CustomPaint(
-                    size: const Size(250, 75),
-                    painter: _TorrentNetworkPainter(
-                      progress: netProgress,
-                      color: color,
-                      isDark: isDark,
+                RepaintBoundary(
+                  child: SizedBox(
+                    height: 75,
+                    child: CustomPaint(
+                      size: const Size(250, 75),
+                      painter: _TorrentNetworkPainter(
+                        progress: netProgress,
+                        color: color,
+                        isDark: isDark,
+                      ),
                     ),
                   ),
                 ),
@@ -1617,7 +1630,10 @@ class _TorrentNetworkPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _TorrentNetworkPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.color != color ||
+      oldDelegate.isDark != isDark;
 }
 
 // ──────────────────────────────────────────────────────────────

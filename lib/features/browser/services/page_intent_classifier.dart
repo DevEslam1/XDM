@@ -316,7 +316,7 @@ class PageIntentClassifier {
     }
 
     // 1. Magnet links → openNewTabWithDownloadSuggestion
-    if (trimmed.startsWith('magnet:')) {
+    if (trimmed.toLowerCase().startsWith('magnet:')) {
       return _classifyMagnet(trimmed);
     }
 

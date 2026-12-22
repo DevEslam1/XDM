@@ -9,6 +9,9 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/download_engine.dart';
+import '../../../core/services/power_monitor.dart';
+import '../../../core/services/tick_manager.dart';
 import '../../../core/services/torrent_service.dart';
 import '../../../core/services/tracker_manager.dart';
 import '../../../core/utils/constants.dart';
@@ -629,25 +632,33 @@ class _DetailsSpeedGraphPanelState extends State<DetailsSpeedGraphPanel> {
   List<FlSpot> _cachedDownloadSpots = const [];
   List<FlSpot> _cachedUploadSpots = const [];
   int _cachedMaxLen = 1;
-  Timer? _refreshTimer;
+  late final String _tickId = 'details_graph_${identityHashCode(this)}';
 
   @override
   void initState() {
     super.initState();
     _updateSpotsIfNeeded();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        setState(() {
-          _updateSpotsIfNeeded(force: true);
-        });
-      }
-    });
+    TickManager.instance.registerTick(
+      id: _tickId,
+      interval: const Duration(seconds: 1),
+      priority: TickPriority.normal,
+      callback: (_) {
+        if (!mounted) {
+          TickManager.instance.unregisterTick(_tickId);
+          return;
+        }
+        if (!PowerMonitor.screenOff && DownloadEngine.appInForeground) {
+          setState(() {
+            _updateSpotsIfNeeded(force: true);
+          });
+        }
+      },
+    );
   }
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
-    _refreshTimer = null;
+    TickManager.instance.unregisterTick(_tickId);
     super.dispose();
   }
 

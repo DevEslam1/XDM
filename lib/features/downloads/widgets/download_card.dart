@@ -554,7 +554,8 @@ class StatusChipPulseDriver with WidgetsBindingObserver {
   void restartIfActive() {
     if (_refCount > 0 &&
         !PowerMonitor.screenOff &&
-        !DownloadEngine.isInBackground) {
+        !DownloadEngine.isInBackground &&
+        !PerformanceMonitor.shouldReduceMotion) {
       _start();
     }
   }
@@ -562,25 +563,29 @@ class StatusChipPulseDriver with WidgetsBindingObserver {
   void _start() {
     if (PowerMonitor.screenOff ||
         DownloadEngine.isInBackground ||
+        PerformanceMonitor.shouldReduceMotion ||
         _refCount <= 0) {
       return;
     }
     _stop();
-    _timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+    // 80ms cadence (~12.5 Hz) with proportional 0.048 step keeps the breathing
+    // opacity transition visually smooth while cutting CPU timer wakeups ~38%.
+    _timer = Timer.periodic(const Duration(milliseconds: 80), (_) {
       if (PowerMonitor.screenOff ||
           DownloadEngine.isInBackground ||
+          PerformanceMonitor.shouldReduceMotion ||
           _refCount <= 0) {
         _stop();
         return;
       }
       if (_increasing) {
-        _current += 0.03;
+        _current += 0.048;
         if (_current >= 1.0) {
           _current = 1.0;
           _increasing = false;
         }
       } else {
-        _current -= 0.03;
+        _current -= 0.048;
         if (_current <= 0.4) {
           _current = 0.4;
           _increasing = true;
@@ -1303,24 +1308,10 @@ class _ChunkedProgressBar extends StatelessWidget {
       );
     }
 
-    final Widget effectiveBar;
-    if (task.status == DownloadStatus.downloading) {
-      effectiveBar = TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0.6, end: 1.0),
-        duration: const Duration(milliseconds: 1500),
-        builder: (context, opacity, child) {
-          return Opacity(opacity: opacity, child: child);
-        },
-        child: bar,
-      );
-    } else {
-      effectiveBar = bar;
-    }
-
     return XdmSemantics.progress(
       label: 'Download progress',
       value: task.progress,
-      child: effectiveBar,
+      child: bar,
     );
   }
 }

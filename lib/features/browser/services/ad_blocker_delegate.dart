@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:logging/logging.dart';
 
+import '../../../core/services/redirect_guard.dart';
 import '../models/browser_tab.dart';
 import 'ad_blocker_service.dart';
 
@@ -81,14 +82,22 @@ class AdBlockerDelegate {
   /// Injects stealth anti-detection JS (fetch/XHR interceptor + anti-adblock
   /// globals). Skipped when disabled or when Site Shield is off for [tab.url].
   void injectAntiDetect(BrowserTab tab) {
-    if (!_adBlocker.isEnabled || isUserAllowListed(tab.url)) return;
+    if (!_adBlocker.isEnabled ||
+        isUserAllowListed(tab.url) ||
+        RedirectGuard.isVerificationOrChallengeUrl(tab.url)) {
+      return;
+    }
     _eval(tab.controller, _adBlocker.antiDetectJs, 'antiDetect');
   }
 
   /// Injects early-phase JS (popup/redirect blocker for ad domains).
   /// Skipped when disabled or when Site Shield is off for [tab.url].
   void injectEarly(BrowserTab tab) {
-    if (!_adBlocker.isEnabled || isUserAllowListed(tab.url)) return;
+    if (!_adBlocker.isEnabled ||
+        isUserAllowListed(tab.url) ||
+        RedirectGuard.isVerificationOrChallengeUrl(tab.url)) {
+      return;
+    }
     _eval(
       tab.controller,
       'window.__xdmDynamicAdDomains = ${_adBlocker.dynamicDomainsJson};',
@@ -106,7 +115,9 @@ class AdBlockerDelegate {
     if (ctrl == null) return;
     final url = tab.url;
 
-    if (!_adBlocker.isEnabled || isUserAllowListed(url)) {
+    if (!_adBlocker.isEnabled ||
+        isUserAllowListed(url) ||
+        RedirectGuard.isVerificationOrChallengeUrl(url)) {
       _eval(
         ctrl,
         "(function(){var s=document.getElementById('xdm-adblock-css');if(s)s.remove();})();",

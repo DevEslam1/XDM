@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:dmx/core/services/logging_service.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/utils/file_utils.dart';
@@ -12,6 +13,7 @@ import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../models/browser_tab.dart';
 import 'browser_detector.dart';
+import 'fingerprint_manager.dart';
 import 'media_sniffer.dart';
 
 /// Result of content-type verification via HEAD/streamed GET.
@@ -363,6 +365,54 @@ class DownloadInterceptor {
     _dioInstance = null;
   }
 
+  /// Fetches WebView cookies for [url] and combines them with Referer and the
+  /// active tab's User-Agent for authenticated download handoff.
+  Future<Map<String, String>> _buildRequestHeaders(
+    String url, {
+    String? referer,
+    BrowserTab? tab,
+  }) async {
+    final headers = <String, String>{};
+    final uri = Uri.tryParse(url);
+    final isHttp =
+        uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+
+    if (referer != null && referer.isNotEmpty) {
+      headers['Referer'] = referer;
+    }
+
+    String ua = FingerprintManager.mobileUserAgent;
+    try {
+      final settings = await tab?.controller?.getSettings();
+      if (settings?.userAgent != null && settings!.userAgent!.isNotEmpty) {
+        ua = settings.userAgent!;
+      }
+    } catch (_) {}
+    headers['User-Agent'] = ua;
+
+    if (isHttp) {
+      try {
+        final cookies = await CookieManager.instance().getCookies(
+          url: WebUri(url),
+        );
+        if (cookies.isNotEmpty) {
+          final cookieHeader = cookies
+              .where((c) => c.name.isNotEmpty)
+              .map((c) => '${c.name}=${c.value}')
+              .join('; ');
+          if (cookieHeader.isNotEmpty) {
+            headers['Cookie'] = cookieHeader;
+          }
+        }
+      } catch (e, st) {
+        LoggingService.logger('DownloadInterceptor')
+            .warning('Failed to read WebView cookies for download', e, st);
+      }
+    }
+
+    return headers;
+  }
+
   /// Whether a navigation from a page at [tabUrl] to [requestUrl] should be
   /// intercepted as a download.
   bool shouldIntercept({required String tabUrl, required String requestUrl}) {
@@ -601,6 +651,11 @@ class DownloadInterceptor {
               ? activeTab.url
               : null);
       final isTorrent = isTorrentUrl(trimmedUrl, fileName: finalFileName);
+      final customHeaders = await _buildRequestHeaders(
+        trimmedUrl,
+        referer: resolvedOriginUrl,
+        tab: activeTab,
+      );
       await downloadProvider.addDownload(
         name: finalFileName,
         url: trimmedUrl,
@@ -610,6 +665,7 @@ class DownloadInterceptor {
         downloadPageUrl: resolvedOriginUrl,
         mergedAudioUrl: audioUrl,
         audioSize: audioSize ?? 0,
+        customHeaders: customHeaders.isEmpty ? null : customHeaders,
       );
       if (downloadProvider.lastError != null) {
         return InterceptDownloadResult(
@@ -626,40 +682,61 @@ class DownloadInterceptor {
     }
   }
 
-  /// Intercepts multiple URLs in batch mode.
-  Future<void> interceptBatch(List<String> urls) async {
+  /// Intercepts multiple URLs in batch mode with cookie/header/UA handoff.
+  Future<void> interceptBatch(List<String> urls,
+      {String? downloadPageUrl}) async {
     final downloadProvider = resolveDownloadProvider();
-    final tasks = <DownloadAddSpec>[];
+    final activeTab = resolveActiveTab();
+    final resolvedOriginUrl = downloadPageUrl ??
+        (activeTab != null && !activeTab.isHome && !activeTab.isIncognito
+            ? activeTab.url
+            : null);
     for (final url in urls) {
       if (!isSupportedDownloadScheme(url)) continue;
       final fileName = fileNameFromUrl(url);
       final category = resolveCategorySmart(url: url, fileName: fileName);
-      tasks.add(DownloadAddSpec(
+      final customHeaders = await _buildRequestHeaders(
+        url,
+        referer: resolvedOriginUrl,
+        tab: activeTab,
+      );
+      await downloadProvider.addDownload(
         name: fileName,
         url: url,
         size: 0,
         category: category,
         savePath: '',
-      ));
-    }
-    if (tasks.isNotEmpty) {
-      await downloadProvider.addDownloadsBatch(tasks);
+        downloadPageUrl: resolvedOriginUrl,
+        customHeaders: customHeaders.isEmpty ? null : customHeaders,
+      );
     }
   }
 
-  /// Queues a single download with priority integration.
+  /// Queues a single download with priority integration and cookie/header/UA handoff.
   Future<void> queueDownload(String url,
-      {int priority = 0, String? name}) async {
+      {int priority = 0, String? name, String? downloadPageUrl}) async {
     if (!isSupportedDownloadScheme(url)) return;
     final downloadProvider = resolveDownloadProvider();
+    final activeTab = resolveActiveTab();
+    final resolvedOriginUrl = downloadPageUrl ??
+        (activeTab != null && !activeTab.isHome && !activeTab.isIncognito
+            ? activeTab.url
+            : null);
     final fileName = name ?? fileNameFromUrl(url);
     final category = resolveCategorySmart(url: url, fileName: fileName);
+    final customHeaders = await _buildRequestHeaders(
+      url,
+      referer: resolvedOriginUrl,
+      tab: activeTab,
+    );
     await downloadProvider.addDownload(
       name: fileName,
       url: url,
       size: 0,
       category: category,
       savePath: '',
+      downloadPageUrl: resolvedOriginUrl,
+      customHeaders: customHeaders.isEmpty ? null : customHeaders,
     );
   }
 }

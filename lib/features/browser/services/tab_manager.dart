@@ -431,6 +431,7 @@ class TabManager extends ChangeNotifier {
     pendingTimers.clear();
 
     for (final tab in List<BrowserTab>.from(_tabs)) {
+      _disposeTabControllers(tab);
       cleanupTabState(tab.id);
       if (!_disposedTabIds.contains(tab.id)) {
         _recordDisposedTabId(tab.id);

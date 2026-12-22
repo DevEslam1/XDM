@@ -243,8 +243,8 @@ class _DmxBackdropFilterState extends State<DmxBackdropFilter> {
         ),
       );
     }
-    final effectiveSigmaX = widget.sigmaX.clamp(0.0, 12.0);
-    final effectiveSigmaY = widget.sigmaY.clamp(0.0, 12.0);
+    final effectiveSigmaX = widget.sigmaX.clamp(0.0, 8.0);
+    final effectiveSigmaY = widget.sigmaY.clamp(0.0, 8.0);
 
     if (_cachedFilter == null ||
         _lastSigmaX != effectiveSigmaX ||

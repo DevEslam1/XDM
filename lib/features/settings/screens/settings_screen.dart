@@ -95,7 +95,10 @@ class _SettingsScreenState extends State<SettingsScreen>
         index: _selectedCategoryIndex,
         children: List.generate(6, (i) {
           if (_loadedTabs.contains(i)) {
-            return _buildLazyTab(i);
+            return TickerMode(
+              enabled: i == _selectedCategoryIndex,
+              child: _buildLazyTab(i),
+            );
           }
           return const SizedBox.shrink();
         }),

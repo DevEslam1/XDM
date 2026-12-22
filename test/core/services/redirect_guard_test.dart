@@ -113,6 +113,35 @@ void main() {
       guard.disposeAll();
       expect(true, isTrue);
     });
+
+    test('never blocks Cloudflare / CAPTCHA verification URLs', () async {
+      final urls = [
+        'https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1',
+        'https://example.com/cdn-cgi/challenge-platform/h/g/turnstile/if/ov2/av0',
+        'https://example.com/login?__cf_chl_rt_tk=abc123',
+        'https://newassets.hcaptcha.com/captcha/v1/123/static/hcaptcha.html',
+        'https://www.recaptcha.net/recaptcha/api2/anchor',
+      ];
+      for (final u in urls) {
+        final res = await guard.evaluate(tabId: 'cf', navigatingTo: u);
+        expect(res.decision, RedirectDecision.ignore, reason: 'Failed for $u');
+      }
+    });
+
+    test('allows post-verification reload back to original URL without loop-guard',
+        () async {
+      const target = 'https://protected.example.com/download';
+      final first = await guard.evaluate(tabId: 'cf2', navigatingTo: target);
+      expect(first.decision, RedirectDecision.ignore);
+
+      // Simulate Cloudflare Turnstile / JS challenge activity on the same tab.
+      guard.markChallengeSeen('cf2');
+
+      // Challenge completes and reloads/redirects back to the exact same URL.
+      final postVerify =
+          await guard.evaluate(tabId: 'cf2', navigatingTo: target);
+      expect(postVerify.decision, RedirectDecision.ignore);
+    });
   });
 
   group('RedirectGuard.extractFromPage', () {

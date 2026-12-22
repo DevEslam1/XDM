@@ -1328,9 +1328,13 @@ class DownloadJournal {
   /// evicted at >[maxRecordedEntries] chunks — the evicted bytes dropped out
   /// of the sum and were misread as fresh progress, forcing an extra write.
   int _bytesSinceLastJournalWrite = 0;
+  int _lastScreenOffHeartbeatMs = 0;
+  static const int _screenOffHeartbeatIntervalMs = 30 * 1000;
+  static const int _screenOffHeartbeatByteDelta = 2 * 1024 * 1024;
 
   Future<void> recordChunkProgress(int index, int bytes,
       {String? hash, bool force = false}) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final isScreenOff = PowerMonitor.screenOff;
     final isBg = !DownloadEngine.appInForeground ||
         DownloadEngine.isInBackground ||
@@ -1349,10 +1353,20 @@ class DownloadJournal {
         _lastRecordedChunkBytes.remove(_lastRecordedChunkBytes.keys.first);
       }
 
-      if (!force && hash == null && _bytesSinceLastJournalWrite < threshold) {
+      if (isScreenOff && !force && hash == null) {
+        final heartbeatDue =
+            (nowMs - _lastScreenOffHeartbeatMs >= _screenOffHeartbeatIntervalMs) ||
+                _bytesSinceLastJournalWrite >= _screenOffHeartbeatByteDelta;
+        if (!heartbeatDue) {
+          return;
+        }
+      } else if (!force && hash == null && _bytesSinceLastJournalWrite < threshold) {
         return;
       }
       _bytesSinceLastJournalWrite = 0;
+      if (isScreenOff) {
+        _lastScreenOffHeartbeatMs = nowMs;
+      }
 
       _ensureOpen();
       final line = _withCrc({
@@ -1360,7 +1374,7 @@ class DownloadJournal {
         'i': index,
         'b': bytes,
         if (hash != null) 'h': hash,
-        'ts': DateTime.now().millisecondsSinceEpoch,
+        'ts': nowMs,
       });
       _sink!.writeln(line);
       final lineBytes = line.length + 1;
@@ -1373,7 +1387,7 @@ class DownloadJournal {
         _bytesSinceLastFsync = 0;
         _lastFlushRecordCount = _flushCounter;
       } else {
-        final flushInterval = PowerMonitor.screenOff ? 1000 : (isBg ? 500 : 50);
+        final flushInterval = isScreenOff ? 1 : (isBg ? 500 : 50);
         if (_flushCounter - _lastFlushRecordCount >= flushInterval) {
           await _sink!.flush();
           _lastFlushRecordCount = _flushCounter;

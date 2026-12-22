@@ -22,6 +22,10 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
         return q
     }()
 
+    // Serial queue protecting activeTasks, taskIdMap, and taskMetadata from
+    // concurrent access across Flutter main thread, delegateQueue, and BGTask callbacks.
+    private let stateQueue = DispatchQueue(label: "com.dmx.app.download.state")
+
     private var session: URLSession!
     private var activeTasks: [String: URLSessionDownloadTask] = [:]
     private var taskMetadata: [String: [String: String]] = [:]
@@ -48,7 +52,12 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
     }
 
     /// Starts a background download for [urlStr] identified by [taskId].
-    public func startDownload(taskId: String, urlStr: String, destinationPath: String) {
+    public func startDownload(
+        taskId: String,
+        urlStr: String,
+        destinationPath: String,
+        headers: [String: String]? = nil
+    ) {
         guard let url = URL(string: urlStr) else {
             DispatchQueue.main.async { [weak self] in
                 self?.onTaskFailed?(taskId, "Invalid URL string: \(urlStr)")
@@ -56,40 +65,15 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
             return
         }
 
-        let task = session.downloadTask(with: url)
-        activeTasks[taskId] = task
-        // A1: Keep reverse map in sync.
-        taskIdMap[task.taskIdentifier] = taskId
-        taskMetadata[taskId] = [
-            "url": urlStr,
-            "destinationPath": destinationPath
-        ]
-
-        // Save state to App Group shared defaults for recovery by the widget
-        // extension and for relaunch recovery via BGProcessingTask.
-        saveActiveTasksState()
-
-        task.resume()
-    }
-
-    /// Pauses an active download.
-    public func pauseDownload(taskId: String) {
-        guard let task = activeTasks[taskId] else { return }
-        task.cancel { [weak self] resumeData in
-            if let resumeData = resumeData {
-                self?.sharedDefaults?.set(resumeData, forKey: "xdm_resume_\(taskId)")
+        var request = URLRequest(url: url)
+        if let headers = headers {
+            for (k, v) in headers where !k.isEmpty {
+                request.setValue(v, forHTTPHeaderField: k)
             }
-            // A1: Clean up reverse map on pause (task is being cancelled for resume data).
-            self?.taskIdMap.removeValue(forKey: task.taskIdentifier)
-            self?.activeTasks.removeValue(forKey: taskId)
-            self?.saveActiveTasksState()
         }
-    }
 
-    /// Resumes a paused download if resume data exists.
-    public func resumeDownload(taskId: String, urlStr: String, destinationPath: String) {
-        if let resumeData = sharedDefaults?.data(forKey: "xdm_resume_\(taskId)") {
-            let task = session.downloadTask(withResumeData: resumeData)
+        let task = session.downloadTask(with: request)
+        stateQueue.sync {
             activeTasks[taskId] = task
             // A1: Keep reverse map in sync.
             taskIdMap[task.taskIdentifier] = taskId
@@ -97,34 +81,87 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
                 "url": urlStr,
                 "destinationPath": destinationPath
             ]
-            sharedDefaults?.removeObject(forKey: "xdm_resume_\(taskId)")
-            saveActiveTasksState()
+            // Save state to App Group shared defaults for recovery by the widget
+            // extension and for relaunch recovery via BGProcessingTask.
+            saveActiveTasksStateLocked()
+        }
+
+        task.resume()
+    }
+
+    /// Pauses an active download.
+    public func pauseDownload(taskId: String) {
+        let task: URLSessionDownloadTask? = stateQueue.sync { activeTasks[taskId] }
+        guard let task = task else { return }
+        task.cancel { [weak self] resumeData in
+            guard let self = self else { return }
+            if let resumeData = resumeData {
+                self.sharedDefaults?.set(resumeData, forKey: "xdm_resume_\(taskId)")
+            }
+            self.stateQueue.sync {
+                // A1: Clean up reverse map on pause (task is being cancelled for resume data).
+                self.taskIdMap.removeValue(forKey: task.taskIdentifier)
+                self.activeTasks.removeValue(forKey: taskId)
+                self.saveActiveTasksStateLocked()
+            }
+        }
+    }
+
+    /// Resumes a paused download if resume data exists.
+    public func resumeDownload(
+        taskId: String,
+        urlStr: String,
+        destinationPath: String,
+        headers: [String: String]? = nil
+    ) {
+        if let resumeData = sharedDefaults?.data(forKey: "xdm_resume_\(taskId)") {
+            let task = session.downloadTask(withResumeData: resumeData)
+            stateQueue.sync {
+                activeTasks[taskId] = task
+                // A1: Keep reverse map in sync.
+                taskIdMap[task.taskIdentifier] = taskId
+                taskMetadata[taskId] = [
+                    "url": urlStr,
+                    "destinationPath": destinationPath
+                ]
+                sharedDefaults?.removeObject(forKey: "xdm_resume_\(taskId)")
+                saveActiveTasksStateLocked()
+            }
             task.resume()
         } else {
-            startDownload(taskId: taskId, urlStr: urlStr, destinationPath: destinationPath)
+            startDownload(
+                taskId: taskId,
+                urlStr: urlStr,
+                destinationPath: destinationPath,
+                headers: headers
+            )
         }
     }
 
     /// Cancels a download.
     public func cancelDownload(taskId: String) {
-        guard let task = activeTasks[taskId] else { return }
-        task.cancel()
-        // A1: Clean up reverse map on cancel.
-        taskIdMap.removeValue(forKey: task.taskIdentifier)
-        activeTasks.removeValue(forKey: taskId)
-        taskMetadata.removeValue(forKey: taskId)
-        sharedDefaults?.removeObject(forKey: "xdm_resume_\(taskId)")
-        saveActiveTasksState()
+        let task: URLSessionDownloadTask? = stateQueue.sync {
+            let existing = activeTasks[taskId]
+            if let existing = existing {
+                taskIdMap.removeValue(forKey: existing.taskIdentifier)
+            }
+            activeTasks.removeValue(forKey: taskId)
+            taskMetadata.removeValue(forKey: taskId)
+            sharedDefaults?.removeObject(forKey: "xdm_resume_\(taskId)")
+            saveActiveTasksStateLocked()
+            return existing
+        }
+        task?.cancel()
     }
 
     /// Whether any downloads are active or persisted but not yet complete.
     public func hasActiveDownloads() -> Bool {
-        return !activeTasks.isEmpty || !taskMetadata.isEmpty
+        return stateQueue.sync { !activeTasks.isEmpty || !taskMetadata.isEmpty }
     }
 
     /// Count of currently active task downloads (for logging).
     public var activeTaskCount: Int {
-        return activeTasks.count
+        return stateQueue.sync { activeTasks.count }
     }
 
     /// Re-creates download tasks for any still-active metadata. Used by the
@@ -133,18 +170,21 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
     public func resumeActiveDownloads(completion: @escaping () -> Void) {
         loadActiveTasksState()
         let completedIds = Set(sharedDefaults?.stringArray(forKey: "xdm_completed_task_ids") ?? []) // FIX(A-4): Read completed task IDs
-        let ids = Array(taskMetadata.keys)
-        for taskId in ids {
-            guard !completedIds.contains(taskId), // FIX(A-4): Skip completed tasks
-                  activeTasks[taskId] == nil,
-                  let meta = taskMetadata[taskId],
-                  let urlStr = meta["url"],
-                  let destPath = meta["destinationPath"],
-                  !urlStr.isEmpty, !destPath.isEmpty else { continue }
-
-            let status = meta["status"] ?? "downloading"
-            guard status == "paused" || status == "downloading" else { continue } // FIX(A-4): Only resume paused or downloading tasks
-
+        let candidates: [(String, String, String)] = stateQueue.sync {
+            var list: [(String, String, String)] = []
+            for (taskId, meta) in taskMetadata {
+                guard !completedIds.contains(taskId), // FIX(A-4): Skip completed tasks
+                      activeTasks[taskId] == nil,
+                      let urlStr = meta["url"],
+                      let destPath = meta["destinationPath"],
+                      !urlStr.isEmpty, !destPath.isEmpty else { continue }
+                let status = meta["status"] ?? "downloading"
+                guard status == "paused" || status == "downloading" else { continue }
+                list.append((taskId, urlStr, destPath))
+            }
+            return list
+        }
+        for (taskId, urlStr, destPath) in candidates {
             startDownload(taskId: taskId, urlStr: urlStr, destinationPath: destPath)
         }
         completion()
@@ -157,18 +197,21 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
     public func resumeActiveDownloadsWithVerification(completion: @escaping () -> Void) {
         loadActiveTasksState()
         let completedIds = Set(sharedDefaults?.stringArray(forKey: "xdm_completed_task_ids") ?? []) // FIX(A-4): Read completed task IDs
-        let ids = Array(taskMetadata.keys)
-        for taskId in ids {
-            guard !completedIds.contains(taskId), // FIX(A-4): Skip completed tasks
-                  activeTasks[taskId] == nil,
-                  let meta = taskMetadata[taskId],
-                  let urlStr = meta["url"],
-                  let destPath = meta["destinationPath"],
-                  !urlStr.isEmpty, !destPath.isEmpty else { continue }
-
-            let status = meta["status"] ?? "downloading"
-            guard status == "paused" || status == "downloading" else { continue } // FIX(A-4): Only resume paused or downloading tasks
-
+        let candidates: [String] = stateQueue.sync {
+            var list: [String] = []
+            for (taskId, meta) in taskMetadata {
+                guard !completedIds.contains(taskId), // FIX(A-4): Skip completed tasks
+                      activeTasks[taskId] == nil,
+                      let urlStr = meta["url"],
+                      let destPath = meta["destinationPath"],
+                      !urlStr.isEmpty, !destPath.isEmpty else { continue }
+                let status = meta["status"] ?? "downloading"
+                guard status == "paused" || status == "downloading" else { continue }
+                list.append(taskId)
+            }
+            return list
+        }
+        for taskId in candidates {
             // FIX-C1b: Check if resume data is available. If yes, resume.
             // If no resume data, skip this task — a fresh start should only
             // be initiated from within the app, not from a background wakeup.
@@ -176,10 +219,12 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
                !resumeData.isEmpty {
                 print("XDM BG: Resuming task \(taskId) with \(resumeData.count) bytes of resume data")
                 let task = session.downloadTask(withResumeData: resumeData)
-                activeTasks[taskId] = task
-                taskIdMap[task.taskIdentifier] = taskId
-                sharedDefaults?.removeObject(forKey: "xdm_resume_\(taskId)")
-                saveActiveTasksState()
+                stateQueue.sync {
+                    activeTasks[taskId] = task
+                    taskIdMap[task.taskIdentifier] = taskId
+                    sharedDefaults?.removeObject(forKey: "xdm_resume_\(taskId)")
+                    saveActiveTasksStateLocked()
+                }
                 task.resume()
             } else {
                 print("XDM BG: Skipping task \(taskId) — no resume data available (not starting fresh from background)")
@@ -191,6 +236,12 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
     /// Persists active download state to the App Group shared container so the
     /// widget extension and the background task handler can read it.
     func saveActiveTasksState() {
+        stateQueue.sync {
+            saveActiveTasksStateLocked()
+        }
+    }
+
+    private func saveActiveTasksStateLocked() {
         guard let defaults = sharedDefaults else {
             print("XDM BG: WARNING - App Group UserDefaults not available")
             return
@@ -210,8 +261,10 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
         }
         let ids = defaults.array(forKey: "xdm_active_task_ids") as? [String] ?? []
         let meta = defaults.dictionary(forKey: "xdm_active_tasks_state") as? [String: [String: String]] ?? [:]
-        for id in ids where taskMetadata[id] == nil {
-            if let entry = meta[id] { taskMetadata[id] = entry }
+        stateQueue.sync {
+            for id in ids where taskMetadata[id] == nil {
+                if let entry = meta[id] { taskMetadata[id] = entry }
+            }
         }
     }
 
@@ -227,8 +280,8 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
     //     hop to DispatchQueue.main explicitly.
 
     public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        // A1: O(1) lookup via reverse map — runs on delegateQueue.
-        guard let taskId = taskIdMap[downloadTask.taskIdentifier] else { return }
+        // A1: O(1) lookup via reverse map — synchronized on stateQueue.
+        guard let taskId = stateQueue.sync(execute: { taskIdMap[downloadTask.taskIdentifier] }) else { return }
         let callback = onProgressUpdate
         DispatchQueue.main.async {
             callback?(taskId, totalBytesWritten, totalBytesExpectedToWrite)
@@ -237,8 +290,12 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
 
     public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         // A1: Runs on delegateQueue. File move is heavy I/O — stays here.
-        guard let taskId = taskIdMap[downloadTask.taskIdentifier],
-              let meta = taskMetadata[taskId],
+        let lookup: (String, [String: String])? = stateQueue.sync {
+            guard let taskId = taskIdMap[downloadTask.taskIdentifier],
+                  let meta = taskMetadata[taskId] else { return nil }
+            return (taskId, meta)
+        }
+        guard let (taskId, meta) = lookup,
               let destPath = meta["destinationPath"] else { return }
 
         let fileManager = FileManager.default
@@ -251,11 +308,15 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
             }
             try fileManager.moveItem(at: location, to: destURL)
             // A1: Remove from all tracking maps after file is in place.
-            taskIdMap.removeValue(forKey: downloadTask.taskIdentifier)
-            activeTasks.removeValue(forKey: taskId)
-            taskMetadata.removeValue(forKey: taskId)
-            saveActiveTasksState()
-            if activeTasks.isEmpty {
+            let isEmpty: Bool = stateQueue.sync {
+                taskIdMap.removeValue(forKey: downloadTask.taskIdentifier)
+                activeTasks.removeValue(forKey: taskId)
+                taskMetadata.removeValue(forKey: taskId)
+                sharedDefaults?.removeObject(forKey: "xdm_resume_\(taskId)")
+                saveActiveTasksStateLocked()
+                return activeTasks.isEmpty
+            }
+            if isEmpty {
                 cancelScheduledBackgroundTask()
             }
 
@@ -281,19 +342,32 @@ public class XDMBackgroundDownloadManager: NSObject, URLSessionDownloadDelegate 
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         // A1: Runs on delegateQueue. Only hop to main for Flutter callback.
-        if let downloadTask = task as? URLSessionDownloadTask,
-           let taskId = taskIdMap[downloadTask.taskIdentifier],
-           let error = error {
-            // A1: Remove from all tracking maps on error.
+        guard let downloadTask = task as? URLSessionDownloadTask,
+              let error = error else { return }
+        let taskId = stateQueue.sync { () -> String? in
+            guard let id = taskIdMap[downloadTask.taskIdentifier] else { return nil }
             taskIdMap.removeValue(forKey: downloadTask.taskIdentifier)
-            activeTasks.removeValue(forKey: taskId)
-            taskMetadata.removeValue(forKey: taskId)
-            saveActiveTasksState()
-            let failCallback = onTaskFailed
-            let errDesc = error.localizedDescription
-            DispatchQueue.main.async {
-                failCallback?(taskId, errDesc)
+            activeTasks.removeValue(forKey: id)
+            let nsErr = error as NSError
+            if let resumeData = nsErr.userInfo[NSURLSessionDownloadTaskResumeData] as? Data,
+               !resumeData.isEmpty {
+                sharedDefaults?.set(resumeData, forKey: "xdm_resume_\(id)")
+                // Preserve metadata so resumeActiveDownloadsWithVerification can resume it.
+                if var meta = taskMetadata[id] {
+                    meta["status"] = "paused"
+                    taskMetadata[id] = meta
+                }
+            } else {
+                taskMetadata.removeValue(forKey: id)
             }
+            saveActiveTasksStateLocked()
+            return id
+        }
+        guard let taskId = taskId else { return }
+        let failCallback = onTaskFailed
+        let errDesc = error.localizedDescription
+        DispatchQueue.main.async {
+            failCallback?(taskId, errDesc)
         }
     }
 

@@ -1,5 +1,6 @@
 package com.xdm.downloadmanager
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
@@ -94,30 +95,9 @@ class MainActivity : FlutterActivity() {
                 }
             }
             window?.decorView?.post {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    try {
-                        val decor = window?.decorView
-                        if (decor != null) {
-                            val viewRoot = decor.javaClass.getMethod("getViewRootImpl").invoke(decor)
-                            if (viewRoot != null) {
-                                val viewRootImplClass = Class.forName("android.view.ViewRootImpl")
-                                val surfaceControlClass = Class.forName("android.view.SurfaceControl")
-                                val surfaceControl = viewRootImplClass.getMethod("getSurfaceControl").invoke(viewRoot)
-                                if (surfaceControl != null) {
-                                    val surface = surfaceControlClass.getMethod("getSurface").invoke(surfaceControl) as? android.view.Surface
-                                    if (surface != null && surface.isValid) {
-                                        surface.setFrameRate(
-                                            120f,
-                                            android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-                                            android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e("MainActivity", "Failed to set Surface frame rate: " + e.message)
-                    }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    window?.decorView?.requestedFrameRate =
+                        android.view.View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
                 }
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -203,6 +183,24 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.dmx.app/device").setMethodCallHandler { call, result ->
+            if (call.method == "getTotalMemoryBytes") {
+                try {
+                    val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    if (am != null) {
+                        val mi = ActivityManager.MemoryInfo()
+                        am.getMemoryInfo(mi)
+                        result.success(mi.totalMem)
+                    } else {
+                        result.success(null)
+                    }
+                } catch (e: Exception) {
+                    result.error("memory_error", e.message, null)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.dmx.app/monotonic_clock").setMethodCallHandler { call, result ->
             if (call.method == "elapsedRealtime") {
                 result.success(android.os.SystemClock.elapsedRealtime())

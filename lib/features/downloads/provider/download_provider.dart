@@ -21,6 +21,7 @@ import '../../../core/services/logging_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/permission_service.dart';
 import '../../../core/services/power_monitor.dart';
+import '../../../core/services/tick_manager.dart';
 import '../../../core/services/torrent_resume_store.dart';
 import '../../../core/services/torrent_service.dart';
 import '../../../core/services/update_service.dart';
@@ -183,7 +184,9 @@ class DownloadProvider extends ChangeNotifier
   String? lastError;
   Timer? _widgetUpdateTimer;
   final DownloadWidgetSync _widgetSync = DownloadWidgetSync();
-  Timer? _torrentPollingTimer;
+  bool _torrentPollingActive = false;
+  late final String _torrentPollTickId =
+      'download_provider_torrent_poll_${identityHashCode(this)}';
 
   final Map<String, CancelToken> _cancelTokens = {};
   final Map<String, ({CancelToken video, CancelToken audio})>
@@ -816,16 +819,20 @@ class DownloadProvider extends ChangeNotifier
 
   void _startTorrentPollingTimer() {
     if (!enableBackgroundTimers) return;
-    if (_torrentPollingTimer != null && _torrentPollingTimer!.isActive) return;
-    _torrentPollingTimer?.cancel();
-    _torrentPollingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      _pollTorrentStatusAndSpeeds();
-    });
+    if (_torrentPollingActive) return;
+    _torrentPollingActive = true;
+    TickManager.instance.registerTick(
+      id: _torrentPollTickId,
+      interval: const Duration(seconds: 1),
+      priority: TickPriority.normal,
+      callback: (_) => _pollTorrentStatusAndSpeeds(),
+    );
   }
 
   void _stopTorrentPollingTimer() {
-    _torrentPollingTimer?.cancel();
-    _torrentPollingTimer = null;
+    if (!_torrentPollingActive) return;
+    _torrentPollingActive = false;
+    TickManager.instance.unregisterTick(_torrentPollTickId);
   }
 
   // FIX P0-5: Guard _tasks mutation with _tasksLock to avoid data race
@@ -860,21 +867,17 @@ class DownloadProvider extends ChangeNotifier
           tasksModified = true;
         }
 
-        // 2. Poll torrent status and file progress
+        // 2. Poll torrent status and file progress (skip idle completed non-seeding torrents)
         if (task.isTorrent) {
           final isDownloading = task.status == DownloadStatus.downloading;
           final isSeeding =
               task.status == DownloadStatus.completed && task.seedingEnabled;
-          final isCompleted = task.status == DownloadStatus.completed;
 
-          if (isDownloading || isSeeding || isCompleted) {
+          if (isDownloading || isSeeding) {
+            hasActiveTorrents = true;
             final torrentId = task.torrentId ??
                 TorrentIdResolver.resolve(task, providerMap: _torrentIds);
             if (torrentId != null && torrentId >= 0) {
-              if (isDownloading || isSeeding) {
-                hasActiveTorrents = true;
-              }
-
               final status = TorrentService.latestStats[torrentId];
 
               if (status != null) {
@@ -910,35 +913,39 @@ class DownloadProvider extends ChangeNotifier
                   int selectedFilesTotal = 0;
                   bool allSelectedLengthsKnown = false;
                   bool hasSelectedFileProgress = false;
-                  if (task.torrentFiles != null &&
-                      task.torrentFiles!.isNotEmpty) {
-                    updatedFiles = List<Map<String, dynamic>>.from(
-                      task.torrentFiles!
-                          .map((f) => Map<String, dynamic>.from(f)),
-                    );
+                  final existingFiles = task.torrentFiles;
+                  if (existingFiles != null && existingFiles.isNotEmpty) {
                     allSelectedLengthsKnown = true;
                     var anySelected = false;
-                    for (int fIdx = 0; fIdx < updatedFiles.length; fIdx++) {
-                      final f = updatedFiles[fIdx];
+                    var filesChanged = false;
+                    // Read-only pass first to avoid deep-cloning Maps every 1s when unchanged.
+                    for (int fIdx = 0; fIdx < existingFiles.length; fIdx++) {
+                      final f = existingFiles[fIdx];
                       final len = (f['length'] as num?)?.toInt() ??
                           (f['size'] as num?)?.toInt() ??
                           0;
                       int dl = (f['downloadedBytes'] as num?)?.toInt() ?? 0;
+                      bool selected = (f['selected'] as bool?) ?? true;
+                      int priority = (f['priority'] as num?)?.toInt() ?? 4;
                       if (fIdx < status.filePriorities.length &&
                           status.filePriorities[fIdx] >= 0) {
-                        final prio = status.filePriorities[fIdx];
-                        f['priority'] = prio;
-                        f['selected'] = prio > 0;
+                        final newPrio = status.filePriorities[fIdx];
+                        final newSel = newPrio > 0;
+                        if (newPrio != priority || newSel != selected) {
+                          filesChanged = true;
+                        }
+                        priority = newPrio;
+                        selected = newSel;
                       }
-                      final selected = (f['selected'] as bool?) ?? true;
-                      final priority = (f['priority'] as num?)?.toInt() ?? 4;
                       final isSel = selected && priority > 0;
                       if (fIdx < status.fileProgress.length &&
                           status.fileProgress[fIdx] >= 0) {
-                        dl = status.fileProgress[fIdx];
-                        if (len > 0 && dl > len) dl = len;
-                        f['downloadedBytes'] = dl;
-                        f['progressEstimated'] = false;
+                        var newDl = status.fileProgress[fIdx];
+                        if (len > 0 && newDl > len) newDl = len;
+                        if (newDl != dl || f['progressEstimated'] != false) {
+                          filesChanged = true;
+                        }
+                        dl = newDl;
                         if (isSel) {
                           selectedFileDownloaded += dl;
                           hasSelectedFileProgress = true;
@@ -955,19 +962,56 @@ class DownloadProvider extends ChangeNotifier
                       }
                       final bool isComp = lengthKnown &&
                           ((dl >= len) || f['isComplete'] == true);
-                      f['isComplete'] = isComp;
-                      f['progress'] = len > 0
+                      final double newProgress = len > 0
                           ? (dl / len).clamp(0.0, 1.0)
                           : (isComp ? 1.0 : 0.0);
+                      if (f['isComplete'] != isComp ||
+                          f['progress'] != newProgress) {
+                        filesChanged = true;
+                      }
                     }
                     if (!anySelected) {
                       allSelectedLengthsKnown = false;
                     }
+                    if (filesChanged) {
+                      updatedFiles = List<Map<String, dynamic>>.from(
+                        existingFiles.map((f) => Map<String, dynamic>.from(f)),
+                      );
+                      for (int fIdx = 0; fIdx < updatedFiles.length; fIdx++) {
+                        final f = updatedFiles[fIdx];
+                        final len = (f['length'] as num?)?.toInt() ??
+                            (f['size'] as num?)?.toInt() ??
+                            0;
+                        int dl = (f['downloadedBytes'] as num?)?.toInt() ?? 0;
+                        if (fIdx < status.filePriorities.length &&
+                            status.filePriorities[fIdx] >= 0) {
+                          final prio = status.filePriorities[fIdx];
+                          f['priority'] = prio;
+                          f['selected'] = prio > 0;
+                        }
+                        if (fIdx < status.fileProgress.length &&
+                            status.fileProgress[fIdx] >= 0) {
+                          dl = status.fileProgress[fIdx];
+                          if (len > 0 && dl > len) dl = len;
+                          f['downloadedBytes'] = dl;
+                          f['progressEstimated'] = false;
+                        }
+                        final bool lengthKnown =
+                            len > 0 || f['lengthKnown'] == true;
+                        final bool isComp = lengthKnown &&
+                            ((dl >= len) || f['isComplete'] == true);
+                        f['isComplete'] = isComp;
+                        f['progress'] = len > 0
+                            ? (dl / len).clamp(0.0, 1.0)
+                            : (isComp ? 1.0 : 0.0);
+                      }
+                    }
                   }
 
+                  final activeFiles = updatedFiles ?? existingFiles;
                   final int newFileSize;
-                  if (updatedFiles != null &&
-                      updatedFiles.isNotEmpty &&
+                  if (activeFiles != null &&
+                      activeFiles.isNotEmpty &&
                       allSelectedLengthsKnown &&
                       selectedFilesTotal > 0) {
                     newFileSize = selectedFilesTotal;
@@ -978,9 +1022,7 @@ class DownloadProvider extends ChangeNotifier
                   }
 
                   int resolvedDone;
-                  if (isCompleted && newFileSize > 0) {
-                    resolvedDone = newFileSize;
-                  } else if (status.totalWantedDone > 0) {
+                  if (status.totalWantedDone > 0) {
                     resolvedDone = status.totalWantedDone;
                   } else if (hasSelectedFileProgress &&
                       selectedFileDownloaded > 0) {
@@ -2507,8 +2549,7 @@ class DownloadProvider extends ChangeNotifier
     _eventSubscription = null;
     _widgetUpdateTimer?.cancel();
     _widgetUpdateTimer = null;
-    _torrentPollingTimer?.cancel();
-    _torrentPollingTimer = null;
+    _stopTorrentPollingTimer();
     for (final t in _retryTimers.values) {
       t.cancel();
     }

@@ -3,6 +3,7 @@ import 'adblock_filter_updater.dart';
 class FilterParseResult {
   final Set<String> blocked;
   final Set<String> excepted;
+  final Set<String> badfiltered;
   final Map<String, Set<String>> domainScopedBlocks;
   final Map<String, Set<String>> domainScopedExceptions;
   final Set<String> elemhideExemptDomains;
@@ -20,6 +21,7 @@ class FilterParseResult {
   FilterParseResult({
     Set<String>? blocked,
     Set<String>? excepted,
+    Set<String>? badfiltered,
     Map<String, Set<String>>? domainScopedBlocks,
     Map<String, Set<String>>? domainScopedExceptions,
     Set<String>? elemhideExemptDomains,
@@ -35,6 +37,7 @@ class FilterParseResult {
     List<String>? exactPathPatterns,
   })  : blocked = blocked ?? <String>{},
         excepted = excepted ?? <String>{},
+        badfiltered = badfiltered ?? <String>{},
         domainScopedBlocks = domainScopedBlocks ?? <String, Set<String>>{},
         domainScopedExceptions =
             domainScopedExceptions ?? <String, Set<String>>{},
@@ -649,10 +652,10 @@ class FilterLineParser {
       }
     }
 
-    if (hasCosmeticOnlyModifier &&
-        !hasWholeDomainModifier &&
-        !hasDomainModifier) {
-      result.elemhideExemptDomains.add(domain);
+    if (hasCosmeticOnlyModifier && !hasWholeDomainModifier) {
+      if (!hasDomainModifier) {
+        result.elemhideExemptDomains.add(domain);
+      }
       return;
     }
 
@@ -710,6 +713,7 @@ class FilterLineParser {
 
     if (options.contains('badfilter')) {
       result.blocked.remove(domain);
+      result.badfiltered.add(domain);
       return;
     }
 

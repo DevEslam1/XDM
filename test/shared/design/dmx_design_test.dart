@@ -160,7 +160,8 @@ void main() {
       expect(find.byType(DmxDivider), findsNWidgets(2));
     });
 
-    testWidgets('DmxSectionGroup wraps with a backdrop in modern mode',
+    testWidgets(
+        'DmxSectionGroup avoids DmxBackdropFilter in modern mode for scroll performance',
         (tester) async {
       await settings.setClassicUi(false);
 
@@ -177,7 +178,8 @@ void main() {
       ));
       await tester.pump();
 
-      expect(find.byType(DmxBackdropFilter), findsOneWidget);
+      expect(find.byType(DmxBackdropFilter), findsNothing);
+      expect(find.byType(Material), findsWidgets);
     });
   });
 

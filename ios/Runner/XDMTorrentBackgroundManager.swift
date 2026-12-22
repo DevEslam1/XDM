@@ -144,33 +144,68 @@ public class XDMTorrentBackgroundManager: NSObject {
         return dir
     }
 
-    /// Save fast-resume data for a specific torrent using atomic file write.
-    public func saveTorrentResumeData(torrentId: Int, data: Data) {
-        guard data.count <= 1024 * 1024 else { return }
-        let target = resumeDir.appendingPathComponent("\(torrentId).resume")
-        let tmp = resumeDir.appendingPathComponent("\(torrentId).resume.tmp")
+    private static let maxResumeDataBytes = 16 * 1024 * 1024
+
+    private func sanitizeKey(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        let allowed = lower.filter { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") || $0 == "_" || $0 == "-" }
+        return allowed.isEmpty ? "unknown" : String(allowed.prefix(128))
+    }
+
+    private func resumeFileURL(forKey key: String) -> URL {
+        return resumeDir.appendingPathComponent("\(sanitizeKey(key)).resume")
+    }
+
+    /// Save fast-resume data keyed by a stable, sanitized infoHash string using
+    /// atomic replacement (`replaceItemAt`) so the previous file is never left
+    /// deleted if a crash or write error occurs mid-update.
+    public func saveTorrentResumeData(infoHash: String, data: Data) {
+        guard data.count <= Self.maxResumeDataBytes else {
+            print("XDM Torrent BG: Rejecting resume data > 16MB for \(infoHash) (\(data.count) bytes)")
+            return
+        }
+        let fm = FileManager.default
+        let target = resumeFileURL(forKey: infoHash)
+        let tmp = resumeDir.appendingPathComponent("\(sanitizeKey(infoHash)).resume.tmp")
         do {
             try data.write(to: tmp, options: .atomic)
-            if FileManager.default.fileExists(atPath: target.path) {
-                try FileManager.default.removeItem(at: target)
+            if fm.fileExists(atPath: target.path) {
+                _ = try fm.replaceItemAt(target, withItemAt: tmp)
+            } else {
+                try fm.moveItem(at: tmp, to: target)
             }
-            try FileManager.default.moveItem(at: tmp, to: target)
         } catch {
-            print("XDM Torrent BG: Save resume data failed for \(torrentId): \(error)")
+            try? fm.removeItem(at: tmp)
+            print("XDM Torrent BG: Save resume data failed for \(infoHash): \(error)")
         }
     }
 
-    /// Load fast-resume data for a specific torrent from file storage.
-    public func loadTorrentResumeData(torrentId: Int) -> Data? {
-        let file = resumeDir.appendingPathComponent("\(torrentId).resume")
-        guard let data = try? Data(contentsOf: file), data.count <= 1024 * 1024 else { return nil }
+    /// Load fast-resume data keyed by a sanitized infoHash string.
+    public func loadTorrentResumeData(infoHash: String) -> Data? {
+        let file = resumeFileURL(forKey: infoHash)
+        guard let data = try? Data(contentsOf: file), data.count <= Self.maxResumeDataBytes else { return nil }
         return data
     }
 
-    /// Clear resume data for a torrent.
-    public func clearTorrentResumeData(torrentId: Int) {
-        let file = resumeDir.appendingPathComponent("\(torrentId).resume")
+    /// Clear fast-resume data keyed by a sanitized infoHash string.
+    public func clearTorrentResumeData(infoHash: String) {
+        let file = resumeFileURL(forKey: infoHash)
         try? FileManager.default.removeItem(at: file)
+    }
+
+    /// Backwards-compatible wrapper keyed by numeric torrentId.
+    public func saveTorrentResumeData(torrentId: Int, data: Data) {
+        saveTorrentResumeData(infoHash: "\(torrentId)", data: data)
+    }
+
+    /// Backwards-compatible wrapper keyed by numeric torrentId.
+    public func loadTorrentResumeData(torrentId: Int) -> Data? {
+        return loadTorrentResumeData(infoHash: "\(torrentId)")
+    }
+
+    /// Backwards-compatible wrapper keyed by numeric torrentId.
+    public func clearTorrentResumeData(torrentId: Int) {
+        clearTorrentResumeData(infoHash: "\(torrentId)")
     }
 
     /// Get all active torrent IDs.

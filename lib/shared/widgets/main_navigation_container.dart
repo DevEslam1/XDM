@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:dmx/core/services/logging_service.dart';
 import 'package:dmx/core/utils/localization.dart';
@@ -667,12 +666,12 @@ class _DmxFloatingDock extends StatelessWidget {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(outerRadius),
-                  child: settingsTuple.classicUi
-                      ? dockContent
-                      : BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                          child: dockContent,
-                        ),
+                  child: DmxBackdropFilter(
+                    sigmaX: 8,
+                    sigmaY: 8,
+                    forceSolid: settingsTuple.classicUi,
+                    child: dockContent,
+                  ),
                 ),
               ),
             ),

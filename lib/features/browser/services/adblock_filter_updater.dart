@@ -15,6 +15,11 @@ import 'filter_line_parser.dart';
 
 enum FilterType { ads, tracking }
 
+FilterParseResult _parseFilterLinesIsolate(
+    ({List<String> lines, FilterType type}) args) {
+  return FilterLineParser.parse(args.lines, args.type);
+}
+
 class _FilterSource {
   final String name;
   final String url;
@@ -76,6 +81,7 @@ class _PathTrie {
 }
 
 class _StagingRules {
+  final Set<String> badfiltered = <String>{};
   final Set<String> urlPatterns = <String>{};
   final List<String> exactPathPatterns = <String>[];
   final Set<String> cosmeticRules = <String>{};
@@ -191,6 +197,12 @@ class AdBlockFilterUpdater {
   static const _scriptletsKey = 'adblock_scriptlet_rules';
   static const _siteScriptletsKey = 'adblock_site_scriptlet_rules_v1';
   static const _scriptletExceptionsKey = 'adblock_scriptlet_exceptions_v1';
+  static const _globalScriptletExceptionsKey =
+      'adblock_global_scriptlet_exceptions_v1';
+  static const _elemhideExemptDomainsKey = 'adblock_elemhide_exempt_domains_v1';
+  static const _domainScopedBlocksKey = 'adblock_domain_scoped_blocks_v1';
+  static const _domainScopedExceptionsKey =
+      'adblock_domain_scoped_exceptions_v1';
 
   bool _initialized = false;
   Set<String> _downloadedDomains = {};
@@ -490,7 +502,7 @@ class AdBlockFilterUpdater {
     _urlPatternsTrie.clear();
     for (final pattern in cachedPatterns) {
       if (!pattern.contains('*')) {
-        _urlPatternsTrie.insert(pattern);
+        _urlPatternsTrie.insert(pattern.toLowerCase());
       }
     }
     _rebuildWildcardPatterns(cachedPatterns.toSet());
@@ -565,6 +577,41 @@ class AdBlockFilterUpdater {
         }
       } catch (e) {
         _log.warning('Failed to load scriptlet exceptions', e);
+      }
+    }
+
+    _globalScriptletExceptions
+      ..clear()
+      ..addAll(prefs.getStringList(_globalScriptletExceptionsKey) ?? []);
+    _elemhideExemptDomains
+      ..clear()
+      ..addAll(prefs.getStringList(_elemhideExemptDomainsKey) ?? []);
+
+    _domainScopedBlocks.clear();
+    final domainBlocksStr = prefs.getString(_domainScopedBlocksKey);
+    if (domainBlocksStr != null) {
+      try {
+        final decoded = jsonDecode(domainBlocksStr) as Map<String, dynamic>;
+        for (final entry in decoded.entries) {
+          _domainScopedBlocks[entry.key] =
+              (entry.value as List).cast<String>().toSet();
+        }
+      } catch (e) {
+        _log.warning('Failed to load domain-scoped blocks', e);
+      }
+    }
+
+    _domainScopedExceptions.clear();
+    final domainExcStr = prefs.getString(_domainScopedExceptionsKey);
+    if (domainExcStr != null) {
+      try {
+        final decoded = jsonDecode(domainExcStr) as Map<String, dynamic>;
+        for (final entry in decoded.entries) {
+          _domainScopedExceptions[entry.key] =
+              (entry.value as List).cast<String>().toSet();
+        }
+      } catch (e) {
+        _log.warning('Failed to load domain-scoped exceptions', e);
       }
     }
   }
@@ -800,7 +847,10 @@ class AdBlockFilterUpdater {
             return;
           }
 
-          final parsed = FilterLineParser.parse(lines, source.type);
+          final parsed = await compute(
+            _parseFilterLinesIsolate,
+            (lines: lines, type: source.type),
+          );
           final totalParsedRules = parsed.blocked.length +
               parsed.excepted.length +
               parsed.cosmeticRules.length +
@@ -864,9 +914,12 @@ class AdBlockFilterUpdater {
       }
     }
 
-    _downloadedDomains = combinedAds.difference(combinedAdsExceptions);
-    _downloadedTrackingDomains =
-        combinedTracking.difference(combinedTrackingExceptions);
+    _downloadedDomains = combinedAds
+        .difference(combinedAdsExceptions)
+        .difference(staging.badfiltered);
+    _downloadedTrackingDomains = combinedTracking
+        .difference(combinedTrackingExceptions)
+        .difference(staging.badfiltered);
     _downloadedExceptions =
         combinedAdsExceptions.union(combinedTrackingExceptions);
     _invalidateAllowListCaches();
@@ -897,7 +950,7 @@ class AdBlockFilterUpdater {
         ..addAll(staging.urlPatterns);
       _urlPatternsTrie.clear();
       for (final exact in staging.exactPathPatterns) {
-        _urlPatternsTrie.insert(exact);
+        _urlPatternsTrie.insert(exact.toLowerCase());
       }
       _cosmeticRules
         ..clear()
@@ -976,6 +1029,26 @@ class AdBlockFilterUpdater {
           _scriptletExceptions.map((k, v) => MapEntry(k, v.toList())),
         ),
       );
+      await prefs.setStringList(
+        _globalScriptletExceptionsKey,
+        _globalScriptletExceptions.toList(),
+      );
+      await prefs.setStringList(
+        _elemhideExemptDomainsKey,
+        _elemhideExemptDomains.toList(),
+      );
+      await prefs.setString(
+        _domainScopedBlocksKey,
+        jsonEncode(
+          _domainScopedBlocks.map((k, v) => MapEntry(k, v.toList())),
+        ),
+      );
+      await prefs.setString(
+        _domainScopedExceptionsKey,
+        jsonEncode(
+          _domainScopedExceptions.map((k, v) => MapEntry(k, v.toList())),
+        ),
+      );
     } else {
       _log.warning(
         'Partial filter source download ($succeededSources/${_sources.length}); '
@@ -989,6 +1062,7 @@ class AdBlockFilterUpdater {
     _StagingRules staging,
     Set<String> changedPatterns,
   ) {
+    staging.badfiltered.addAll(parsed.badfiltered);
     staging.scriptletRules.addAll(parsed.scriptletRules);
     staging.globalScriptletExceptions.addAll(parsed.globalScriptletExceptions);
     staging.scriptletRules.removeAll(staging.globalScriptletExceptions);
@@ -1042,11 +1116,13 @@ class AdBlockFilterUpdater {
     if (type == FilterType.ads) {
       _downloadedDomains
         ..addAll(parsed.blocked)
-        ..removeAll(parsed.excepted);
+        ..removeAll(parsed.excepted)
+        ..removeAll(parsed.badfiltered);
     } else {
       _downloadedTrackingDomains
         ..addAll(parsed.blocked)
-        ..removeAll(parsed.excepted);
+        ..removeAll(parsed.excepted)
+        ..removeAll(parsed.badfiltered);
     }
     _downloadedExceptions.addAll(parsed.excepted);
 
@@ -1092,7 +1168,7 @@ class AdBlockFilterUpdater {
 
     _urlPatterns.addAll(parsed.urlPatterns);
     for (final exact in parsed.exactPathPatterns) {
-      _urlPatternsTrie.insert(exact);
+      _urlPatternsTrie.insert(exact.toLowerCase());
     }
     final wildcards =
         parsed.urlPatterns.where((pat) => pat.contains('*')).toSet();
@@ -1127,7 +1203,8 @@ class AdBlockFilterUpdater {
         lowerPath.contains('/chunks/') ||
         lowerPath.contains('/node_modules/') ||
         lowerPath.contains('/wp-content/') ||
-        lowerPath.contains('/wp-includes/')) {
+        lowerPath.contains('/wp-includes/') ||
+        lowerPath.contains('/cdn-cgi/')) {
       return false;
     }
     for (final regex in _compiledWildcardPatterns.values) {
@@ -1135,7 +1212,7 @@ class AdBlockFilterUpdater {
         return true;
       }
     }
-    return _urlPatternsTrie.searchSubstrings(path);
+    return _urlPatternsTrie.searchSubstrings(lowerPath);
   }
 
   bool shouldBlock(String hostnameOrUrl, {String? pageUrl}) {
@@ -1319,6 +1396,10 @@ class AdBlockFilterUpdater {
     await prefs.remove(_scriptletsKey);
     await prefs.remove(_siteScriptletsKey);
     await prefs.remove(_scriptletExceptionsKey);
+    await prefs.remove(_globalScriptletExceptionsKey);
+    await prefs.remove(_elemhideExemptDomainsKey);
+    await prefs.remove(_domainScopedBlocksKey);
+    await prefs.remove(_domainScopedExceptionsKey);
     await prefs.remove(_globalCosmeticExceptionsKey);
     await prefs.remove(_siteCosmeticExceptionsKey);
     for (final source in _sources) {

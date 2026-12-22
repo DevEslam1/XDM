@@ -41,10 +41,6 @@
 -keepclasseswithmembernames class * {
     native <methods>;
 }
--keep class com.frostwire.jlibtorrent.** { *; }
--keep class org.libtorrent4j.** { *; }
--dontwarn com.frostwire.jlibtorrent.**
--dontwarn org.libtorrent4j.**
 
 # Mozilla Rhino / JVM runtime classes compatibility
 -dontwarn org.mozilla.javascript.**
