@@ -754,6 +754,61 @@ mixin DownloadTorrentMixin {
         updateTaskSeeding(task.id, enabled: false);
       }
     }
+
+    // Enforce global maxActiveTorrents cap across both downloading & seeding
+    // torrents (trimming excess seeds first, then excess downloads).
+    final remainingActive = providerTasks
+        .where(
+          (t) =>
+              t.isTorrent &&
+              (t.status == DownloadStatus.downloading ||
+                  (t.status == DownloadStatus.completed && t.seedingEnabled)),
+        )
+        .toList();
+    var overflow = remainingActive.length - settings.maxActiveTorrents;
+    if (overflow > 0) {
+      final excessSeeds = remainingActive
+          .where(
+            (t) => t.status == DownloadStatus.completed && t.seedingEnabled,
+          )
+          .toList()
+          .reversed;
+      for (final task in excessSeeds) {
+        if (overflow <= 0) break;
+        updateTaskSeeding(task.id, enabled: false);
+        overflow--;
+      }
+    }
+    if (overflow > 0) {
+      final excessDownloads = remainingActive
+          .where((t) => t.status == DownloadStatus.downloading)
+          .toList()
+          .reversed;
+      var pausedOverflow = false;
+      for (final task in excessDownloads) {
+        if (overflow <= 0) break;
+        final id = providerTorrentIds[task.id];
+        if (id != null) {
+          TorrentService.pauseTorrent(id);
+          final idx = providerTasks.indexWhere((t) => t.id == task.id);
+          if (idx != -1) {
+            final paused = providerTasks[idx].copyWith(
+              status: DownloadStatus.paused,
+              speed: 0,
+              pausedByUser: false,
+            );
+            providerTasks[idx] = paused;
+            unawaited(providerDatabaseService.saveTask(paused));
+            pausedOverflow = true;
+          }
+          overflow--;
+        }
+      }
+      if (pausedOverflow) {
+        filteredTasksDirty = true;
+        providerNotifyListeners();
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------

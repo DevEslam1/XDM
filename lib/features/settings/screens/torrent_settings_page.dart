@@ -129,7 +129,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             ),
           ),
         ),
-      if (TorrentService.peerExchangeSupported)
+      if (kShowExperimentalSettings && TorrentService.peerExchangeSupported)
         SettingSearchEntry(
           id: 'torrent.enable_pex',
           categoryTitle: catTitle,
@@ -521,6 +521,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             max: 10.0,
             divisions: 19,
             onChanged: (val) => s.setShareRatioLimit(val),
+            onChangeEnd: (_) => TorrentService.reconfigureSession(),
           ),
         ),
       ),
@@ -552,7 +553,10 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
               1440: '24 HOURS',
             },
             onChanged: (val) {
-              if (val != null) s.setMaxSeedingTime(val);
+              if (val != null) {
+                s.setMaxSeedingTime(val);
+                TorrentService.reconfigureSession();
+              }
             },
           ),
         ),
@@ -739,7 +743,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                     triggerHaptic(settings);
                   },
                 ),
-              if (TorrentService.peerExchangeSupported)
+              if (kShowExperimentalSettings && TorrentService.peerExchangeSupported)
                 SwitchTile(
                   accentColor: accent,
                   title: isRtl ? 'تمكين PEX' : 'Enable PEX (Peer Exchange)',
@@ -970,6 +974,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                 onChanged: (val) {
                   settings.setShareRatioLimit(val);
                 },
+                onChangeEnd: (_) => TorrentService.reconfigureSession(),
               ),
               DropdownTile<int>(
                 accentColor: accent,
@@ -991,6 +996,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                 onChanged: (val) {
                   if (val != null) {
                     settings.setMaxSeedingTime(val);
+                    TorrentService.reconfigureSession();
                     triggerHaptic(settings);
                   }
                 },

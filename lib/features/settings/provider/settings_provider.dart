@@ -976,10 +976,10 @@ class SettingsProvider extends ChangeNotifier
 
   Future<void> setSpeedLimit(double value) async {
     speedLimitMb = value;
+    notifyListeners();
     _speedLimitDebounce?.cancel();
     _speedLimitDebounce = Timer(const Duration(milliseconds: 500), () {
       _prefs.setDouble(_speedLimitKey, value);
-      notifyListeners();
     });
   }
 
@@ -991,10 +991,10 @@ class SettingsProvider extends ChangeNotifier
 
   Future<void> setGridOpacity(double value) async {
     gridOpacity = value;
+    notifyListeners();
     _gridOpacityDebounce?.cancel();
     _gridOpacityDebounce = Timer(const Duration(milliseconds: 500), () {
       _prefs.setDouble(_gridOpacityKey, value);
-      notifyListeners();
     });
   }
 

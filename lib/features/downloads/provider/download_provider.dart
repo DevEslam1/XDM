@@ -290,9 +290,15 @@ class DownloadProvider extends ChangeNotifier
     _lastBroadcastSpeedLimit = bps;
     _lastBroadcastActiveCount = activeCount;
     _downloadEngine.updateSpeedLimit(bps, activeCount);
+    TorrentService.setDownloadLimit(bps);
   }
 
   bool _lastDownloadOnlyWhileCharging = false;
+  int _lastMaxDownloads = 0;
+  bool _lastQueueTorrents = false;
+  int _lastMaxActiveTorrents = 0;
+  int _lastMaxActiveDownloads = 0;
+  int _lastMaxActiveSeeds = 0;
   final Set<String> _tasksPausedDueToCharging = {};
 
   void _onSettingsChanged() {
@@ -301,6 +307,28 @@ class DownloadProvider extends ChangeNotifier
     if (chargeGate != _lastDownloadOnlyWhileCharging) {
       _lastDownloadOnlyWhileCharging = chargeGate;
       _reconcileChargingState();
+    }
+    final maxDl = _settingsProvider.maxDownloads;
+    if (_lastMaxDownloads > 0 && maxDl > _lastMaxDownloads) {
+      pumpQueue();
+    }
+    _lastMaxDownloads = maxDl;
+
+    final queueT = _settingsProvider.queueTorrents;
+    final maxAT = _settingsProvider.maxActiveTorrents;
+    final maxAD = _settingsProvider.maxActiveDownloads;
+    final maxAS = _settingsProvider.maxActiveSeeds;
+    if (queueT != _lastQueueTorrents ||
+        maxAT != _lastMaxActiveTorrents ||
+        maxAD != _lastMaxActiveDownloads ||
+        maxAS != _lastMaxActiveSeeds) {
+      _lastQueueTorrents = queueT;
+      _lastMaxActiveTorrents = maxAT;
+      _lastMaxActiveDownloads = maxAD;
+      _lastMaxActiveSeeds = maxAS;
+      if (queueT) {
+        enforceTorrentQueue();
+      }
     }
     safeNotify();
   }
