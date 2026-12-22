@@ -85,7 +85,7 @@ class LibtorrentNativeImpl implements ITorrentNative {
 
   @override
   String? get bridgeDiagnostics =>
-      'libtorrent_dart 1.2.0 (libtorrent ${isInitialized ? _cachedVersion : '2.0.11'})';
+      'libtorrent_dart 1.2.1 (libtorrent ${isInitialized ? _cachedVersion : '2.0.11'})';
 
   @override
   bool get isBridgeCompatible => true;

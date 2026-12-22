@@ -588,19 +588,23 @@ class TorrentService {
                   uploadPayloadRate: value.uploadRate,
                   totalPayloadDownload: value.totalDone,
                   totalPayloadUpload: value.totalUploaded,
-                  currentTracker: () {
-                    final src = _torrentSources[value.id];
-                    if (src != null &&
-                        src.toLowerCase().startsWith('magnet:')) {
-                      final uri = Uri.tryParse(src);
-                      final tr = uri?.queryParametersAll['tr'];
-                      if (tr != null && tr.isNotEmpty) return tr.first;
-                    }
-                    return TrackerManager.defaultTrackers.isNotEmpty
-                        ? TrackerManager.defaultTrackers.first
-                        : '';
-                  }(),
-                  nextAnnounceSeconds: 30,
+                  currentTracker: value.currentTracker.isNotEmpty
+                      ? value.currentTracker
+                      : () {
+                          final src = _torrentSources[value.id];
+                          if (src != null &&
+                              src.toLowerCase().startsWith('magnet:')) {
+                            final uri = Uri.tryParse(src);
+                            final tr = uri?.queryParametersAll['tr'];
+                            if (tr != null && tr.isNotEmpty) return tr.first;
+                          }
+                          return TrackerManager.defaultTrackers.isNotEmpty
+                              ? TrackerManager.defaultTrackers.first
+                              : '';
+                        }(),
+                  nextAnnounceSeconds: value.nextAnnounceSeconds > 0
+                      ? value.nextAnnounceSeconds
+                      : 0,
                   infoHash: value.infoHashV1.isNotEmpty
                       ? value.infoHashV1
                       : value.infoHashV2,

@@ -966,9 +966,12 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
                     (p.payloadUpSpeed > 0 ? p.payloadUpSpeed : p.upSpeed)
                         .toDouble(),
                 progress: 0.0,
-                isSeed: (p.flags & 0x200) != 0,
-                isEncrypted: (p.flags & 0x60000) != 0,
-                isOutgoing: (p.flags & 0x40) == 0,
+                // libtorrent 2.0.11 peer_info flags:
+                // local_connection = 1<<5 (0x20), seed = 1<<10 (0x400),
+                // rc4_encrypted = 1<<16 (0x10000), plaintext_encrypted = 1<<17 (0x20000).
+                isSeed: (p.flags & 0x400) != 0,
+                isEncrypted: (p.flags & 0x30000) != 0,
+                isOutgoing: (p.flags & 0x20) != 0,
               ),
             )
             .toList(growable: false);
@@ -1055,6 +1058,8 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         distributedCopies: st.distributedCopies,
         activeTime: st.activeTime,
         seedingTime: st.seedingTime,
+        currentTracker: st.currentTracker,
+        nextAnnounceSeconds: st.nextAnnounce > 0 ? st.nextAnnounce : 0,
       );
 
       return (

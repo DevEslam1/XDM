@@ -99,6 +99,8 @@ class NativeTorrentStatus {
   final double distributedCopies;
   final int activeTime;
   final int seedingTime;
+  final String currentTracker;
+  final int nextAnnounceSeconds;
 
   const NativeTorrentStatus({
     required this.id,
@@ -132,6 +134,8 @@ class NativeTorrentStatus {
     this.distributedCopies = 0.0,
     this.activeTime = 0,
     this.seedingTime = 0,
+    this.currentTracker = '',
+    this.nextAnnounceSeconds = 0,
   });
 
   NativeTorrentStatus copyWith({

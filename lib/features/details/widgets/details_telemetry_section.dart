@@ -1450,15 +1450,29 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
   bool _showTrackers = false;
   bool _showPeers = false;
   late final TrackerManager _trackerManager;
+  List<PeerInfo> _livePeers = const [];
+  Timer? _peersTimer;
 
   DownloadTask get task => widget.task;
   DownloadProvider get provider => widget.provider;
+
+  int? get _resolvedTorrentId => TorrentIdResolver.resolve(
+        widget.task,
+        providerMap: widget.provider.providerTorrentIds,
+      );
 
   @override
   void initState() {
     super.initState();
     _trackerManager = TrackerManager();
-    final tid = widget.task.torrentId ?? 0;
+    final tid = _resolvedTorrentId ?? widget.task.torrentId ?? 0;
+    if (tid > 0 && TorrentService.trackersSupported) {
+      for (final nativeTr in TorrentService.getTrackers(tid)) {
+        if (nativeTr.url.isNotEmpty) {
+          _trackerManager.addTracker(tid, nativeTr.url, tier: nativeTr.tier);
+        }
+      }
+    }
     if (widget.task.url.startsWith('magnet:')) {
       final uri = Uri.tryParse(widget.task.url);
       final trs = uri?.queryParametersAll['tr'] ?? [];
@@ -1471,8 +1485,53 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
     _trackerManager.autoAddDefaultsIfSparse(tid);
   }
 
+  Future<void> _refreshPeers() async {
+    final tid = _resolvedTorrentId;
+    if (tid == null || !_showPeers || !mounted) return;
+    try {
+      final raw = await TorrentService.getPeers(tid);
+      if (!mounted || !_showPeers) return;
+      final mapped = raw
+          .map(
+            (p) => PeerInfo(
+              ip: p.ip,
+              port: p.port,
+              client: p.client.isNotEmpty ? p.client : 'Unknown',
+              country: '',
+              progress: p.isSeed ? 1.0 : p.progress.clamp(0.0, 1.0),
+              downloadSpeed: p.downloadSpeed.round(),
+              uploadSpeed: p.uploadSpeed.round(),
+              isSeed: p.isSeed,
+              isEncrypted: p.isEncrypted,
+              isOutgoing: p.isOutgoing,
+              flags: [
+                if (p.isSeed) 'S',
+                if (p.isEncrypted) 'E',
+                if (p.isOutgoing) 'O',
+              ].join(),
+            ),
+          )
+          .toList(growable: false);
+      setState(() => _livePeers = mapped);
+    } catch (_) {}
+  }
+
+  void _togglePeers() {
+    setState(() => _showPeers = !_showPeers);
+    _peersTimer?.cancel();
+    _peersTimer = null;
+    if (_showPeers) {
+      unawaited(_refreshPeers());
+      _peersTimer = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => unawaited(_refreshPeers()),
+      );
+    }
+  }
+
   @override
   void dispose() {
+    _peersTimer?.cancel();
     _trackerManager.dispose();
     super.dispose();
   }
@@ -1721,7 +1780,7 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => setState(() => _showPeers = !_showPeers),
+                    onPressed: _togglePeers,
                     icon: Icon(
                       _showPeers
                           ? Icons.expand_less
@@ -1807,6 +1866,7 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
                 PeerPanel(
                   torrentId: torrentId,
                   isDark: isDark,
+                  peers: _livePeers,
                   swarm: swarm,
                 ),
               ],
