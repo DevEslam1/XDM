@@ -173,8 +173,8 @@ class DownloadProvider extends ChangeNotifier
   final Map<String, ValueNotifier<double>> _speedNotifiers = {};
   StreamSubscription<DownloadEvent>? _eventSubscription;
 
-  final List<DownloadTask> _tasks = [];
   final Map<String, DownloadTask> _taskIndex = {};
+  late final List<DownloadTask> _tasks = _IndexedTaskList(_taskIndex);
   // FIX-1.1: Lock all mutations in DownloadProvider
   final Lock _tasksLock = Lock();
   bool _disposed = false;
@@ -1741,8 +1741,10 @@ class DownloadProvider extends ChangeNotifier
         task.url.endsWith('.torrent') ||
         task.category == 'Torrent' ||
         (task.torrentFiles != null && task.torrentFiles!.isNotEmpty);
-    if (task.status == DownloadStatus.completed && isTorrent) {
-      await _setTask(task.copyWith(seedingEnabled: true));
+    if (task.status == DownloadStatus.completed) {
+      if (isTorrent) {
+        await _setTask(task.copyWith(seedingEnabled: true));
+      }
       return;
     }
     // BUG-14 & BUG-6: verify state file or temp file before queueing
@@ -2609,5 +2611,82 @@ class DownloadProvider extends ChangeNotifier
     }
     _speedNotifiers.clear();
     super.dispose();
+  }
+}
+
+/// Keeps [DownloadProvider._taskIndex] synchronized on every direct mutation
+/// of `_tasks` / `providerTasks` (including mixin and orchestrator assignments).
+class _IndexedTaskList extends ListBase<DownloadTask> {
+  _IndexedTaskList(this._index);
+
+  final List<DownloadTask> _inner = [];
+  final Map<String, DownloadTask> _index;
+
+  @override
+  int get length => _inner.length;
+
+  @override
+  set length(int newLength) {
+    if (newLength < _inner.length) {
+      for (var i = newLength; i < _inner.length; i++) {
+        _index.remove(_inner[i].id);
+      }
+    }
+    _inner.length = newLength;
+  }
+
+  @override
+  DownloadTask operator [](int index) => _inner[index];
+
+  @override
+  void operator []=(int index, DownloadTask value) {
+    final prev = _inner[index];
+    if (prev.id != value.id) {
+      _index.remove(prev.id);
+    }
+    _inner[index] = value;
+    _index[value.id] = value;
+  }
+
+  @override
+  void add(DownloadTask element) {
+    _inner.add(element);
+    _index[element.id] = element;
+  }
+
+  @override
+  void addAll(Iterable<DownloadTask> iterable) {
+    for (final item in iterable) {
+      _inner.add(item);
+      _index[item.id] = item;
+    }
+  }
+
+  @override
+  void insert(int index, DownloadTask element) {
+    _inner.insert(index, element);
+    _index[element.id] = element;
+  }
+
+  @override
+  DownloadTask removeAt(int index) {
+    final removed = _inner.removeAt(index);
+    _index.remove(removed.id);
+    return removed;
+  }
+
+  @override
+  void removeWhere(bool Function(DownloadTask element) test) {
+    _inner.removeWhere((item) {
+      final shouldRemove = test(item);
+      if (shouldRemove) _index.remove(item.id);
+      return shouldRemove;
+    });
+  }
+
+  @override
+  void clear() {
+    _inner.clear();
+    _index.clear();
   }
 }
