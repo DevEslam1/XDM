@@ -299,6 +299,7 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   void _cleanupTabState(String tabId);
 
+  void _closeTabAtIndex(int index);
   void _openInNewTab(
     String url, {
     bool isIncognito = false,

@@ -945,7 +945,6 @@ class AdBlockerService {
   [data-download],
   [data-dl]
 ) {
-  display: revert !important;
   visibility: visible !important;
   opacity: 1 !important;
   pointer-events: auto !important;
@@ -1883,7 +1882,7 @@ class AdBlockerService {
         return true;
       }).take(500);
 
-      if (safeSelectors.isEmpty) return '$base\n$downloadProtectionCss\n';
+      if (safeSelectors.isEmpty) return base;
       final chunkedExtra = _chunkedCssBlocks(safeSelectors);
       return '$base\n$chunkedExtra$downloadProtectionCss\n';
     } catch (e, st) {

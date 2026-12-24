@@ -84,11 +84,13 @@ void main() {
       expect(updater.matchesUrlPath('/getfile/doc.pdf'), isFalse);
     });
 
-    test('cssRules includes download button protection styles', () {
+    test('cssRules protects download buttons without breaking flex/block display', () {
       final css = AdBlockerService.instance.cssRules;
 
       expect(css.contains('download'), isTrue);
-      expect(css.contains('display: revert !important'), isTrue);
+      expect(css.contains('display: revert'), isFalse);
+      expect(css.contains('visibility: visible !important'), isTrue);
+      expect(css.contains('opacity: 1 !important'), isTrue);
       expect(css.contains('pointer-events: auto !important'), isTrue);
     });
 

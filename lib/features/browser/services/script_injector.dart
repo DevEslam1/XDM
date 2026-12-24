@@ -494,7 +494,7 @@ class ScriptInjector {
 
       var LONG_PRESS_MS = 480;
       var FIRE_AFTER_CANCEL_MS = 430;
-      var MOVE_TOLERANCE = 12;
+      var MOVE_TOLERANCE = 18;
 
       var longPressTimer = null;
       var pressStartTime = 0;
@@ -505,24 +505,50 @@ class ScriptInjector {
         return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       }
 
+      function resolveHttpAttrUrl(raw) {
+        try {
+          if (!raw) return '';
+          var trimmed = String(raw).trim();
+          if (!trimmed || trimmed === '#' || /^javascript:/i.test(trimmed)) return '';
+          var abs = new URL(trimmed, document.baseURI).href;
+          return /^(https?:|magnet:|ftp:)/i.test(abs) ? abs : '';
+        } catch (e) { return ''; }
+      }
+
       function resolveInfo(el) {
         try {
-          if (!el || el.nodeType !== 1) el = null;
-          if (el) {
-            var link = el.closest('a[href]');
-            var img = el.closest('img');
-            var video = el.closest('video');
-            var audio = el.closest('audio');
-            var source = el.closest('source[src]');
-            if (link && link.href) return { type: 'link', url: link.href, text: (link.innerText || '').trim() };
-            if (img) return { type: 'image', url: img.currentSrc || img.src || '', text: img.alt || '' };
-            if (video) return { type: 'video', url: video.currentSrc || video.src || '', text: '' };
-            if (audio) return { type: 'audio', url: audio.currentSrc || audio.src || '', text: '' };
-            if (source && source.src) {
-              var parent = source.parentNode;
-              if (parent && parent.tagName === 'VIDEO') return { type: 'video', url: source.src, text: '' };
-              if (parent && parent.tagName === 'AUDIO') return { type: 'audio', url: source.src, text: '' };
+          if (!el) return null;
+          if (el.nodeType === 3) el = el.parentElement;
+          if (!el || el.nodeType !== 1) return null;
+          var link = el.closest('a[href], area[href]');
+          if (link && link.href) {
+            var resolvedLink = resolveHttpAttrUrl(link.getAttribute('href') || link.href);
+            if (resolvedLink) {
+              return { type: 'link', url: resolvedLink, text: (link.innerText || '').trim() };
             }
+          }
+          var dataLinkEl = el.closest('[data-href], [data-url], [data-link], [data-download-url]');
+          if (dataLinkEl) {
+            var rawDataUrl = dataLinkEl.getAttribute('data-download-url') ||
+                dataLinkEl.getAttribute('data-href') ||
+                dataLinkEl.getAttribute('data-url') ||
+                dataLinkEl.getAttribute('data-link') || '';
+            var resolvedDataUrl = resolveHttpAttrUrl(rawDataUrl);
+            if (resolvedDataUrl) {
+              return { type: 'link', url: resolvedDataUrl, text: (dataLinkEl.innerText || '').trim() };
+            }
+          }
+          var img = el.closest('img');
+          var video = el.closest('video');
+          var audio = el.closest('audio');
+          var source = el.closest('source[src]');
+          if (img) return { type: 'image', url: img.currentSrc || img.src || '', text: img.alt || '' };
+          if (video) return { type: 'video', url: video.currentSrc || video.src || '', text: '' };
+          if (audio) return { type: 'audio', url: audio.currentSrc || audio.src || '', text: '' };
+          if (source && source.src) {
+            var parent = source.parentNode;
+            if (parent && parent.tagName === 'VIDEO') return { type: 'video', url: source.src, text: '' };
+            if (parent && parent.tagName === 'AUDIO') return { type: 'audio', url: source.src, text: '' };
           }
         } catch (e) {}
         return null;
@@ -591,32 +617,34 @@ class ScriptInjector {
         }
       }
 
+      var capPassive = { passive: true, capture: true };
+
       document.addEventListener('touchstart', function(e) {
         if (!e.touches || e.touches.length !== 1) return;
         var t = e.touches[0];
         beginLongPress(t.clientX, t.clientY, e.target);
-      }, { passive: true });
+      }, capPassive);
 
       document.addEventListener('touchmove', function(e) {
         if (!e.touches || !e.touches.length) return;
         var t = e.touches[0];
         moveLongPress(t.clientX, t.clientY);
-      }, { passive: true });
+      }, capPassive);
 
-      document.addEventListener('touchend', endLongPress, { passive: true });
-      document.addEventListener('touchcancel', endLongPress, { passive: true });
+      document.addEventListener('touchend', endLongPress, capPassive);
+      document.addEventListener('touchcancel', endLongPress, capPassive);
 
       document.addEventListener('mousedown', function(e) {
         if (e.button !== 2) return;
         beginLongPress(e.clientX, e.clientY, e.target);
-      }, { passive: true });
+      }, capPassive);
 
       document.addEventListener('mousemove', function(e) {
         moveLongPress(e.clientX, e.clientY);
-      }, { passive: true });
+      }, capPassive);
 
-      document.addEventListener('mouseup', endLongPress, { passive: true });
-      document.addEventListener('contextmenu', endLongPress, { passive: true });
+      document.addEventListener('mouseup', endLongPress, capPassive);
+      document.addEventListener('contextmenu', endLongPress, capPassive);
     })();
   ''';
 

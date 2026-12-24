@@ -207,7 +207,8 @@ void main() {
       final css = service.cssRules;
       expect(css, contains('.adsbygoogle'));
       expect(css, contains('#my-ad { display:none }'));
-      expect(css, contains('display: revert !important'));
+      expect(css, isNot(contains('display: revert')));
+      expect(css, contains('visibility: visible !important'));
     });
 
     test('earlyJs and antiDetectJs contain the expected guards', () {

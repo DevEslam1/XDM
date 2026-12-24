@@ -48,8 +48,25 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
     if (p && typeof p.x === 'number' && typeof p.y === 'number') {
       var el = document.elementFromPoint(p.x, p.y);
       if (el) {
-        var a2 = el.closest('a[href]') || el.closest('area[href]');
-        if (a2 && a2.href) return JSON.stringify({ url: a2.href, type: 'link' });
+        var a2 = el.closest('a[href], area[href]');
+        if (a2 && a2.href && !/^javascript:/i.test(a2.getAttribute('href') || a2.href)) {
+          return JSON.stringify({ url: a2.href, type: 'link' });
+        }
+        var dlEl = el.closest('[data-href], [data-url], [data-link], [data-download-url]');
+        if (dlEl) {
+          var raw = dlEl.getAttribute('data-download-url') ||
+              dlEl.getAttribute('data-href') ||
+              dlEl.getAttribute('data-url') ||
+              dlEl.getAttribute('data-link') || '';
+          if (raw && !/^javascript:/i.test(raw.trim())) {
+            try {
+              var abs = new URL(raw.trim(), document.baseURI).href;
+              if (/^(https?:|magnet:|ftp:)/i.test(abs)) {
+                return JSON.stringify({ url: abs, type: 'link' });
+              }
+            } catch (e) {}
+          }
+        }
         var img = el.closest('img');
         if (img) return JSON.stringify({ url: img.currentSrc || img.src || '', type: 'image' });
         var v = el.closest('video');

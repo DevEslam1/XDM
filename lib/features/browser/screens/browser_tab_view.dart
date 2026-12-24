@@ -581,10 +581,28 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return false;
                           }
 
-                          // User-initiated new window / target="_blank" / Google Drive 2nd-step page
-                          // (including empty / about:blank / POST-driven windows): attach windowId
-                          // to a real linked tab and return true so WebView completes the handoff.
+                          // User-initiated new window / target="_blank" / Google Drive 2nd-step page:
+                          // For direct HTTP(S) GET links (e.g. <a target="_blank" rel="noopener">),
+                          // open a normal tab with initialUrlRequest (no windowId) and return false
+                          // so Android WebView never stalls on a blank page when windowId transport
+                          // drops. Reserve windowId handoff for empty/about:blank or POST popups.
                           if (isUserGesture || isHostPopupAllowed) {
+                            final reqMethod =
+                                (createWindowAction.request.method ?? 'GET')
+                                    .toUpperCase();
+                            final hasDirectHttpUrl = reqUrl.isNotEmpty &&
+                                reqUrl != 'about:blank' &&
+                                (reqUrl.startsWith('http://') ||
+                                    reqUrl.startsWith('https://'));
+                            if (hasDirectHttpUrl && reqMethod != 'POST') {
+                              widget.state._openInNewTab(
+                                reqUrl,
+                                isIncognito: tab.isIncognito,
+                                switchToTab: true,
+                                origin: TabOrigin.userDirect,
+                              );
+                              return false;
+                            }
                             widget.state._openInNewTab(
                               reqUrl.isEmpty ? 'about:blank' : reqUrl,
                               isIncognito: tab.isIncognito,
@@ -1078,15 +1096,27 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           }
 
                           // 0. Ad-blocker: cancel navigation-level ad redirects
-                          // Only block sub-frame navigations (ads redirect in iframes/popups)
-                          // Never block main-frame navigations so user can still browse
-                          // Never block legitimate downloads or download endpoints
-                          if (navigationAction.isForMainFrame != true &&
+                          // - Block sub-frame ad redirects.
+                          // - Also block & auto-close a newly spawned blank windowId popup tab
+                          //   whose very first navigation targets an ad domain (prevents leaving
+                          //   the user stranded on an empty page after clicking a download button).
+                          final isBlankPopupTab = tab.windowId != null &&
+                              (tab.url.isEmpty || tab.url == 'about:blank');
+                          if ((navigationAction.isForMainFrame != true ||
+                                  isBlankPopupTab) &&
                               !AdBlockerService.isLikelyDownloadUrl(url) &&
                               !BrowserDetector.isAutoDownloadable(url) &&
                               widget.state._adBlocker
                                   .shouldBlock(url, pageUrl: tab.url)) {
                             widget.state._adBlocker.recordBlocked(url);
+                            if (isBlankPopupTab &&
+                                widget.state._tabs.length > 1) {
+                              final tabIdx = widget.state._tabs
+                                  .indexWhere((t) => t.id == tab.id);
+                              if (tabIdx >= 0) {
+                                widget.state._closeTabAtIndex(tabIdx);
+                              }
+                            }
                             return NavigationActionPolicy.CANCEL;
                           }
 
