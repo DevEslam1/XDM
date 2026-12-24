@@ -106,18 +106,34 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
       onQuality: hasMultipleQualities
           ? () => _showQualityPicker(tab.id, fallbackUrl: url)
           : null,
-      onOpen: isWebUrl ? () => _navigateToUrl(cleanUrl) : null,
+      onOpen: isWebUrl
+          ? () {
+              _interceptor.addBypass(cleanUrl);
+              _navigateToUrl(cleanUrl);
+            }
+          : null,
       onOpenInBackground: isWebUrl
-          ? () => _openInBackgroundTab(cleanUrl, isIncognito: tab.isIncognito)
+          ? () {
+              _interceptor.addBypass(cleanUrl);
+              _openInBackgroundTab(cleanUrl, isIncognito: tab.isIncognito);
+            }
           : null,
       onOpenInNewTab: isWebUrl
-          ? () => _openInNewTab(cleanUrl,
-              isIncognito: tab.isIncognito, switchToTab: true)
+          ? () {
+              _interceptor.addBypass(cleanUrl);
+              _openInNewTab(cleanUrl,
+                  isIncognito: tab.isIncognito, switchToTab: true);
+            }
           : null,
       onOpenInIncognito: isWebUrl
-          ? () => _openInNewTab(cleanUrl, isIncognito: true, switchToTab: true)
+          ? () {
+              _interceptor.addBypass(cleanUrl);
+              _openInNewTab(cleanUrl, isIncognito: true, switchToTab: true);
+            }
           : null,
       sources: sources,
+      onProbe: (u, {referer}) =>
+          _interceptor.verifyContentType(u, referer: referer),
     );
   }
 
@@ -146,8 +162,13 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
       return;
     }
     final detected = BrowserDetector.detect(downloadUrl);
-    final kindLabel =
+    final initialKindLabel =
         detected == null ? 'FILE' : detected.kind.name.toUpperCase();
+    final pageUrl = (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length)
+        ? _tabs[_currentTabIndex].url
+        : null;
+    final probeFuture =
+        _interceptor.verifyContentType(downloadUrl, referer: pageUrl);
 
     showModalBottomSheet(
       context: context,
@@ -156,223 +177,313 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetContext) {
-        return Directionality(
-          textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
-          child: ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            child: DmxBackdropFilter(
-              sigmaX: 15,
-              sigmaY: 15,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: (isDark ? AppTheme.surface : AppTheme.lightSurface)
-                      .withValues(alpha: 0.88),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                  border: Border(
-                    top: BorderSide(
-                      color: accent.withValues(alpha: 0.4),
-                      width: 1.2,
-                    ),
-                  ),
-                ),
-                child: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Center(
-                          child: Container(
-                            width: 40,
-                            height: 4,
-                            margin: const EdgeInsets.only(bottom: 20),
-                            decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.5),
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
+        return FutureBuilder<ContentCheckResult>(
+          future: probeFuture,
+          builder: (ctx, snapshot) {
+            final isProbing =
+                snapshot.connectionState == ConnectionState.waiting;
+            final probe = snapshot.data;
+            final isWebPage = probe?.isHtmlPage == true;
+            final sheetAccent = isWebPage
+                ? (isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber)
+                : accent;
+            final probedKind =
+                (probe != null && !probe.isInconclusive && probe.contentType.isNotEmpty)
+                    ? BrowserDetector.detectFromContentType(probe.contentType)
+                    : null;
+            final kindLabel = isWebPage
+                ? 'WEB PAGE'
+                : (probedKind != null && probedKind != DetectedMediaKind.unknown
+                    ? probedKind.name.toUpperCase()
+                    : initialKindLabel);
+            final probedName = probe?.suggestedFileName;
+            final displayName = (probedName != null && probedName.isNotEmpty)
+                ? probedName
+                : (detected?.suggestedFileName ?? fileNameFromUrl(downloadUrl));
+            final sizeLabel = (probe != null && probe.contentLength > 0)
+                ? formatBytes(probe.contentLength)
+                : null;
+            final subtitleText = isWebPage
+                ? (isRtl
+                    ? 'صفحة ويب وليست ملف تحميل مباشر'
+                    : 'Web page, not a direct file')
+                : (isProbing
+                    ? (isRtl ? 'جاري التحقق من الرابط...' : 'Verifying link...')
+                    : (sizeLabel != null
+                        ? (isRtl ? 'الحجم: $sizeLabel' : 'Size: $sizeLabel')
+                        : (isRtl
+                            ? 'إشارة قابلة للتنزيل'
+                            : 'Downloadable stream')));
+
+            void openInBrowser() {
+              Navigator.pop(sheetContext);
+              if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
+                final activeTab = _tabs[_currentTabIndex];
+                _interceptor.addBypass(downloadUrl);
+                activeTab.controller?.loadUrl(
+                  urlRequest: URLRequest(url: WebUri(downloadUrl)),
+                );
+              }
+            }
+
+            void startDownloadNow() {
+              Navigator.pop(sheetContext);
+              _startDirectDownload(
+                probe?.finalUrl.isNotEmpty == true
+                    ? probe!.finalUrl
+                    : downloadUrl,
+                suggestedName: probedName,
+                downloadPageUrl: pageUrl,
+              );
+            }
+
+            return Directionality(
+              textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
+              child: ClipRRect(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+                child: DmxBackdropFilter(
+                  sigmaX: 15,
+                  sigmaY: 15,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: (isDark ? AppTheme.surface : AppTheme.lightSurface)
+                          .withValues(alpha: 0.88),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(28),
+                      ),
+                      border: Border(
+                        top: BorderSide(
+                          color: sheetAccent.withValues(alpha: 0.4),
+                          width: 1.2,
                         ),
-                        Row(
+                      ),
+                    ),
+                    child: SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24.0),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _PulsingIconBadge(
-                              icon: Icons.radar_rounded,
-                              color: accent,
-                              isDark: isDark,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    L10n.of(
-                                      context,
-                                      'browser_intercepted_signal',
-                                    ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(
-                                          color: accent,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 0.3,
-                                          fontSize: 14,
-                                        ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: accent.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(
-                                            5,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          kindLabel,
-                                          style: TextStyle(
-                                            color: accent,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: 0.3,
-                                            fontFamily: AppTheme.fontDisplay,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        isRtl
-                                            ? 'إشارة قابلة للتنزيل'
-                                            : 'Downloadable stream',
-                                        style: TextStyle(
-                                          color: isDark
-                                              ? AppTheme.textMuted
-                                              : AppTheme.lightTextMuted,
-                                          fontSize: 12,
-                                          letterSpacing: 0.3,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                            Center(
+                              child: Container(
+                                width: 40,
+                                height: 4,
+                                margin: const EdgeInsets.only(bottom: 20),
+                                decoration: BoxDecoration(
+                                  color: sheetAccent.withValues(alpha: 0.5),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        _CornerBracketBox(
-                          color: accent,
-                          isDark: isDark,
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Row(
                               children: [
-                                Icon(
-                                  Icons.link_rounded,
-                                  size: 14,
-                                  color: accent.withValues(alpha: 0.7),
+                                _PulsingIconBadge(
+                                  icon: isWebPage
+                                      ? Icons.public_rounded
+                                      : Icons.radar_rounded,
+                                  color: sheetAccent,
+                                  isDark: isDark,
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 14),
                                 Expanded(
-                                  child: Text(
-                                    downloadUrl,
-                                    style: TextStyle(
-                                      color: isDark
-                                          ? AppTheme.textPrimary
-                                          : AppTheme.lightTextPrimary,
-                                      fontSize: 11,
-                                      fontFamily: 'monospace',
-                                      height: 1.5,
-                                    ),
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        isWebPage
+                                            ? (isRtl
+                                                ? 'تم اكتشاف صفحة ويب'
+                                                : 'Web page detected')
+                                            : L10n.of(
+                                                context,
+                                                'browser_intercepted_signal',
+                                              ),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium
+                                            ?.copyWith(
+                                              color: sheetAccent,
+                                              fontWeight: FontWeight.bold,
+                                              letterSpacing: 0.3,
+                                              fontSize: 14,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: sheetAccent
+                                                  .withValues(alpha: 0.12),
+                                              borderRadius:
+                                                  BorderRadius.circular(5),
+                                            ),
+                                            child: Text(
+                                              kindLabel,
+                                              style: TextStyle(
+                                                color: sheetAccent,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                letterSpacing: 0.3,
+                                                fontFamily:
+                                                    AppTheme.fontDisplay,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            subtitleText,
+                                            style: TextStyle(
+                                              color: isDark
+                                                  ? AppTheme.textMuted
+                                                  : AppTheme.lightTextMuted,
+                                              fontSize: 12,
+                                              letterSpacing: 0.3,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                style: OutlinedButton.styleFrom(
-                                  side: BorderSide(
-                                    color: isDark
-                                        ? AppTheme.glassBorder
-                                        : AppTheme.lightGlassBorder,
-                                  ),
-                                  foregroundColor: isDark
-                                      ? AppTheme.textSecondary
-                                      : AppTheme.lightTextSecondary,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                ),
-                                onPressed: () {
-                                  Navigator.pop(sheetContext);
-                                  if (_currentTabIndex >= 0 &&
-                                      _currentTabIndex < _tabs.length) {
-                                    final activeTab = _tabs[_currentTabIndex];
-                                    _interceptor.addBypass(downloadUrl);
-                                    activeTab.controller?.loadUrl(
-                                      urlRequest:
-                                          URLRequest(url: WebUri(downloadUrl)),
-                                    );
-                                  }
-                                },
-                                child: Text(
-                                  L10n.of(context, 'browser_continue_browsing'),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                            const SizedBox(height: 18),
+                            _CornerBracketBox(
+                              color: sheetAccent,
+                              isDark: isDark,
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (!isWebPage &&
+                                        displayName.isNotEmpty) ...[
+                                      Text(
+                                        displayName,
+                                        style: TextStyle(
+                                          color: isDark
+                                              ? AppTheme.textPrimary
+                                              : AppTheme.lightTextPrimary,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 6),
+                                    ],
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Icon(
+                                          Icons.link_rounded,
+                                          size: 14,
+                                          color: sheetAccent
+                                              .withValues(alpha: 0.7),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            downloadUrl,
+                                            style: TextStyle(
+                                              color: isDark
+                                                  ? AppTheme.textSecondary
+                                                  : AppTheme.lightTextSecondary,
+                                              fontSize: 11,
+                                              fontFamily: 'monospace',
+                                              height: 1.5,
+                                            ),
+                                            maxLines: 3,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: NeonGlowButton(
-                                isFilled: true,
-                                color: accent,
-                                onPressed: () {
-                                  Navigator.pop(sheetContext);
-                                  final pageUrl = (_currentTabIndex >= 0 &&
-                                          _currentTabIndex < _tabs.length)
-                                      ? _tabs[_currentTabIndex].url
-                                      : null;
-                                  _startDirectDownload(
-                                    downloadUrl,
-                                    downloadPageUrl: pageUrl,
-                                  );
-                                },
-                                text: L10n.of(context, 'browser_download_btn'),
-                                icon: Icons.download_rounded,
-                              ),
+                            const SizedBox(height: 24),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      side: BorderSide(
+                                        color: isDark
+                                            ? AppTheme.glassBorder
+                                            : AppTheme.lightGlassBorder,
+                                      ),
+                                      foregroundColor: isDark
+                                          ? AppTheme.textSecondary
+                                          : AppTheme.lightTextSecondary,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
+                                    ),
+                                    onPressed: isWebPage
+                                        ? startDownloadNow
+                                        : openInBrowser,
+                                    child: Text(
+                                      isWebPage
+                                          ? (isRtl
+                                              ? 'تحميل على أي حال'
+                                              : 'Download anyway')
+                                          : L10n.of(context,
+                                              'browser_continue_browsing'),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: NeonGlowButton(
+                                    isFilled: true,
+                                    color: sheetAccent,
+                                    onPressed: isWebPage
+                                        ? openInBrowser
+                                        : startDownloadNow,
+                                    text: isWebPage
+                                        ? (isRtl
+                                            ? 'فتح في المتصفح'
+                                            : 'Open in Browser')
+                                        : L10n.of(
+                                            context, 'browser_download_btn'),
+                                    icon: isWebPage
+                                        ? Icons.open_in_browser_rounded
+                                        : Icons.download_rounded,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -638,6 +749,15 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                                       fallbackUrl: srcUrl,
                                     ),
                                     downloadPageUrl: downloadPageUrl,
+                                    onOpen: () {
+                                      _interceptor.addBypass(srcUrl);
+                                      _navigateToUrl(srcUrl);
+                                    },
+                                    onProbe: (u, {referer}) =>
+                                        _interceptor.verifyContentType(
+                                      u,
+                                      referer: referer,
+                                    ),
                                   );
                                 },
                                 child: Container(
@@ -1151,6 +1271,12 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
             suggestedName: filename,
             onQuality: () => _showQualityPicker(activeTab.id, fallbackUrl: url),
             downloadPageUrl: activeTab.isHome ? null : activeTab.url,
+            onOpen: () {
+              _interceptor.addBypass(url);
+              _navigateToUrl(url);
+            },
+            onProbe: (u, {referer}) =>
+                _interceptor.verifyContentType(u, referer: referer),
           );
         }
       },
@@ -1179,6 +1305,12 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
             url,
             onQuality: () => _showQualityPicker(activeTab.id, fallbackUrl: url),
             downloadPageUrl: activeTab.isHome ? null : activeTab.url,
+            onOpen: () {
+              _interceptor.addBypass(url);
+              _navigateToUrl(url);
+            },
+            onProbe: (u, {referer}) =>
+                _interceptor.verifyContentType(u, referer: referer),
           );
         }
       },

@@ -766,15 +766,34 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           final lowerCd =
                               (downloadStartRequest.contentDisposition ?? '')
                                   .toLowerCase();
-                          if ((lowerMime.contains('text/html') ||
-                                  lowerMime.contains('application/xhtml+xml')) &&
-                              !lowerCd.contains('attachment')) {
+                          final suggestedLower =
+                              (downloadStartRequest.suggestedFilename ?? '')
+                                  .toLowerCase();
+                          final isNonAttachmentWebPage =
+                              !lowerCd.contains('attachment') &&
+                                  (lowerMime.contains('text/html') ||
+                                      lowerMime
+                                          .contains('application/xhtml+xml') ||
+                                      lowerMime.contains('application/json') ||
+                                      lowerMime.contains('application/xml') ||
+                                      lowerMime.contains('text/xml') ||
+                                      suggestedLower.endsWith('.html') ||
+                                      suggestedLower.endsWith('.htm') ||
+                                      suggestedLower.endsWith('.xhtml'));
+                          if (isNonAttachmentWebPage) {
                             widget.state._log.info(
-                                '[Browser] Loading HTML page instead of downloading: $url');
+                                '[Browser] Loading web page instead of downloading: $url');
+                            widget.state._interceptor.addBypass(url);
                             await controller.loadUrl(
                               urlRequest:
                                   URLRequest(url: downloadStartRequest.url),
                             );
+                            return;
+                          }
+                          if (!DownloadInterceptor.isSupportedDownloadScheme(
+                              url)) {
+                            widget.state._log.warning(
+                                '[Browser] Ignoring unsupported download scheme: $url');
                             return;
                           }
                           widget.state._log
@@ -1205,7 +1224,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               return NavigationActionPolicy.CANCEL;
 
                             case PageAction.openSameTab:
-                              if (classification.reason?.contains('HTML') == true) {
+                              if (classification.reason?.contains('HTML') == true ||
+                                  classification.reason?.contains('Inconclusive') == true) {
                                 return NavigationActionPolicy.ALLOW;
                               }
                               if (widget.state._interceptor.shouldIntercept(

@@ -50,6 +50,45 @@ class BrowserDetector {
     'dmx',
   };
 
+  /// Web page and web asset extensions that must never be treated as
+  /// downloadable files based on URL heuristics alone.
+  static const Set<String> _webPageExtensions = {
+    '.html',
+    '.htm',
+    '.xhtml',
+    '.php',
+    '.jsp',
+    '.asp',
+    '.aspx',
+    '.cfm',
+    '.cgi',
+    '.js',
+    '.mjs',
+    '.cjs',
+    '.css',
+    '.json',
+    '.xml',
+    '.rss',
+    '.atom',
+    '.yaml',
+    '.yml',
+    '.md',
+    '.map',
+    '.woff',
+    '.woff2',
+    '.ttf',
+    '.otf',
+    '.ico',
+  };
+
+  static const Set<String> _queryFileKeys = {
+    'filename',
+    'file',
+    'download',
+    'name',
+    'attachment',
+  };
+
   static const Map<String, DetectedMediaKind> _extensionMap = {
     '.mp4': DetectedMediaKind.video,
     '.mkv': DetectedMediaKind.video,
@@ -107,6 +146,8 @@ class BrowserDetector {
     '.deb': DetectedMediaKind.executable,
     '.rpm': DetectedMediaKind.executable,
     '.msi': DetectedMediaKind.executable,
+    '.appimage': DetectedMediaKind.executable,
+    '.jar': DetectedMediaKind.executable,
     '.torrent': DetectedMediaKind.torrent,
   };
 
@@ -174,6 +215,91 @@ class BrowserDetector {
         nextChar == '/';
   }
 
+  /// Returns `true` when [uri] is a known HTML landing, viewer, or repository
+  /// web page (e.g. GitHub `/blob/`, Wikipedia `File:`, Google Drive `/view`,
+  /// MediaFire `/file/.../file`, SourceForge `/download`, Dropbox `dl=0`) that
+  /// should be opened in the browser rather than intercepted as a binary file.
+  static bool isKnownLandingOrViewerPage(Uri uri) {
+    final host = uri.host.toLowerCase();
+    final path = uri.path.toLowerCase();
+
+    // Code hosting web viewers (allow /releases/download/, /archive/, /raw/)
+    if (host == 'github.com' || host == 'www.github.com') {
+      if (path.contains('/releases/download/') ||
+          path.contains('/archive/') ||
+          path.contains('/raw/')) {
+        return false;
+      }
+      return true;
+    }
+    if (host == 'gitlab.com' || host == 'www.gitlab.com') {
+      if (path.contains('/-/blob/') ||
+          path.contains('/-/tree/') ||
+          path.contains('/-/issues/') ||
+          path.contains('/-/merge_requests/')) {
+        return true;
+      }
+    }
+    if (host == 'bitbucket.org' || host == 'www.bitbucket.org') {
+      if (path.contains('/src/')) return true;
+    }
+
+    // Wiki file description pages (e.g. /wiki/File:Example.png)
+    if (host.endsWith('wikipedia.org') || host.endsWith('wikimedia.org')) {
+      if (path.startsWith('/wiki/')) return true;
+    }
+
+    // Cloud storage viewer / landing pages
+    if (host == 'drive.google.com') {
+      if (path.contains('/file/d/') ||
+          path.contains('/drive/folders/') ||
+          path == '/open') {
+        return true;
+      }
+    }
+    if (host == 'docs.google.com') {
+      if (!path.contains('/export')) return true;
+    }
+    if (host == 'dropbox.com' || host == 'www.dropbox.com') {
+      final dl = uri.queryParameters['dl']?.toLowerCase();
+      final raw = uri.queryParameters['raw']?.toLowerCase();
+      if (dl != '1' && raw != '1') return true;
+    }
+    if (host == 'mediafire.com' || host == 'www.mediafire.com') {
+      // Actual binary downloads come from download*.mediafire.com
+      if (path.startsWith('/file/') || path.startsWith('/folder/')) {
+        return true;
+      }
+    }
+    if (host == 'mega.nz' || host == 'www.mega.nz') {
+      return true;
+    }
+
+    // Software download portals whose main site pages are HTML landing pages
+    if (host == 'sourceforge.net' || host == 'www.sourceforge.net') {
+      if (path.startsWith('/projects/')) return true;
+    }
+    if (host == 'apkpure.com' ||
+        host == 'www.apkpure.com' ||
+        host == 'apkpure.net' ||
+        host == 'www.apkpure.net' ||
+        host == 'apkmirror.com' ||
+        host == 'www.apkmirror.com' ||
+        host == 'uptodown.com' ||
+        host.endsWith('.uptodown.com')) {
+      // Direct APK binaries are served from dedicated CDN hosts (e.g. d.apkpure.com)
+      final hasDirectBinaryExt = _extensionMap.keys.any(
+        (ext) =>
+            path.endsWith(ext) &&
+            (_extensionMap[ext] == DetectedMediaKind.executable ||
+                _extensionMap[ext] == DetectedMediaKind.archive),
+      );
+      if (!hasDirectBinaryExt) return true;
+    }
+
+    return false;
+  }
+
   static DetectedMedia? detect(String url) {
     final trimmedUrl = url.trim();
     if (trimmedUrl.isEmpty) return null;
@@ -213,66 +339,75 @@ class BrowserDetector {
       );
     }
 
-    final analysis = SiteIntelligenceService().analyzeUrl(trimmedUrl);
-
-    if (analysis.siteType == SiteType.magnetSource) {
-      return DetectedMedia(kind: DetectedMediaKind.magnet, url: trimmedUrl);
-    }
-
-    if (analysis.contentHint != ContentHint.unknown) {
-      final kind = switch (analysis.contentHint) {
-        ContentHint.videoFile => DetectedMediaKind.video,
-        ContentHint.videoStream => DetectedMediaKind.stream,
-        ContentHint.audioFile => DetectedMediaKind.audio,
-        ContentHint.audioStream => DetectedMediaKind.stream,
-        ContentHint.image => DetectedMediaKind.image,
-        ContentHint.document => DetectedMediaKind.document,
-        ContentHint.archiveFile => DetectedMediaKind.archive,
-        ContentHint.softwarePackage => DetectedMediaKind.executable,
-        _ => DetectedMediaKind.unknown,
-      };
-
-      if (kind != DetectedMediaKind.unknown) {
-        return DetectedMedia(
-          kind: kind,
-          url: trimmedUrl,
-          suggestedFileName: analysis.detectedFileName,
-        );
-      }
-    }
-
     if (uri == null) return null;
 
     final path = uri.path.toLowerCase();
     final cleanPath = path.split('?').first.split('#').first.trim();
-    final trimmedPath = cleanPath.endsWith('/')
-        ? cleanPath.substring(0, cleanPath.length - 1)
-        : cleanPath;
 
-    // Check by file extension (path or query parameters)
-    for (final entry in _extensionMap.entries) {
-      final ext = entry.key;
-      if (trimmedPath.endsWith(ext)) {
-        return DetectedMedia(
-          kind: entry.value,
-          url: trimmedUrl,
-          suggestedFileName: _suggestName(trimmedUrl, ext),
-          confidence: DetectionConfidence.high,
-        );
-      } else if (pathAndQuery.contains('$ext?') ||
-          pathAndQuery.contains('$ext&') ||
-          lower.contains('$ext#') ||
-          pathAndQuery.contains('file=$ext') ||
-          (pathAndQuery.contains('filename=') && pathAndQuery.contains(ext))) {
-        return DetectedMedia(
-          kind: entry.value,
-          url: trimmedUrl,
-          suggestedFileName: _suggestName(trimmedUrl, ext),
-          confidence: DetectionConfidence.low,
-        );
+    // Known web page / static web asset extensions are never direct downloads.
+    if (_webPageExtensions.any(cleanPath.endsWith)) {
+      return null;
+    }
+
+    // Known HTML landing / viewer pages (GitHub /blob/, Wikipedia File:,
+    // Google Drive /view, MediaFire /file/, SourceForge /download, etc.)
+    // must open in the browser instead of triggering download heuristics.
+    if (isKnownLandingOrViewerPage(uri)) {
+      return null;
+    }
+
+    // Use singleton SiteIntelligenceService only for magnet sources, never
+    // blindly promoting whole-domain SiteProfile contentHints (e.g. github.com,
+    // twitter.com, x.com, apkpure.com) into high-confidence direct downloads.
+    final analysis = SiteIntelligenceService.instance.analyzeUrl(trimmedUrl);
+    if (analysis.siteType == SiteType.magnetSource) {
+      return DetectedMedia(kind: DetectedMediaKind.magnet, url: trimmedUrl);
+    }
+
+    // Do NOT strip trailing slashes before matching file extensions:
+    // a trailing `/` (e.g. `/how-to-open-file.zip/`) denotes an HTML route.
+    final hasTrailingSlash = cleanPath.endsWith('/');
+
+    // 1. Direct path extension match -> high confidence.
+    if (!hasTrailingSlash && cleanPath.isNotEmpty) {
+      for (final entry in _extensionMap.entries) {
+        final ext = entry.key;
+        if (cleanPath.endsWith(ext)) {
+          return DetectedMedia(
+            kind: entry.value,
+            url: trimmedUrl,
+            suggestedFileName: _suggestName(trimmedUrl, ext),
+            confidence: DetectionConfidence.high,
+          );
+        }
       }
     }
 
+    // 2. Query-parameter filename match -> low confidence (requires server check).
+    if (uri.queryParameters.isNotEmpty) {
+      for (final qEntry in uri.queryParameters.entries) {
+        final key = qEntry.key.toLowerCase();
+        if (!_queryFileKeys.contains(key)) continue;
+        final val = qEntry.value.trim().toLowerCase();
+        if (val.isEmpty) continue;
+        for (final entry in _extensionMap.entries) {
+          final ext = entry.key;
+          if (val.endsWith(ext)) {
+            return DetectedMedia(
+              kind: entry.value,
+              url: trimmedUrl,
+              suggestedFileName: _suggestName(trimmedUrl, ext),
+              confidence: DetectionConfidence.low,
+            );
+          }
+        }
+      }
+    }
+
+    // 3. Download keyword route with query params -> low confidence unknown.
+    final trimmedPath = hasTrailingSlash
+        ? cleanPath.substring(0, cleanPath.length - 1)
+        : cleanPath;
     final isCleanDownloadRoute = (trimmedPath.endsWith('/download') ||
             trimmedPath.endsWith('/downloads') ||
             trimmedPath == '/download' ||
@@ -280,36 +415,23 @@ class BrowserDetector {
         uri.query.isEmpty;
 
     if (!isCleanDownloadRoute) {
-      final hasDownloadKeyword = pathAndQuery.contains('/download') ||
-          pathAndQuery.contains('download_file') ||
-          pathAndQuery.contains('attachment') ||
-          pathAndQuery.contains('?download') ||
-          pathAndQuery.contains('&download') ||
-          pathAndQuery.contains('?file=') ||
-          pathAndQuery.contains('&file=');
+      final hasDownloadKeyword =
+          (trimmedPath == '/download' ||
+                  trimmedPath.endsWith('/download') ||
+                  trimmedPath.contains('/download_file') ||
+                  uri.queryParameters.containsKey('download') ||
+                  uri.queryParameters.containsKey('attachment') ||
+                  uri.queryParameters.containsKey('file')) &&
+              uri.query.isNotEmpty;
 
       if (hasDownloadKeyword) {
         return DetectedMedia(
           kind: DetectedMediaKind.unknown,
           url: trimmedUrl,
           suggestedFileName: _suggestName(trimmedUrl, ''),
+          confidence: DetectionConfidence.low,
         );
       }
-    }
-
-    const webExtensions = [
-      '.html',
-      '.htm',
-      '.php',
-      '.jsp',
-      '.asp',
-      '.aspx',
-      '.xhtml',
-      '.js',
-      '.css',
-    ];
-    if (webExtensions.any((ext) => trimmedPath.endsWith(ext))) {
-      return null;
     }
 
     return null;
@@ -327,6 +449,9 @@ class BrowserDetector {
     }
     final detected = detect(trimmed);
     if (detected == null) return false;
+    // Never auto-intercept low-confidence query/keyword guesses without server
+    // Content-Type verification.
+    if (detected.confidence != DetectionConfidence.high) return false;
     // Fix #16: Excluded DetectedMediaKind.stream — streaming manifests
     // (.m3u8, .mpd) should be passed to the browser for playback, not
     // intercepted as downloads.
@@ -351,8 +476,8 @@ class BrowserDetector {
       }
       return last;
     } catch (e, st) {
-      Logger('browser_detector')
-          .warning('[browser_detector] operation failed', e, st);
+      Logger('BrowserDetector')
+          .warning('Operation failed with fallback', e, st);
       return 'download${ext.isEmpty ? '' : ext}';
     }
   }

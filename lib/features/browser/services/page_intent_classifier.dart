@@ -433,8 +433,7 @@ class PageIntentClassifier {
     final currentClassification = classify(currentUrl);
 
     if (currentClassification.intent == PageIntent.filePage &&
-        (targetClassification.intent == PageIntent.filePage ||
-            targetClassification.intent == PageIntent.directDownload)) {
+        targetClassification.intent == PageIntent.directDownload) {
       return PageClassification(
         intent: PageIntent.directDownload,
         action: PageAction.directDownload,
@@ -530,7 +529,8 @@ class PageIntentClassifier {
       );
     }
 
-    if (detected.kind == DetectedMediaKind.document) {
+    if (detected.kind == DetectedMediaKind.document &&
+        detected.confidence == DetectionConfidence.high) {
       return PageClassification(
         intent: PageIntent.filePage,
         action: PageAction.openNewTabWithDownloadSuggestion,
@@ -542,8 +542,9 @@ class PageIntentClassifier {
       );
     }
 
-    if (detected.kind == DetectedMediaKind.video ||
-        detected.kind == DetectedMediaKind.audio) {
+    if ((detected.kind == DetectedMediaKind.video ||
+            detected.kind == DetectedMediaKind.audio) &&
+        detected.confidence == DetectionConfidence.high) {
       return PageClassification(
         intent: PageIntent.mediaPage,
         action: PageAction.openNewTabWithDownloadSuggestion,

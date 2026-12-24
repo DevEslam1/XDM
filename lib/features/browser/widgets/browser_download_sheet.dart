@@ -17,6 +17,7 @@ import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../services/browser_detector.dart';
+import '../services/download_interceptor.dart';
 import '../services/fingerprint_manager.dart';
 import '../services/long_press_parser.dart';
 
@@ -34,6 +35,7 @@ class BrowserDownloadSheet extends StatefulWidget {
   final VoidCallback? onOpenInNewTab;
   final VoidCallback? onOpenInIncognito;
   final List<MediaSourceItem> sources;
+  final Future<ContentCheckResult> Function(String url, {String? referer})? onProbe;
 
   const BrowserDownloadSheet({
     super.key,
@@ -48,6 +50,7 @@ class BrowserDownloadSheet extends StatefulWidget {
     this.onOpenInNewTab,
     this.onOpenInIncognito,
     this.sources = const [],
+    this.onProbe,
   });
 
   static Future<void> show(
@@ -63,6 +66,7 @@ class BrowserDownloadSheet extends StatefulWidget {
     VoidCallback? onOpenInNewTab,
     VoidCallback? onOpenInIncognito,
     List<MediaSourceItem> sources = const [],
+    Future<ContentCheckResult> Function(String url, {String? referer})? onProbe,
   }) {
     final settings = Provider.of<SettingsProvider>(context, listen: false);
     HapticHelper.triggerHaptic(settings);
@@ -80,6 +84,7 @@ class BrowserDownloadSheet extends StatefulWidget {
         onOpenInNewTab: onOpenInNewTab,
         onOpenInIncognito: onOpenInIncognito,
         sources: sources,
+        onProbe: onProbe,
       ),
     );
   }
@@ -96,6 +101,8 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         PausableLoopAnimation<BrowserDownloadSheet> {
   bool _isSubmitting = false;
   String? _submitError;
+  bool _isProbing = false;
+  ContentCheckResult? _probeResult;
 
   late final AnimationController _pulse = AnimationController(
     vsync: this,
@@ -111,7 +118,32 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) startPausableLoop();
     });
+    _startMetadataProbe();
   }
+
+  Future<void> _startMetadataProbe() async {
+    final prober = widget.onProbe;
+    final target = _primaryUrl;
+    if (prober == null || target.isEmpty) return;
+    final uri = Uri.tryParse(target);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
+    setState(() => _isProbing = true);
+    try {
+      final res = await prober(target, referer: widget.downloadPageUrl);
+      if (!mounted) return;
+      setState(() {
+        _probeResult = res;
+        _isProbing = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isProbing = false);
+    }
+  }
+
+  bool get _isWebPage => _probeResult?.isHtmlPage == true;
+
+  int get _resolvedSize => _probeResult?.contentLength ?? 0;
 
   @override
   void dispose() {
@@ -137,10 +169,19 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
     return '';
   }
 
-  DetectedMediaKind get _kind =>
-      BrowserDetector.detect(_primaryUrl)?.kind ?? DetectedMediaKind.unknown;
+  DetectedMediaKind get _kind {
+    final probe = _probeResult;
+    if (probe != null && !probe.isInconclusive && probe.contentType.isNotEmpty) {
+      final probedKind = BrowserDetector.detectFromContentType(probe.contentType);
+      if (probedKind != null && probedKind != DetectedMediaKind.unknown) {
+        return probedKind;
+      }
+    }
+    return BrowserDetector.detect(_primaryUrl)?.kind ?? DetectedMediaKind.unknown;
+  }
 
   IconData get _icon {
+    if (_isWebPage) return Icons.public_rounded;
     switch (widget.type) {
       case 'video':
         return Icons.movie_outlined;
@@ -170,6 +211,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
   }
 
   String _kindLabel() {
+    if (_isWebPage) return 'WEB PAGE';
     switch (widget.type) {
       case 'video':
         return 'VIDEO';
@@ -201,6 +243,9 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
   }
 
   Color _accentColor(bool isDark) {
+    if (_isWebPage) {
+      return isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
+    }
     switch (widget.type) {
       case 'video':
         return isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet;
@@ -252,11 +297,14 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
 
     final effectiveUrl = _primaryUrl;
     final detected = BrowserDetector.detect(effectiveUrl);
-    final displayName = (widget.suggestedName?.trim().isNotEmpty ?? false)
-        ? widget.suggestedName!.trim()
-        : (effectiveUrl.isNotEmpty
-            ? (detected?.suggestedFileName ?? fileNameFromUrl(effectiveUrl))
-            : (isRtl ? 'ملف غير معروف' : 'Unknown file'));
+    final probedName = _probeResult?.suggestedFileName;
+    final displayName = (probedName != null && probedName.isNotEmpty)
+        ? probedName
+        : ((widget.suggestedName?.trim().isNotEmpty ?? false)
+            ? widget.suggestedName!.trim()
+            : (effectiveUrl.isNotEmpty
+                ? (detected?.suggestedFileName ?? fileNameFromUrl(effectiveUrl))
+                : (isRtl ? 'ملف غير معروف' : 'Unknown file')));
     final host = Uri.tryParse(effectiveUrl)?.host ?? '';
     final ext = p.extension(displayName).replaceFirst('.', '').toUpperCase();
 
@@ -275,7 +323,9 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         header: DmxSheetHeader(
           isDark: isDark,
           accentColor: accent,
-          title: isRtl ? 'التحميل جاهز' : 'Download ready',
+          title: _isWebPage
+              ? (isRtl ? 'تم اكتشاف صفحة ويب' : 'Web page detected')
+              : (isRtl ? 'التحميل جاهز' : 'Download ready'),
           onClose: () {
             HapticHelper.triggerHaptic(settings);
             _safePop(context);
@@ -365,6 +415,40 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                               isDark ? AppTheme.neonRed : AppTheme.lightNeonRed,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (_isWebPage) ...[
+              Container(
+                key: const Key('browser_download_webpage_banner'),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
+                  borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.45),
+                    width: DmxTokens.borderThin,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.public_rounded, size: 18, color: accent),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        isRtl
+                            ? 'الرابط ده صفحة ويب وليس ملف تحميل مباشر.'
+                            : 'This link returned a web page, not a direct file.',
+                        style: TextStyle(
+                          fontFamily: AppTheme.fontBody,
+                          color: textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -487,7 +571,11 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
                         icon: Icons.data_usage_rounded,
                         label: effectiveUrl.startsWith('magnet:')
                             ? 'Magnet URI'
-                            : (isRtl ? 'الحجم: غير معروف' : 'Size: Unknown'),
+                            : (_isProbing
+                                ? (isRtl ? 'جاري التحقق...' : 'Checking...')
+                                : (_resolvedSize > 0
+                                    ? formatBytes(_resolvedSize)
+                                    : (isRtl ? 'الحجم: غير معروف' : 'Size: Unknown'))),
                         isDark: isDark,
                         isAmoled: isAmoled,
                       ),
@@ -672,6 +760,26 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
     Color accent,
   ) {
     final canDownload = _primaryUrl.isNotEmpty;
+
+    if (_isWebPage && widget.onOpen != null) {
+      return DmxSheetActionBar(
+        isDark: isDark,
+        isAmoled: isAmoled,
+        secondaryLabel: isRtl ? 'تحميل على أي حال' : 'DOWNLOAD ANYWAY',
+        onSecondary: canDownload && !_isSubmitting
+            ? () => _startDownload(context, settings)
+            : null,
+        primaryLabel: isRtl ? 'فتح كصفحة ويب' : 'OPEN PAGE',
+        primaryIcon: Icons.open_in_browser_rounded,
+        primaryColor: accent,
+        primaryLoading: _isSubmitting,
+        onPrimary: () {
+          HapticHelper.triggerHaptic(settings);
+          _safePop(context);
+          widget.onOpen!();
+        },
+      );
+    }
 
     if (widget.onQuality == null) {
       return DmxSheetActionBar(
@@ -864,7 +972,10 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
       }
 
       // 2. Resolve filename (ensure extension matches source when picking variant)
-      String finalFileName = (widget.suggestedName ?? '').trim();
+      final probedName = source == null ? _probeResult?.suggestedFileName : null;
+      String finalFileName = (probedName != null && probedName.isNotEmpty)
+          ? probedName
+          : (widget.suggestedName ?? '').trim();
       if (finalFileName.isEmpty) {
         finalFileName = targetUrl.startsWith('magnet:')
             ? (parseMagnetUrl(targetUrl)['name'] ?? 'Torrent Download')
@@ -937,7 +1048,7 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
       await downloadProvider.addDownload(
         name: finalFileName,
         url: targetUrl,
-        size: 0,
+        size: source == null ? _resolvedSize : 0,
         category: category,
         savePath: '',
         downloadPageUrl: widget.downloadPageUrl,

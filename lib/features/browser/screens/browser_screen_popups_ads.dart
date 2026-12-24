@@ -302,20 +302,15 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
           await _interceptor.verifyContentType(adUrl, referer: referer);
       final finalUrl = check.finalUrl;
       final contentType = check.contentType;
-      final contentDisposition = check.contentDisposition;
 
-      final isDownload = contentDisposition.contains('attachment') ||
-          contentType.contains('application/octet-stream') ||
-          contentType.contains('application/vnd.android.package-archive') ||
-          contentType.contains('application/zip') ||
-          contentType.contains('application/x-zip') ||
-          contentType.contains('application/x-rar') ||
-          contentType.contains('video/') ||
-          contentType.contains('audio/') ||
-          BrowserDetector.isAutoDownloadable(finalUrl) ||
-          BrowserDetector.isAutoDownloadable(adUrl) ||
-          _interceptor.shouldIntercept(
-              tabUrl: parentTab.url, requestUrl: finalUrl);
+      // If the server explicitly returned an HTML webpage, never hijack it as a download
+      // even when the URL path looks like a file extension.
+      final isDownload = !check.isHtmlPage &&
+          (check.isBinaryDownload ||
+              (check.isInconclusive &&
+                  (BrowserDetector.isAutoDownloadable(finalUrl) ||
+                      _interceptor.shouldIntercept(
+                          tabUrl: parentTab.url, requestUrl: finalUrl))));
 
       if (isDownload && mounted) {
         _log.info(

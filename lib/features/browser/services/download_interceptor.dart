@@ -21,29 +21,112 @@ class ContentCheckResult {
   final String finalUrl;
   final String contentType;
   final String contentDisposition;
+  final int contentLength;
+  final int statusCode;
+  final bool sniffedHtmlBody;
   final bool isInconclusive;
 
   const ContentCheckResult({
     required this.finalUrl,
     required this.contentType,
     required this.contentDisposition,
+    this.contentLength = 0,
+    this.statusCode = 200,
+    this.sniffedHtmlBody = false,
     this.isInconclusive = false,
   });
 
-  bool get isBinaryDownload {
+  static const List<String> _nonDownloadableMimePrefixes = [
+    'text/html',
+    'text/plain',
+    'text/xml',
+    'text/css',
+    'text/javascript',
+    'application/xhtml+xml',
+    'application/json',
+    'application/ld+json',
+    'application/xml',
+    'application/javascript',
+    'application/x-javascript',
+    'application/rss+xml',
+    'application/atom+xml',
+  ];
+
+  /// Inspects up to the first 1 KB of response bytes to detect HTML pages or
+  /// Cloudflare/anti-bot challenge pages even when mislabeled by the server.
+  static bool looksLikeHtmlBytes(List<int> bytes) {
+    if (bytes.isEmpty) return false;
+    final sample = bytes.length > 1024 ? bytes.sublist(0, 1024) : bytes;
+    var text = utf8.decode(sample, allowMalformed: true).trimLeft();
+    // Strip UTF-8 BOM if present
+    if (text.startsWith('\uFEFF')) {
+      text = text.substring(1).trimLeft();
+    }
+    final lower = text.toLowerCase();
+    return lower.startsWith('<!doctype html') ||
+        lower.startsWith('<html') ||
+        lower.startsWith('<head') ||
+        lower.startsWith('<body') ||
+        lower.startsWith('<title') ||
+        lower.startsWith('<!--') && lower.contains('<html') ||
+        lower.contains('cf-browser-verification') ||
+        lower.contains('/cdn-cgi/challenge-platform') ||
+        (lower.contains('<title>just a moment') && lower.contains('<html'));
+  }
+
+  /// Extracts the filename from `Content-Disposition` (`filename*=` or `filename=`),
+  /// or returns `null` if none is present.
+  String? get suggestedFileName {
+    if (contentDisposition.isEmpty) return null;
+    final starMatch = RegExp(
+      r"filename\*\s*=\s*(?:UTF-8''|utf-8''|[^']*')([^;\r\n]+)",
+      caseSensitive: false,
+    ).firstMatch(contentDisposition);
+    if (starMatch != null) {
+      final raw = starMatch.group(1)?.trim();
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          return Uri.decodeComponent(raw).trim();
+        } catch (_) {
+          return raw;
+        }
+      }
+    }
+    final plainMatch = RegExp(
+      r'filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\r\n]+)',
+      caseSensitive: false,
+    ).firstMatch(contentDisposition);
+    final raw = (plainMatch?.group(1) ?? plainMatch?.group(2))?.trim();
+    if (raw != null && raw.isNotEmpty) {
+      return raw.replaceAll('"', '').trim();
+    }
+    return null;
+  }
+
+  /// True when the server response is clearly a web page rather than a file.
+  bool get isHtmlPage {
     if (isInconclusive) return false;
     final lowerCd = contentDisposition.toLowerCase();
     final lowerCt = contentType.toLowerCase();
+    if (sniffedHtmlBody) return true;
+    if (lowerCd.contains('attachment')) return false;
+    return lowerCt.contains('text/html') ||
+        lowerCt.contains('application/xhtml+xml');
+  }
+
+  bool get isBinaryDownload {
+    if (isInconclusive || statusCode >= 400 || sniffedHtmlBody) return false;
+    final lowerCd = contentDisposition.toLowerCase();
+    final lowerCt = contentType.toLowerCase().trim();
     if (lowerCd.contains('attachment')) return true;
-    if (lowerCt.isEmpty ||
-        lowerCt.contains('text/html') ||
-        lowerCt.contains('text/plain')) {
+    if (lowerCt.isEmpty) return false;
+    if (_nonDownloadableMimePrefixes.any(lowerCt.startsWith)) {
       return false;
     }
-    return lowerCt.contains('application/') ||
-        lowerCt.contains('video/') ||
-        lowerCt.contains('audio/') ||
-        lowerCt.contains('image/');
+    return lowerCt.startsWith('application/') ||
+        lowerCt.startsWith('video/') ||
+        lowerCt.startsWith('audio/') ||
+        lowerCt.startsWith('image/');
   }
 }
 
@@ -266,6 +349,21 @@ class DownloadInterceptor {
       String finalUrl = trimmed;
       String contentType = '';
       String contentDisposition = '';
+      int contentLength = 0;
+      int statusCode = 0;
+      bool sniffedHtmlBody = false;
+
+      int parseLength(Headers h) {
+        final cl = int.tryParse(h.value('content-length') ?? '');
+        if (cl != null && cl > 0) return cl;
+        final cr = h.value('content-range') ?? '';
+        final slashIdx = cr.lastIndexOf('/');
+        if (slashIdx != -1) {
+          final total = int.tryParse(cr.substring(slashIdx + 1).trim());
+          if (total != null && total > 0) return total;
+        }
+        return 0;
+      }
 
       bool headSucceeded = false;
       try {
@@ -278,7 +376,8 @@ class DownloadInterceptor {
             receiveTimeout: timeout,
           ),
         );
-        if (response.statusCode != null && response.statusCode! < 400) {
+        statusCode = response.statusCode ?? 0;
+        if (statusCode > 0 && statusCode < 400) {
           headSucceeded = true;
           finalUrl = response.realUri.toString().isNotEmpty
               ? response.realUri.toString()
@@ -290,16 +389,22 @@ class DownloadInterceptor {
           // Preserve original casing so filenames in Content-Disposition aren't lowercased.
           contentDisposition =
               response.headers.value('content-disposition') ?? '';
+          contentLength = parseLength(response.headers);
         }
       } catch (e, st) {
         LoggingService.logger('DownloadInterceptor')
             .warning('HEAD check failed', e, st);
       }
 
-      // Only fall back to streamed GET if HEAD failed/405'd or returned no Content-Type.
-      // If HEAD already returned 200 text/html without attachment, avoid a redundant GET.
-      final needsStreamedGet =
-          !headSucceeded || (contentType.isEmpty && contentDisposition.isEmpty);
+      // Fall back to streamed GET if HEAD failed/405'd, returned no Content-Type,
+      // or returned ambiguous application/octet-stream without Content-Disposition
+      // (so we can sniff the first 1 KB for mislabeled HTML / challenge pages).
+      final isAmbiguousOctetStream = headSucceeded &&
+          contentType.startsWith('application/octet-stream') &&
+          !contentDisposition.toLowerCase().contains('attachment');
+      final needsStreamedGet = !headSucceeded ||
+          (contentType.isEmpty && contentDisposition.isEmpty) ||
+          isAmbiguousOctetStream;
       if (needsStreamedGet) {
         final cancelToken = CancelToken();
         try {
@@ -308,11 +413,16 @@ class DownloadInterceptor {
             cancelToken: cancelToken,
             options: Options(
               responseType: ResponseType.stream,
-              headers: headers,
+              headers: {
+                ...headers,
+                'Range': 'bytes=0-1023',
+              },
               sendTimeout: timeout,
               receiveTimeout: timeout,
             ),
           );
+          final getStatus = response.statusCode ?? 0;
+          statusCode = getStatus;
           finalUrl = response.realUri.toString().isNotEmpty
               ? response.realUri.toString()
               : (response.redirects.isNotEmpty
@@ -322,10 +432,48 @@ class DownloadInterceptor {
               (response.headers.value('content-type') ?? '').toLowerCase();
           contentDisposition =
               response.headers.value('content-disposition') ?? '';
+          final parsedLen = parseLength(response.headers);
+          if (parsedLen > 0) contentLength = parsedLen;
 
-          // Cancel subscription & request immediately without draining multi-GB bodies!
-          final sub = response.data?.stream.listen((_) {}, onError: (_) {});
-          await sub?.cancel();
+          // Read at most the first 1 KB to detect mislabeled HTML/Cloudflare
+          // pages without ever draining multi-GB binary payloads.
+          final stream = response.data?.stream;
+          if (stream != null) {
+            final prefix = <int>[];
+            final completer = Completer<void>();
+            late final StreamSubscription<List<int>> sub;
+            sub = stream.listen(
+              (chunk) {
+                if (prefix.length < 1024) {
+                  final remaining = 1024 - prefix.length;
+                  prefix.addAll(
+                    chunk.length <= remaining
+                        ? chunk
+                        : chunk.sublist(0, remaining),
+                  );
+                }
+                if (prefix.length >= 1024 && !completer.isCompleted) {
+                  completer.complete();
+                }
+              },
+              onDone: () {
+                if (!completer.isCompleted) completer.complete();
+              },
+              onError: (_) {
+                if (!completer.isCompleted) completer.complete();
+              },
+              cancelOnError: true,
+            );
+            await completer.future.timeout(
+              const Duration(milliseconds: 800),
+              onTimeout: () {},
+            );
+            await sub.cancel();
+            if (prefix.isNotEmpty &&
+                ContentCheckResult.looksLikeHtmlBytes(prefix)) {
+              sniffedHtmlBody = true;
+            }
+          }
           if (!cancelToken.isCancelled) {
             cancelToken.cancel('headers_received');
           }
@@ -337,11 +485,26 @@ class DownloadInterceptor {
         }
       }
 
-      if (contentType.isEmpty && contentDisposition.isEmpty) {
+      if (statusCode >= 400 && !sniffedHtmlBody) {
         return ContentCheckResult(
-          finalUrl: url,
+          finalUrl: finalUrl,
+          contentType: contentType,
+          contentDisposition: contentDisposition,
+          contentLength: contentLength,
+          statusCode: statusCode,
+          isInconclusive: true,
+        );
+      }
+
+      if (contentType.isEmpty &&
+          contentDisposition.isEmpty &&
+          !sniffedHtmlBody) {
+        return ContentCheckResult(
+          finalUrl: finalUrl,
           contentType: '',
           contentDisposition: '',
+          contentLength: contentLength,
+          statusCode: statusCode == 0 ? 200 : statusCode,
           isInconclusive: true,
         );
       }
@@ -350,6 +513,9 @@ class DownloadInterceptor {
         finalUrl: finalUrl,
         contentType: contentType,
         contentDisposition: contentDisposition,
+        contentLength: contentLength,
+        statusCode: statusCode == 0 ? 200 : statusCode,
+        sniffedHtmlBody: sniffedHtmlBody,
         isInconclusive: false,
       );
     } catch (_) {

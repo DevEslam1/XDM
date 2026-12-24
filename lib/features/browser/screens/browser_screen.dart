@@ -30,6 +30,7 @@ import '../../../core/services/redirect_guard.dart';
 import '../../../core/services/user_script_manager.dart' hide UserScript;
 import '../../../core/services/youtube_service.dart';
 import '../../../core/utils/file_opener.dart';
+import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';

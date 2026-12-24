@@ -164,6 +164,15 @@ class MediaSniffer extends ChangeNotifier {
       '.ttf',
       '.css',
       '.js',
+      '.html',
+      '.htm',
+      '.xhtml',
+      '.php',
+      '.asp',
+      '.aspx',
+      '.jsp',
+      '.json',
+      '.xml',
     ];
     if (ignoredExts.any(path.endsWith)) return true;
 
@@ -508,7 +517,7 @@ class MediaSniffer extends ChangeNotifier {
     var src = iframes[i].src;
     if (src && src.trim() !== '') {
       var lIf = src.toLowerCase();
-      if (lIf.indexOf('player.vimeo.com/video/') !== -1 || lIf.indexOf('.mp4') !== -1 || lIf.indexOf('.m3u8') !== -1 || lIf.indexOf('.mpd') !== -1) {
+      if (lIf.indexOf('.mp4') !== -1 || lIf.indexOf('.m3u8') !== -1 || lIf.indexOf('.mpd') !== -1) {
         pushSource(src, 'Embedded Media', { type: 'video' });
       }
     }
@@ -662,6 +671,16 @@ class MediaSniffer extends ChangeNotifier {
         lower.startsWith('javascript:') ||
         lower.startsWith('about:') ||
         lower.startsWith('blob:')) {
+      return;
+    }
+
+    final lowerMime = mime.toLowerCase().trim();
+    if (lowerMime.startsWith('text/html') ||
+        lowerMime.startsWith('application/xhtml+xml') ||
+        lowerMime.startsWith('application/json') ||
+        lowerMime.startsWith('text/css') ||
+        lowerMime.startsWith('text/javascript') ||
+        lowerMime.startsWith('application/javascript')) {
       return;
     }
 
