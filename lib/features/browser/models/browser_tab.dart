@@ -28,6 +28,7 @@ class BrowserTab {
   BrowserTab({
     required String id,
     InAppWebViewController? controller,
+    int? windowId,
     required String url,
     String title = '',
     bool isIncognito = false,
@@ -63,6 +64,7 @@ class BrowserTab {
         ),
         webViewState = BrowserTabWebViewState(
           controller: controller,
+          windowId: windowId,
           findController: findController,
           initialProgress: progress,
           initialLoading: isLoading,
@@ -99,6 +101,7 @@ class BrowserTab {
   // ── WebViewState Delegate Getters/Setters ─────────────────────────────────
   InAppWebViewController? get controller => webViewState.controller;
   set controller(InAppWebViewController? val) => webViewState.controller = val;
+  int? get windowId => webViewState.windowId;
 
   PullToRefreshController? get pullToRefreshController =>
       webViewState.pullToRefreshController;

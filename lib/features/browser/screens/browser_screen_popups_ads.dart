@@ -187,8 +187,10 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
     }
 
     // 2. Direct downloadable file check (APKs, ZIPs, Videos, etc.)
+    // Do NOT intercept keyword-only paths like `/download` (e.g. Google Drive's
+    // `drive.usercontent.google.com/download` virus-scan HTML confirmation page);
+    // let the page load so the second-step confirmation button can be clicked.
     if (BrowserDetector.isAutoDownloadable(url) ||
-        AdBlockerService.isLikelyDownloadUrl(url) ||
         _interceptor.shouldIntercept(tabUrl: parentTab.url, requestUrl: url)) {
       _log.info('[Browser] Intercepted downloadable file from popup: $url');
       _showInterceptionSheet(context, url);
@@ -590,17 +592,19 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
     bool isIncognito = false,
     bool switchToTab = false,
     TabOrigin origin = TabOrigin.userDirect,
+    int? windowId,
   }) {
-    if (!mounted || url.isEmpty) return;
+    if (!mounted || (url.isEmpty && windowId == null)) return;
     if (url.startsWith('magnet:') || isMagnetUrl(url)) {
       _log.info('[Browser] Intercepted magnet URL in _openInNewTab: $url');
       AddDownloadDialog.show(context, prefilledUrl: url);
       return;
     }
     final newTab = _createNewTab(
-      initialUrl: url,
+      initialUrl: url.isEmpty ? 'about:blank' : url,
       isIncognito: isIncognito,
       origin: origin,
+      windowId: windowId,
     );
     _redirectGuard.reset(newTab.id);
     _tabManager.addTab(newTab, switchToTab: switchToTab);

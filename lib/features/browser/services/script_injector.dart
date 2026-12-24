@@ -221,6 +221,7 @@ class ScriptInjector {
           _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
           _host.endsWith('friendlycaptcha.com') ||
           _host === 'accounts.google.com' || _host.endsWith('.accounts.google.com') ||
+          _host === 'drive.google.com' || _host === 'drive.usercontent.google.com' || _host === 'docs.google.com' ||
           _host === 'accounts.youtube.com' || _host === 'myaccount.google.com' ||
           _host === 'apis.google.com' || _host === 'gds.google.com' || _host === 'ogs.google.com' ||
           _host === 'login.microsoftonline.com' || _host === 'login.live.com' || _host === 'account.live.com' ||

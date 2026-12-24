@@ -270,7 +270,14 @@ class PageIntentClassifier {
     }
   }
 
-  static const Set<String> allowedSchemes = {'http', 'https', 'magnet'};
+  static const Set<String> allowedSchemes = {
+    'http',
+    'https',
+    'magnet',
+    'about',
+    'blob',
+    'data',
+  };
 
   /// Checks if URL uses a safe and whitelisted scheme (SEC-03).
   static bool isAllowedScheme(String url) {
@@ -585,6 +592,20 @@ class PageIntentClassifier {
 
     if (detected.kind == DetectedMediaKind.archive ||
         detected.kind == DetectedMediaKind.executable) {
+      // High-confidence path-based extensions (.zip, .rar, .7z, .apk, etc.)
+      // return immediately with zero network wait so the download sheet opens
+      // instantaneously instead of stalling up to 8s on HEAD/GET probes.
+      if (detected.confidence == DetectionConfidence.high) {
+        return PageClassification(
+          intent: PageIntent.directDownload,
+          action: PageAction.directDownload,
+          url: url,
+          confidence: 0.9,
+          detectedFileName: detected.suggestedFileName,
+          reason: 'Direct file URL (${detected.kind.name}, path-based)',
+          mediaKind: detected.kind,
+        );
+      }
       final check = await interceptor.verifyContentType(url, referer: referer);
       if (!check.isInconclusive) {
         if (check.isBinaryDownload) {

@@ -10,6 +10,7 @@ class BrowserTabWebViewState {
   static final _log = Logger('browser_tab_webview_state');
 
   InAppWebViewController? controller;
+  final int? windowId;
   PullToRefreshController? pullToRefreshController;
   FindInteractionController? _findInteractionController;
   bool _findControllerInitFailed = false;
@@ -36,6 +37,7 @@ class BrowserTabWebViewState {
 
   BrowserTabWebViewState({
     this.controller,
+    this.windowId,
     this.pullToRefreshController,
     FindInteractionController? findController,
     this.onFindResultReceived,

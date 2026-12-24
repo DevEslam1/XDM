@@ -274,7 +274,8 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         lowerUrl.startsWith('localhost:') ||
         lowerUrl.startsWith('localhost/') ||
         lowerUrl.startsWith('127.0.0.1') ||
-        lowerUrl.startsWith('[::1]')) {
+        lowerUrl.startsWith('[::1]') ||
+        RedirectGuard.shouldSkipHttpsUpgrade('http://$url')) {
       isExplicitLocal = true;
       url = 'http://$url';
     } else {

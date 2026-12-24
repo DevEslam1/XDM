@@ -294,6 +294,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     String? id,
     bool autoLoad = true,
     TabOrigin origin = TabOrigin.userDirect,
+    int? windowId,
   }) {
     final settings = _settings;
     var cleanInitialUrl = (initialUrl.isEmpty || initialUrl == 'about:blank')
@@ -309,12 +310,13 @@ mixin _TabsMixin on _BrowserScreenStateBase {
 
     final tab = BrowserTab(
       id: tabId,
+      windowId: windowId,
       url: cleanInitialUrl == 'about:blank' ? '' : cleanInitialUrl,
       title: cleanInitialUrl == 'about:blank'
           ? L10n.of(context, 'browser_new_tab')
           : cleanInitialUrl,
       isIncognito: isIncognito,
-      isHome: cleanInitialUrl == 'about:blank',
+      isHome: windowId == null && cleanInitialUrl == 'about:blank',
       origin: origin,
     );
 

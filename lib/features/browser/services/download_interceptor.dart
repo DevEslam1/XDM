@@ -200,8 +200,8 @@ class DownloadInterceptor {
     final existing = _dioInstance;
     if (existing != null) return existing;
     final created = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 4),
-      receiveTimeout: const Duration(seconds: 4),
+      connectTimeout: const Duration(milliseconds: 2500),
+      receiveTimeout: const Duration(milliseconds: 2500),
       followRedirects: true,
       maxRedirects: 8,
       validateStatus: (s) => true,
@@ -216,7 +216,7 @@ class DownloadInterceptor {
   Future<ContentCheckResult> verifyContentType(
     String url, {
     String? referer,
-    Duration timeout = const Duration(seconds: 4),
+    Duration timeout = const Duration(seconds: 2),
   }) async {
     final trimmed = url.trim();
     final parsedUri = Uri.tryParse(trimmed);
@@ -242,6 +242,15 @@ class DownloadInterceptor {
           origin = refUri.origin;
         }
       }
+      String cookieHeader = '';
+      try {
+        final cookies =
+            await CookieManager.instance().getCookies(url: WebUri(trimmed));
+        if (cookies.isNotEmpty) {
+          cookieHeader =
+              cookies.map((c) => '${c.name}=${c.value}').join('; ');
+        }
+      } catch (_) {}
       final headers = <String, String>{
         'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 '
             '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -249,6 +258,7 @@ class DownloadInterceptor {
             'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         if (referer != null && referer.isNotEmpty) 'Referer': referer,
         if (origin.isNotEmpty) 'Origin': origin,
+        if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
       };
 
       final dio = _dio;

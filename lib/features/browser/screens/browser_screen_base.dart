@@ -294,6 +294,7 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
     String? id,
     bool autoLoad = true,
     TabOrigin origin = TabOrigin.userDirect,
+    int? windowId,
   });
 
   void _cleanupTabState(String tabId);
@@ -303,6 +304,7 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
     bool isIncognito = false,
     bool switchToTab = false,
     TabOrigin origin = TabOrigin.userDirect,
+    int? windowId,
   });
 
   Future<void> _safeReloadTab(BrowserTab tab);

@@ -97,14 +97,6 @@ class _AdPatterns {
     'link',
     'url',
     'target',
-    'next',
-    'to',
-    'return',
-    'returnurl',
-    'return_url',
-    'id',
-    'file',
-    'fid',
   };
 
   // Ad-network hosts we should NEVER auto-follow into.
@@ -262,6 +254,7 @@ class RedirectGuard {
   Future<RedirectResult> evaluate({
     required String tabId,
     required String navigatingTo,
+    bool hasGesture = false,
   }) async {
     // FIX: Cap _tabs map size to prevent unbounded memory growth
     if (_tabs.length > 50) {
@@ -278,6 +271,14 @@ class RedirectGuard {
     if (isSensitiveAuthOrChallengeUrl(navigatingTo)) {
       st.challengeSeen = true;
       return RedirectResult.ignored;
+    }
+
+    // User-initiated link tap starts a fresh navigation chain so normal
+    // browsing (clicking >10 links or navigating A -> B -> A) is never blocked.
+    if (hasGesture) {
+      st.chain.clear();
+      st.depth = 0;
+      st.lastAutoFollow = null;
     }
 
     // If a challenge was just active on this tab, allow the post-verification
@@ -306,19 +307,24 @@ class RedirectGuard {
       );
     }
 
-    // 2) Protocol downgrade guard (HTTPS -> HTTP) (N-03).
-    if (st.chain.isNotEmpty &&
-        st.chain.any((u) => u.startsWith('https://')) &&
-        navigatingTo.startsWith('http://')) {
-      _log.warning(
-        'Insecure protocol downgrade blocked for $navigatingTo',
-      );
-      return const RedirectResult(
-        targetUrl: null,
-        strategy: 'protocol-downgrade-guard',
-        confidence: 1.0,
-        decision: RedirectDecision.block,
-      );
+    // 2) Protocol downgrade guard (HTTPS -> HTTP on the same host) (N-03).
+    if (st.chain.isNotEmpty && navigatingTo.startsWith('http://')) {
+      final navHost = Uri.tryParse(navigatingTo)?.host.toLowerCase() ?? '';
+      final downgradedSameHost = navHost.isNotEmpty &&
+          st.chain.any((u) =>
+              u.startsWith('https://') &&
+              (Uri.tryParse(u)?.host.toLowerCase() ?? '') == navHost);
+      if (downgradedSameHost) {
+        _log.warning(
+          'Insecure protocol downgrade blocked for $navigatingTo',
+        );
+        return const RedirectResult(
+          targetUrl: null,
+          strategy: 'protocol-downgrade-guard',
+          confidence: 1.0,
+          decision: RedirectDecision.block,
+        );
+      }
     }
 
     // 3) Depth cap — too many hops (max 10) usually means an ad wall or redirection loop.

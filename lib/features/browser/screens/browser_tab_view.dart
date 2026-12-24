@@ -381,11 +381,13 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                   children: [
                     RepaintBoundary(
                       child: InAppWebView(
+                        windowId: tab.windowId,
                         findInteractionController:
                             tab.findInteractionController,
-                        initialUrlRequest: tab.url.isEmpty
-                            ? null
-                            : URLRequest(url: WebUri(tab.url)),
+                        initialUrlRequest:
+                            (tab.windowId != null || tab.url.isEmpty)
+                                ? null
+                                : URLRequest(url: WebUri(tab.url)),
                         onWebViewCreated: (controller) {
                           widget.state._configureController(tab, controller);
                           widget.state._hideWebViewFingerprints(tab);
@@ -544,12 +546,60 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             );
                             return true;
                           }
+                          final isUserGesture =
+                              createWindowAction.hasGesture == true;
+                          final parentHost = tab.host;
+                          final isHostPopupAllowed = parentHost.isNotEmpty &&
+                              widget.state._sessionAllowedPopupHosts
+                                  .contains(parentHost);
+
+                          // Block known ad popup URLs while rescuing any download behind them.
+                          if (reqUrl.isNotEmpty &&
+                              reqUrl != 'about:blank' &&
+                              widget.state._adBlocker.isEnabled &&
+                              widget.state._adBlocker
+                                  .shouldBlock(reqUrl, pageUrl: tab.url)) {
+                            widget.state._handlePopupRequestForTab(
+                              tab,
+                              reqUrl,
+                              isUserGesture: isUserGesture,
+                            );
+                            return false;
+                          }
+
+                          // Direct binary file link opened in a new window -> show download sheet immediately.
+                          if (reqUrl.isNotEmpty &&
+                              reqUrl != 'about:blank' &&
+                              (reqUrl.startsWith('magnet:') ||
+                                  isMagnetUrl(reqUrl) ||
+                                  BrowserDetector.isAutoDownloadable(reqUrl))) {
+                            widget.state._handlePopupRequestForTab(
+                              tab,
+                              reqUrl,
+                              isUserGesture: isUserGesture,
+                            );
+                            return false;
+                          }
+
+                          // User-initiated new window / target="_blank" / Google Drive 2nd-step page
+                          // (including empty / about:blank / POST-driven windows): attach windowId
+                          // to a real linked tab and return true so WebView completes the handoff.
+                          if (isUserGesture || isHostPopupAllowed) {
+                            widget.state._openInNewTab(
+                              reqUrl.isEmpty ? 'about:blank' : reqUrl,
+                              isIncognito: tab.isIncognito,
+                              switchToTab: true,
+                              origin: TabOrigin.userDirect,
+                              windowId: createWindowAction.windowId,
+                            );
+                            return true;
+                          }
+
                           if (reqUrl.isNotEmpty) {
                             widget.state._handlePopupRequestForTab(
                               tab,
                               reqUrl,
-                              isUserGesture:
-                                  createWindowAction.hasGesture == true,
+                              isUserGesture: false,
                             );
                           }
                           return false;
@@ -710,6 +760,23 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                         onDownloadStartRequest:
                             (controller, downloadStartRequest) async {
                           final url = downloadStartRequest.url.toString();
+                          final lowerMime =
+                              (downloadStartRequest.mimeType ?? '')
+                                  .toLowerCase();
+                          final lowerCd =
+                              (downloadStartRequest.contentDisposition ?? '')
+                                  .toLowerCase();
+                          if ((lowerMime.contains('text/html') ||
+                                  lowerMime.contains('application/xhtml+xml')) &&
+                              !lowerCd.contains('attachment')) {
+                            widget.state._log.info(
+                                '[Browser] Loading HTML page instead of downloading: $url');
+                            await controller.loadUrl(
+                              urlRequest:
+                                  URLRequest(url: downloadStartRequest.url),
+                            );
+                            return;
+                          }
                           widget.state._log
                               .info('[Browser] onDownloadStartRequest: $url');
                           widget.state._markUrlAsDownloaded(url);
@@ -766,9 +833,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               '[Browser] WebResourceError on tab ${tab.id}: ${error.description}');
                           final errUrl = request.url.toString();
                           if (errUrl.startsWith('magnet:') ||
-                              isMagnetUrl(errUrl) ||
-                              error.description
-                                  .contains('ERR_UNKNOWN_URL_SCHEME')) {
+                              isMagnetUrl(errUrl)) {
                             widget.state._log.info(
                                 '[Browser] WebResourceError handled for magnet link: $errUrl');
                             controller.stopLoading();
@@ -986,6 +1051,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                 await widget.state._redirectGuard.evaluate(
                               tabId: tab.id,
                               navigatingTo: url,
+                              hasGesture: navigationAction.hasGesture == true,
                             );
                             if (res.decision == RedirectDecision.block) {
                               return NavigationActionPolicy.CANCEL;
@@ -1060,6 +1126,13 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
 
                           switch (classification.action) {
                             case PageAction.block:
+                              // Never silently cancel a user-tapped top-level HTTP(S) page.
+                              if (navigationAction.isForMainFrame == true &&
+                                  navigationAction.hasGesture == true &&
+                                  (url.startsWith('http://') ||
+                                      url.startsWith('https://'))) {
+                                return NavigationActionPolicy.ALLOW;
+                              }
                               AdBlockerService.instance
                                   .recordBlockedRequest(url);
                               widget.state._log
@@ -1132,6 +1205,9 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               return NavigationActionPolicy.CANCEL;
 
                             case PageAction.openSameTab:
+                              if (classification.reason?.contains('HTML') == true) {
+                                return NavigationActionPolicy.ALLOW;
+                              }
                               if (widget.state._interceptor.shouldIntercept(
                                   tabUrl: tab.url, requestUrl: url)) {
                                 widget.state.setState(() {
