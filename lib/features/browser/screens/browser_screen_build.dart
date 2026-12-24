@@ -457,8 +457,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                                       fontWeight:
                                                                           FontWeight
                                                                               .w800,
-                                                                      fontFamily:
-                                                                          'Space Grotesk',
+                                                                      fontFamily: AppTheme.fontDisplay,
                                                                     ),
                                                                   ),
                                                                 ],
@@ -628,8 +627,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                               fontWeight:
                                                                   FontWeight
                                                                       .w800,
-                                                              fontFamily:
-                                                                  'Space Grotesk',
+                                                              fontFamily: AppTheme.fontDisplay,
                                                             ),
                                                           ),
                                                         ),

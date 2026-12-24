@@ -858,7 +858,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                         color: accent,
                                         fontSize: 12,
                                         fontWeight: FontWeight.w800,
-                                        fontFamily: 'Space Grotesk',
+                                        fontFamily: AppTheme.fontDisplay,
                                       ),
                                     ),
                                   ),

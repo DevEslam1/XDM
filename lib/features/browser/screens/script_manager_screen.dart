@@ -1280,7 +1280,7 @@ class _ScriptEditorDialogState extends State<_ScriptEditorDialog> {
                     const SizedBox(width: 8),
                     FilledButton(
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(88, 44),
+                        minimumSize: const Size(88, 48),
                         backgroundColor: accent,
                         foregroundColor: AppTheme.inkOn(accent),
                         shape: RoundedRectangleBorder(

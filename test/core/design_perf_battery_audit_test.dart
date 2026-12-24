@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:dmx/core/app_theme.dart';
+import 'package:dmx/core/services/background_scheduler.dart';
 import 'package:dmx/core/services/download_journal.dart';
+import 'package:dmx/core/services/power_monitor.dart';
 import 'package:dmx/core/utils/bounded_lru_cache.dart';
 import 'package:dmx/shared/design/dmx_semantics.dart';
 // ignore: deprecated_member_use
@@ -81,6 +83,40 @@ void main() {
       expect(cache.containsKey('k'), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 35));
       expect(cache.containsKey('k'), isFalse);
+    });
+  });
+
+  group('Thermal Push & Background Scheduler Hardening', () {
+    tearDown(() {
+      PowerMonitor.setThermalStatusForTesting(ThermalStatus.none);
+      PowerMonitor.thermalThreadLimitingEnabled = true;
+      BackgroundScheduler.instance.cancelBackgroundSync();
+    });
+
+    test('PowerMonitor.applyThermalStatusString updates thermal & maxAllowedThreads immediately', () {
+      PowerMonitor.setThermalStatusForTesting(ThermalStatus.none);
+      expect(PowerMonitor.maxAllowedThreads, equals(16));
+
+      PowerMonitor.applyThermalStatusString('severe');
+      expect(PowerMonitor.thermal, equals(ThermalStatus.severe));
+      expect(PowerMonitor.maxAllowedThreads, equals(PowerMonitor.kThermalLimitedMaxThreads));
+
+      PowerMonitor.applyThermalStatusString('none');
+      expect(PowerMonitor.thermal, equals(ThermalStatus.none));
+      expect(PowerMonitor.maxAllowedThreads, equals(16));
+    });
+
+    test('BackgroundScheduler.scheduleBackgroundSync tracks and cancels pending timer cleanly', () {
+      BackgroundScheduler.instance.cancelBackgroundSync();
+      expect(BackgroundScheduler.instance.hasPendingBackgroundSync, isFalse);
+
+      BackgroundScheduler.instance.scheduleBackgroundSync(
+        delay: const Duration(minutes: 10),
+      );
+      expect(BackgroundScheduler.instance.hasPendingBackgroundSync, isTrue);
+
+      BackgroundScheduler.instance.cancelBackgroundSync();
+      expect(BackgroundScheduler.instance.hasPendingBackgroundSync, isFalse);
     });
   });
 }

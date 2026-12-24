@@ -130,7 +130,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
             (widget.isSettingUp ? 'Set Security PIN' : 'Enter PIN')
                 .toUpperCase(),
             style: TextStyle(
-              fontFamily: 'Space Grotesk',
+              fontFamily: AppTheme.fontDisplay,
               fontWeight: FontWeight.bold,
               fontSize: 14,
               letterSpacing: 1.5,
@@ -170,7 +170,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                             ? 'Enter a 4 to 6 digit PIN to secure XDM'
                             : 'Enter your Security PIN to unlock',
                         style: TextStyle(
-                          fontFamily: 'Space Grotesk',
+                          fontFamily: AppTheme.fontDisplay,
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
                           color: textClr,
@@ -193,7 +193,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                           fontSize: 22,
                           letterSpacing: 8,
                           color: textClr,
-                          fontFamily: 'Space Grotesk',
+                          fontFamily: AppTheme.fontDisplay,
                         ),
                         decoration: InputDecoration(
                           counterText: '',

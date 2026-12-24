@@ -345,7 +345,7 @@ class _PermissionRequestScreenState extends State<PermissionRequestScreen>
                       color: isDark
                           ? AppTheme.textPrimary
                           : AppTheme.lightTextPrimary,
-                      fontFamily: 'Space Grotesk',
+                      fontFamily: AppTheme.fontDisplay,
                       fontWeight: FontWeight.bold,
                       fontSize: 26,
                     ),
@@ -464,7 +464,7 @@ class _PermissionRequestScreenState extends State<PermissionRequestScreen>
                             child: Text(
                               L10n.of(context, 'permission_continue'),
                               style: const TextStyle(
-                                fontFamily: 'Space Grotesk',
+                                fontFamily: AppTheme.fontDisplay,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 16,
                               ),

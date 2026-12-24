@@ -100,7 +100,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                           .toUpperCase(),
                                       style: TextStyle(
                                         color: secClr,
-                                        fontFamily: 'Space Grotesk',
+                                        fontFamily: AppTheme.fontDisplay,
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                         letterSpacing: 0.9,
@@ -140,7 +140,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                             healthLabel.toUpperCase(),
                                             style: TextStyle(
                                               color: healthColor,
-                                              fontFamily: 'Space Grotesk',
+                                              fontFamily: AppTheme.fontDisplay,
                                               fontSize: 11,
                                               fontWeight: FontWeight.w700,
                                               letterSpacing: 0.5,
@@ -431,7 +431,7 @@ class _MetricTile extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
-                            fontFamily: 'Space Grotesk',
+                            fontFamily: AppTheme.fontDisplay,
                             color: isSelected
                                 ? color
                                 : (isZero ? mutedClr : primaryClr),
@@ -450,7 +450,7 @@ class _MetricTile extends StatelessWidget {
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0.3,
-                    fontFamily: 'Space Grotesk',
+                    fontFamily: AppTheme.fontDisplay,
                   ),
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,

@@ -338,7 +338,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   'XDM',
                   style: TextStyle(
                     color: AppTheme.textPrimary,
-                    fontFamily: 'Space Grotesk',
+                    fontFamily: AppTheme.fontDisplay,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 2.0,
                     fontSize: 16,
@@ -485,7 +485,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     Text(
                       '${_currentPage + 1}/$_pageCount',
                       style: TextStyle(
-                        fontFamily: 'Space Grotesk',
+                        fontFamily: AppTheme.fontDisplay,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: (isDark
@@ -607,7 +607,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       Text(
                         tagline,
                         style: TextStyle(
-                          fontFamily: 'Space Grotesk',
+                          fontFamily: AppTheme.fontDisplay,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.5,
@@ -1114,7 +1114,7 @@ class _SpeedometerPainter extends CustomPainter {
             text: speed.toStringAsFixed(1),
             style: TextStyle(
               color: isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
-              fontFamily: 'Space Grotesk',
+              fontFamily: AppTheme.fontDisplay,
               fontSize: 20,
               fontWeight: FontWeight.w900,
             ),
@@ -1123,7 +1123,7 @@ class _SpeedometerPainter extends CustomPainter {
             text: '\nMB/S',
             style: TextStyle(
               color: color.withValues(alpha: 0.8),
-              fontFamily: 'Space Grotesk',
+              fontFamily: AppTheme.fontDisplay,
               fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 2,
@@ -1147,7 +1147,7 @@ class _SpeedometerPainter extends CustomPainter {
         style: TextStyle(
           color: (isDark ? AppTheme.textMuted : AppTheme.lightTextMuted)
               .withValues(alpha: 0.6),
-          fontFamily: 'Space Grotesk',
+          fontFamily: AppTheme.fontDisplay,
           fontSize: 11,
           fontWeight: FontWeight.w600,
           letterSpacing: 1,
@@ -1301,7 +1301,7 @@ class _PlatformGridGraphicState extends State<_PlatformGridGraphic>
                           Text(
                             _platforms[index].label,
                             style: TextStyle(
-                              fontFamily: 'Space Grotesk',
+                              fontFamily: AppTheme.fontDisplay,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: (isDark
@@ -1472,7 +1472,7 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
                               Text(
                                 'ubuntu_24.04.iso',
                                 style: TextStyle(
-                                  fontFamily: 'Space Grotesk',
+                                  fontFamily: AppTheme.fontDisplay,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   color: isDark
@@ -1485,7 +1485,7 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
                           Text(
                             '${(dlProgress * 100).toStringAsFixed(0)}%',
                             style: TextStyle(
-                              fontFamily: 'Space Grotesk',
+                              fontFamily: AppTheme.fontDisplay,
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: color,
@@ -1513,7 +1513,7 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
                           Text(
                             '${(dlProgress * 4.7).toStringAsFixed(1)} / 4.7 GB',
                             style: TextStyle(
-                              fontFamily: 'Space Grotesk',
+                              fontFamily: AppTheme.fontDisplay,
                               fontSize: 11,
                               color: (isDark
                                       ? AppTheme.textMuted
@@ -1524,7 +1524,7 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
                           Text(
                             'ETA: ${((1 - dlProgress) * 12).toStringAsFixed(0)} min',
                             style: TextStyle(
-                              fontFamily: 'Space Grotesk',
+                              fontFamily: AppTheme.fontDisplay,
                               fontSize: 11,
                               color: (isDark
                                       ? AppTheme.textMuted
@@ -1569,7 +1569,7 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
               Text(
                 value,
                 style: TextStyle(
-                  fontFamily: 'Space Grotesk',
+                  fontFamily: AppTheme.fontDisplay,
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   color:
@@ -1582,7 +1582,7 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
           Text(
             label,
             style: TextStyle(
-              fontFamily: 'Space Grotesk',
+              fontFamily: AppTheme.fontDisplay,
               fontSize: 11,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.6,
@@ -1786,7 +1786,7 @@ class _ControlPanelGraphicState extends State<_ControlPanelGraphic>
                             Text(
                               _controls[index].label,
                               style: TextStyle(
-                                fontFamily: 'Space Grotesk',
+                                fontFamily: AppTheme.fontDisplay,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: isActive
@@ -1928,7 +1928,7 @@ class _ControlPanelGraphicState extends State<_ControlPanelGraphic>
           child: Text(
             label,
             style: TextStyle(
-              fontFamily: 'Space Grotesk',
+              fontFamily: AppTheme.fontDisplay,
               fontSize: 11,
               fontWeight: FontWeight.w500,
               color:
@@ -2120,7 +2120,7 @@ class _QuickSetupCard extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        fontFamily: 'Space Grotesk',
+        fontFamily: AppTheme.fontDisplay,
         fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 1.2,
@@ -2212,7 +2212,7 @@ class _SegmentedSelector extends StatelessWidget {
                       Text(
                         o.label,
                         style: TextStyle(
-                          fontFamily: 'Space Grotesk',
+                          fontFamily: AppTheme.fontDisplay,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: selected ? selectedInk : unselectedClr,

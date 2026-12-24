@@ -1284,7 +1284,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                 ),
                                 TextButton(
                                   style: TextButton.styleFrom(
-                                    minimumSize: const Size(48, 40),
+                                    minimumSize: const Size(48, 48),
                                     foregroundColor:
                                         AppTheme.inkOn(AppTheme.lightNeonBlue),
                                   ),
@@ -1351,7 +1351,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                 ),
                                 TextButton(
                                   style: TextButton.styleFrom(
-                                    minimumSize: const Size(48, 40),
+                                    minimumSize: const Size(48, 48),
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 8),
                                     foregroundColor: AppTheme.inkOn(
@@ -1384,7 +1384,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                 ),
                                 TextButton(
                                   style: TextButton.styleFrom(
-                                    minimumSize: const Size(48, 40),
+                                    minimumSize: const Size(48, 48),
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 8),
                                     foregroundColor: AppTheme.inkOn(

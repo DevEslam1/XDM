@@ -832,7 +832,7 @@ class _StatusChipState extends State<_StatusChip> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: color,
-                  fontFamily: 'Space Grotesk',
+                  fontFamily: AppTheme.fontDisplay,
                   fontSize: responsiveFontSize(context, 10.5),
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.15,
@@ -888,7 +888,7 @@ class _StatusChipState extends State<_StatusChip> {
                       formatLocalizedTime(context, task.scheduledAt!),
                       style: TextStyle(
                         fontSize: responsiveFontSize(context, 10),
-                        fontFamily: 'Space Grotesk',
+                        fontFamily: AppTheme.fontDisplay,
                         color: isDark
                             ? AppTheme.neonAmber
                             : AppTheme.lightNeonAmber,
@@ -999,7 +999,7 @@ class _TelemetryStrip extends StatelessWidget {
         style: TextStyle(
           fontSize: responsiveFontSize(context, 9.5),
           fontWeight: FontWeight.w700,
-          fontFamily: 'Space Grotesk',
+          fontFamily: AppTheme.fontDisplay,
           letterSpacing: 0.4,
           color: badgeClr,
         ),
@@ -3740,7 +3740,7 @@ void _showUpdateLinkDialog(
           onPressed: () => Navigator.pop(dialogCtx),
           child: Text(
             L10n.of(dialogCtx, 'cancel_btn'),
-            style: const TextStyle(fontFamily: 'Space Grotesk'),
+            style: const TextStyle(fontFamily: AppTheme.fontDisplay),
           ),
         ),
         const SizedBox(width: 8),

@@ -298,7 +298,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               fontWeight: FontWeight.bold,
               letterSpacing: 2.0,
               fontSize: 14,
-              fontFamily: 'Space Grotesk',
+              fontFamily: AppTheme.fontDisplay,
               color: isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
             ),
           ),
@@ -393,7 +393,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                               ? AppTheme.textPrimary
                               : AppTheme.lightTextPrimary,
                           fontSize: 14,
-                          fontFamily: 'Inter',
+                          fontFamily: AppTheme.fontBody,
                         ),
                         decoration: InputDecoration(
                           isDense: true,
@@ -484,14 +484,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                                                     _selectedCategoryIndex]
                                                 .color,
                                             fontWeight: FontWeight.bold,
-                                            fontFamily: 'Space Grotesk',
+                                            fontFamily: AppTheme.fontDisplay,
                                             fontSize: 12,
                                           ),
                                           unselectedLabelTextStyle: TextStyle(
                                             color: isDark
                                                 ? AppTheme.textMuted
                                                 : AppTheme.lightTextMuted,
-                                            fontFamily: 'Inter',
+                                            fontFamily: AppTheme.fontBody,
                                             fontSize: 11,
                                           ),
                                           destinations: categories
@@ -612,8 +612,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                                           ? AppTheme.inkOn(
                                                               cat.color)
                                                           : cat.color,
-                                                      fontFamily:
-                                                          'Space Grotesk',
+                                                      fontFamily: AppTheme.fontDisplay,
                                                       fontSize: 13,
                                                       fontWeight: selected
                                                           ? FontWeight.bold

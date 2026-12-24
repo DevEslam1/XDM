@@ -263,7 +263,7 @@ class _JsCssInjectorDialogState extends State<_JsCssInjectorDialog> {
                     : AppTheme.lightTextSecondary),
             fontWeight: FontWeight.bold,
             fontSize: 12,
-            fontFamily: 'Space Grotesk',
+            fontFamily: AppTheme.fontDisplay,
           ),
         ),
       ),

@@ -243,7 +243,7 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,
                                             letterSpacing: 0.3,
-                                            fontFamily: 'Space Grotesk',
+                                            fontFamily: AppTheme.fontDisplay,
                                           ),
                                         ),
                                       ),

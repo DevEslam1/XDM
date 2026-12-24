@@ -1410,7 +1410,7 @@ class _BandwidthStepButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return OutlinedButton(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 40),
+        minimumSize: const Size(0, 48),
         foregroundColor: accentColor,
         disabledForegroundColor: AppTheme.disabledText(isDark),
         side: BorderSide(
@@ -1775,7 +1775,7 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
                       ),
                     ),
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 42),
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       side: BorderSide(
                         color: amberClr.withValues(alpha: isDark ? 0.34 : 0.28),
@@ -1812,7 +1812,7 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
                       ),
                     ),
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 42),
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       side: BorderSide(
                         color: blueClr.withValues(alpha: isDark ? 0.34 : 0.28),
@@ -1851,7 +1851,7 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
                       ),
                     ),
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 42),
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       side: BorderSide(
                         color: cyanClr.withValues(alpha: isDark ? 0.34 : 0.28),

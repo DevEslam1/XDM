@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
 import '../../features/downloads/models/download_task.dart';
+import 'ios_background_service.dart';
 import 'logging_service.dart';
 
 final _log = LoggingService.logger('IosBackgroundCapability');
@@ -16,10 +19,9 @@ abstract class BackgroundDownloadService {
   Stream<Map<String, dynamic>> progressStream();
 }
 
-/// // P0-5: Implementation of iOS background download capability contract.
+/// Implementation of iOS background download capability contract, aligned with
+/// [IosBackgroundService] and native `IosBackgroundDownloadHandler.swift`.
 class IosBackgroundCapability implements BackgroundDownloadService {
-  static const MethodChannel _channel =
-      MethodChannel('com.dmx.app/background_download');
   static const EventChannel _eventChannel =
       EventChannel('com.dmx.app/background_download_events');
 
@@ -27,56 +29,52 @@ class IosBackgroundCapability implements BackgroundDownloadService {
       IosBackgroundCapability._internal();
   IosBackgroundCapability._internal();
 
-  bool? _isSupportedCache;
+  final Map<String, ({String url, String destinationPath})> _taskMeta = {};
 
   @override
   Future<bool> isSupported() async {
-    if (kIsWeb || !Platform.isIOS) return false;
-    if (_isSupportedCache != null) return _isSupportedCache!;
-
-    try {
-      final bool supported =
-          await _channel.invokeMethod<bool>('isBackgroundSupported') ?? false;
-      _isSupportedCache = supported;
-      return supported;
-    } on MissingPluginException {
-      _log.info(
-          'P0-5: Native iOS background download plugin missing; feature disabled');
-      _isSupportedCache = false;
-      return false;
-    } catch (e) {
-      _log.warning('P0-5: Error checking iOS background support: $e');
-      _isSupportedCache = false;
-      return false;
-    }
+    return !kIsWeb && Platform.isIOS;
   }
 
   @override
   Future<void> start(DownloadTask task) async {
     if (!await isSupported()) {
       _log.warning(
-          'P0-5: iOS background download not supported on this device/configuration');
+        'iOS background download not supported on this platform',
+      );
       return;
     }
-    await _channel.invokeMethod('start', task.toMap());
+    final taskId = task.id.toString();
+    _taskMeta[taskId] = (url: task.url, destinationPath: task.savePath);
+    await IosBackgroundService.startNativeDownload(
+      taskId: taskId,
+      url: task.url,
+      destinationPath: task.savePath,
+    );
   }
 
   @override
   Future<void> pause(String taskId) async {
     if (!await isSupported()) return;
-    await _channel.invokeMethod('pause', {'taskId': taskId});
+    await IosBackgroundService.pauseNativeDownload(taskId);
   }
 
   @override
   Future<void> resume(String taskId) async {
     if (!await isSupported()) return;
-    await _channel.invokeMethod('resume', {'taskId': taskId});
+    final meta = _taskMeta[taskId];
+    await IosBackgroundService.resumeNativeDownload(
+      taskId: taskId,
+      url: meta?.url ?? '',
+      destinationPath: meta?.destinationPath ?? '',
+    );
   }
 
   @override
   Future<void> cancel(String taskId) async {
+    _taskMeta.remove(taskId);
     if (!await isSupported()) return;
-    await _channel.invokeMethod('cancel', {'taskId': taskId});
+    await IosBackgroundService.cancelNativeDownload(taskId);
   }
 
   @override
@@ -88,7 +86,8 @@ class IosBackgroundCapability implements BackgroundDownloadService {
           .map((event) => Map<String, dynamic>.from(event as Map));
     } catch (e) {
       _log.warning(
-          'P0-5: Error subscribing to iOS background progress stream: $e');
+        'Error subscribing to iOS background progress stream: $e',
+      );
       return const Stream.empty();
     }
   }

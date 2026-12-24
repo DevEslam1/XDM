@@ -205,7 +205,7 @@ class _SnifferRadarCard extends StatelessWidget {
                                   ? 'كاشف الملفات (Sniffer)'
                                   : 'Stream sniffer',
                               style: TextStyle(
-                                fontFamily: 'Space Grotesk',
+                                fontFamily: AppTheme.fontDisplay,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                                 letterSpacing: 0.3,
@@ -229,7 +229,7 @@ class _SnifferRadarCard extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontFamily: 'Space Grotesk',
+                                      fontFamily: AppTheme.fontDisplay,
                                       fontWeight: FontWeight.w800,
                                       color: isDark
                                           ? AppTheme.textPrimary
@@ -247,7 +247,7 @@ class _SnifferRadarCard extends StatelessWidget {
                                   ? 'يكتشف روابط التحميل المباشرة والوسائط تلقائياً'
                                   : 'Sniffs media files and documents dynamically',
                               style: TextStyle(
-                                fontFamily: 'Inter',
+                                fontFamily: AppTheme.fontBody,
                                 color: isDark
                                     ? AppTheme.textMuted
                                     : AppTheme.lightTextMuted,
@@ -398,7 +398,7 @@ class _SignalFabState extends State<_SignalFab>
                 style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.8,
-                    fontFamily: 'Space Grotesk',
+                    fontFamily: AppTheme.fontDisplay,
                     fontSize: 12)),
           ),
         ),

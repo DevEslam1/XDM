@@ -69,7 +69,7 @@ abstract final class BackupHelper {
                     fontWeight: FontWeight.w800,
                     fontSize: 16.0,
                     letterSpacing: 1.1,
-                    fontFamily: 'Space Grotesk',
+                    fontFamily: AppTheme.fontDisplay,
                   ),
                 ),
               ),
@@ -93,7 +93,7 @@ abstract final class BackupHelper {
                       : AppTheme.lightTextSecondary,
                   fontSize: 14.0,
                   height: 1.45,
-                  fontFamily: 'Inter',
+                  fontFamily: AppTheme.fontBody,
                 ),
               ),
               const SizedBox(height: 14),
@@ -114,7 +114,7 @@ abstract final class BackupHelper {
                         ? AppTheme.textPrimary
                         : AppTheme.lightTextPrimary,
                     fontSize: 12.5,
-                    fontFamily: 'Inter',
+                    fontFamily: AppTheme.fontBody,
                   ),
                   decoration: InputDecoration(
                     border: InputBorder.none,
@@ -125,7 +125,7 @@ abstract final class BackupHelper {
                       color:
                           isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
                       fontSize: 12,
-                      fontFamily: 'Inter',
+                      fontFamily: AppTheme.fontBody,
                     ),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -152,7 +152,7 @@ abstract final class BackupHelper {
                 isRtl ? 'إلغاء' : 'CANCEL',
                 style: const TextStyle(
                   fontSize: 12,
-                  fontFamily: 'Space Grotesk',
+                  fontFamily: AppTheme.fontDisplay,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -176,7 +176,7 @@ abstract final class BackupHelper {
                     : (isRtl ? 'فك التشفير' : 'DECRYPT'),
                 style: const TextStyle(
                   fontSize: 12,
-                  fontFamily: 'Space Grotesk',
+                  fontFamily: AppTheme.fontDisplay,
                   fontWeight: FontWeight.w700,
                 ),
               ),

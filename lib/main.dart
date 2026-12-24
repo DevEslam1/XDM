@@ -932,7 +932,7 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                     const Text(
                       'APPLICATION ERROR',
                       style: TextStyle(
-                        fontFamily: 'Space Grotesk',
+                        fontFamily: AppTheme.fontDisplay,
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 1.5,
@@ -948,7 +948,7 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                       maxLines: 4,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontFamily: 'Inter',
+                        fontFamily: AppTheme.fontBody,
                         fontSize: 12,
                         color: AppTheme.textSecondary,
                         height: 1.4,
@@ -983,7 +983,7 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                               ),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               textStyle: const TextStyle(
-                                fontFamily: 'Space Grotesk',
+                                fontFamily: AppTheme.fontDisplay,
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1013,7 +1013,7 @@ class _AppErrorBoundaryWidgetState extends State<_AppErrorBoundaryWidget> {
                               ),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               textStyle: const TextStyle(
-                                fontFamily: 'Space Grotesk',
+                                fontFamily: AppTheme.fontDisplay,
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),

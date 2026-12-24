@@ -3088,24 +3088,36 @@ class HttpTransferJob {
               message: 'Empty response body.',
             );
           }
+          final writeBuf = BytesBuilder(copy: false);
+          const kSingleStreamFlushBytes = 256 * 1024;
+          Future<void> flushWriteBuf() async {
+            if (writeBuf.isEmpty) return;
+            final streamRaf = raf;
+            if (streamRaf == null) return;
+            final buffered = writeBuf.takeBytes();
+            try {
+              await _streamRafLock
+                  .synchronized(() => streamRaf.writeFrom(buffered));
+            } on FileSystemException catch (writeErr) {
+              rafFaulted = true;
+              // F23: the raw raf write bypasses the writer's ENOSPC
+              // mapping — surface disk-full as InsufficientStorageException
+              // instead of a generic FileSystemException.
+              final diskFull =
+                  PositionalFileWriter.mapDiskFullError(writeErr);
+              if (diskFull != null) throw diskFull;
+              rethrow;
+            }
+          }
+
           try {
             await for (final piece in stream) {
               _throwIfCancelled();
               _throwIfPersistenceFailed();
               await _throttlePiece(governor, piece.length);
-              try {
-                final streamRaf = raf;
-                await _streamRafLock
-                    .synchronized(() => streamRaf.writeFrom(piece));
-              } on FileSystemException catch (writeErr) {
-                rafFaulted = true;
-                // F23: the raw raf write bypasses the writer's ENOSPC
-                // mapping — surface disk-full as InsufficientStorageException
-                // instead of a generic FileSystemException.
-                final diskFull =
-                    PositionalFileWriter.mapDiskFullError(writeErr);
-                if (diskFull != null) throw diskFull;
-                rethrow;
+              writeBuf.add(piece);
+              if (writeBuf.length >= kSingleStreamFlushBytes) {
+                await flushWriteBuf();
               }
               chunk.downloaded += piece.length;
               final h0 = _chunkHashers[0] ??= IncrementalSha256();
@@ -3114,6 +3126,7 @@ class HttpTransferJob {
               await _throttledSaveAndReport(
                 null,
                 preSaveFlush: () async {
+                  await flushWriteBuf();
                   final streamRaf = raf;
                   if (streamRaf != null) {
                     await _streamRafLock.synchronized(() => streamRaf.flush());
@@ -3126,6 +3139,10 @@ class HttpTransferJob {
               rethrow;
             }
             rethrow;
+          } finally {
+            if (!rafFaulted && writeBuf.isNotEmpty) {
+              await flushWriteBuf();
+            }
           }
 
           try {

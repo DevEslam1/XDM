@@ -91,7 +91,7 @@ Future<void> showUpdateInfoDialog(
                 L10n.of(dialogCtx, 'btn_later'),
                 style: TextStyle(
                   color: isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-                  fontFamily: 'Space Grotesk',
+                  fontFamily: AppTheme.fontDisplay,
                 ),
               ),
             ),

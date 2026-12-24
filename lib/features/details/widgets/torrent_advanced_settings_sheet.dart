@@ -339,7 +339,7 @@ class _TorrentAdvancedSettingsSheetState
                         ),
                       ),
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 44),
+                        minimumSize: const Size(0, 48),
                         backgroundColor: cyan,
                         foregroundColor: AppTheme.inkOn(cyan),
                         elevation: 0,
@@ -585,7 +585,7 @@ class _TorrentAdvancedSettingsSheetState
                       ),
                     ),
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 46),
+                      minimumSize: const Size(0, 48),
                       backgroundColor: amber,
                       foregroundColor: AppTheme.inkOn(amber),
                       elevation: 0,
@@ -697,7 +697,7 @@ class _TorrentAdvancedSettingsSheetState
                       ),
                     ),
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 46),
+                      minimumSize: const Size(0, 48),
                       backgroundColor: green,
                       foregroundColor: AppTheme.inkOn(green),
                       elevation: 0,

@@ -366,7 +366,7 @@ class _StatusFilterPills extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: fgColor,
-                      fontFamily: 'Space Grotesk',
+                      fontFamily: AppTheme.fontDisplay,
                       fontSize: responsiveFontSize(context, 11.5),
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                       letterSpacing: 0.2,
@@ -388,7 +388,7 @@ class _StatusFilterPills extends StatelessWidget {
                       '$count',
                       style: TextStyle(
                         color: badgeFg,
-                        fontFamily: 'Space Grotesk',
+                        fontFamily: AppTheme.fontDisplay,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -459,7 +459,7 @@ class _CategoryChip extends StatelessWidget {
                 color: color,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                fontFamily: 'Space Grotesk',
+                fontFamily: AppTheme.fontDisplay,
                 letterSpacing: 0.2,
               ),
             ),

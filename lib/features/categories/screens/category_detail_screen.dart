@@ -331,7 +331,7 @@ class _SummaryCard extends StatelessWidget {
                         color: textClr,
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
-                        fontFamily: 'Space Grotesk',
+                        fontFamily: AppTheme.fontDisplay,
                       ),
                     ),
                     const SizedBox(height: 4),

@@ -120,7 +120,7 @@ class _DmxAppIconState extends State<DmxAppIcon>
                     return Text(
                       'X',
                       style: TextStyle(
-                        fontFamily: 'Space Grotesk',
+                        fontFamily: AppTheme.fontDisplay,
                         fontSize: widget.size * 0.46,
                         fontWeight: FontWeight.bold,
                         color: accentClr,

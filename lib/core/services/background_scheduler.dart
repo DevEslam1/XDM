@@ -12,8 +12,12 @@ class BackgroundScheduler {
   static final _log = LoggingService.logger('BackgroundScheduler');
 
   Timer? _masterTimer;
+  Timer? _syncTimer;
   final Map<String, _ScheduledTask> _tasks = {};
   bool _isActive = false;
+
+  @visibleForTesting
+  bool get hasPendingBackgroundSync => _syncTimer?.isActive ?? false;
 
   bool get isActive => _isActive;
   int get taskCount => _tasks.length;
@@ -40,12 +44,20 @@ class BackgroundScheduler {
     _scheduleNextTick();
   }
 
-  /// Schedules a deferred background synchronization job.
+  /// Schedules a deferred background synchronization job, replacing any prior pending timer.
   void scheduleBackgroundSync({Duration delay = const Duration(minutes: 15)}) {
+    _syncTimer?.cancel();
     _log.info('Scheduling background sync in ${delay.inMinutes} minutes');
-    Timer(delay, () {
+    _syncTimer = Timer(delay, () {
+      _syncTimer = null;
       DownloadEngine.markBackground();
     });
+  }
+
+  /// Cancels any pending deferred background synchronization timer.
+  void cancelBackgroundSync() {
+    _syncTimer?.cancel();
+    _syncTimer = null;
   }
 
   void _scheduleNextTick() {
@@ -82,10 +94,12 @@ class BackgroundScheduler {
     _masterTimer = Timer(minDelay, () => _tick());
   }
 
-  /// Stops the master tick timer.
+  /// Stops the master tick timer and cancels any pending background sync timer.
   void stopTimer() {
     _masterTimer?.cancel();
     _masterTimer = null;
+    _syncTimer?.cancel();
+    _syncTimer = null;
     _isActive = false;
   }
 

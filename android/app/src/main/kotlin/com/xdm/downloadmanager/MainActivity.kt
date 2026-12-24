@@ -40,6 +40,8 @@ class MainActivity : FlutterActivity() {
 
     private var widgetBridgeChannel: MethodChannel? = null
     private var powerChannel: MethodChannel? = null
+    private var thermalChannel: MethodChannel? = null
+    private var thermalListener: Any? = null
     private val pendingDeepLinks = ArrayDeque<String>()
     private var isForwardingDeepLink = false
     private var isScreenReceiverRegistered = false
@@ -67,6 +69,17 @@ class MainActivity : FlutterActivity() {
                 isScreenReceiverRegistered = false
             }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (thermalListener as? PowerManager.OnThermalStatusChangedListener)?.let { listener ->
+                try {
+                    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    pm?.removeThermalStatusListener(listener)
+                } catch (_: Exception) {}
+            }
+        }
+        thermalListener = null
+        thermalChannel?.setMethodCallHandler(null)
+        thermalChannel = null
         powerChannel?.setMethodCallHandler(null)
         powerChannel = null
         widgetBridgeChannel?.setMethodCallHandler(null)
@@ -417,17 +430,37 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.dmx.app/thermal").setMethodCallHandler { call, result ->
+        val tChan = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.dmx.app/thermal")
+        thermalChannel = tChan
+        val mapThermalStatus: (Int) -> String = { rawStatus ->
+            when (rawStatus) {
+                PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
+                PowerManager.THERMAL_STATUS_SEVERE -> "severe"
+                PowerManager.THERMAL_STATUS_CRITICAL,
+                PowerManager.THERMAL_STATUS_EMERGENCY,
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> "critical"
+                PowerManager.THERMAL_STATUS_LIGHT -> "fair"
+                else -> "none"
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener == null) {
+            try {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                    val mapped = mapThermalStatus(status)
+                    mainHandler.post {
+                        thermalChannel?.invokeMethod("onThermalStatusChanged", mapped)
+                    }
+                }
+                pm?.addThermalStatusListener(listener)
+                thermalListener = listener
+            } catch (_: Exception) {}
+        }
+        tChan.setMethodCallHandler { call, result ->
             if (call.method == "getThermalStatus") {
                 val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
                 val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    when (pm.currentThermalStatus) {
-                        PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
-                        PowerManager.THERMAL_STATUS_SEVERE -> "severe"
-                        PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
-                        PowerManager.THERMAL_STATUS_LIGHT -> "fair"
-                        else -> "none"
-                    }
+                    mapThermalStatus(pm.currentThermalStatus)
                 } else "none"
                 result.success(status)
             } else {

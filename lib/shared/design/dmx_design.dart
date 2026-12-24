@@ -445,7 +445,7 @@ class DmxConfirmDialog extends StatelessWidget {
       content: Text(
         message,
         style: TextStyle(
-          fontFamily: 'Inter',
+          fontFamily: AppTheme.fontBody,
           fontSize: 13,
           color: isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary,
         ),
@@ -455,7 +455,7 @@ class DmxConfirmDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(false),
           child: Text(
             cancelLabel ?? L10n.of(context, 'cancel'),
-            style: TextStyle(color: mutedClr, fontFamily: 'Space Grotesk'),
+            style: TextStyle(color: mutedClr, fontFamily: AppTheme.fontDisplay),
           ),
         ),
         const SizedBox(width: 8),
@@ -691,7 +691,7 @@ class DmxTextField extends StatelessWidget {
               style: TextStyle(
                 color: textClr,
                 fontSize: 13,
-                fontFamily: 'Inter',
+                fontFamily: AppTheme.fontBody,
               ),
               onChanged: onChanged,
               decoration: InputDecoration(
@@ -908,7 +908,7 @@ Future<String?> showMediaChoiceDialog(
           onPressed: () => Navigator.of(ctx).pop('single'),
           child: Text(
             L10n.of(context, 'media_choice_single'),
-            style: const TextStyle(fontFamily: 'Space Grotesk'),
+            style: const TextStyle(fontFamily: AppTheme.fontDisplay),
           ),
         ),
         const SizedBox(width: 8),

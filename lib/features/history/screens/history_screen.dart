@@ -200,7 +200,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                   style: TextStyle(
                                     color: textClr,
                                     fontSize: 13,
-                                    fontFamily: 'Inter',
+                                    fontFamily: AppTheme.fontBody,
                                   ),
                                   decoration: InputDecoration(
                                     isDense: true,

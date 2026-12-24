@@ -545,7 +545,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
                         ? 'ملاحظة: تنزيلات HTTP/HTTPS العادية لا تمر عبر SOCKS5 — يُستخدم للتورنت فقط.'
                         : 'Note: regular HTTP/HTTPS downloads do not route through SOCKS5 — it is applied to torrents only.',
                     style: TextStyle(
-                      fontFamily: 'Inter',
+                      fontFamily: AppTheme.fontBody,
                       fontSize: 11,
                       height: 1.3,
                       color:
@@ -752,7 +752,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
                   title: Text(
                     L10n.of(context, 'settings_adblock_rules'),
                     style: TextStyle(
-                      fontFamily: 'Space Grotesk',
+                      fontFamily: AppTheme.fontDisplay,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: isDark
@@ -764,7 +764,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
                     '${AdBlockerService.instance.ruleCount} ${isRtl ? 'قاعدة نشطة محملة' : 'active blocklist rules loaded'}'
                     '${_lastAdblockUpdateTime != null ? '\n${isRtl ? 'آخر تحديث:' : 'Last updated:'} ${_lastAdblockUpdateTime!.toLocal().toString().split('.')[0]}' : ''}',
                     style: TextStyle(
-                      fontFamily: 'Space Grotesk',
+                      fontFamily: AppTheme.fontDisplay,
                       fontSize: 12,
                       color: isDark
                           ? AppTheme.textSecondary

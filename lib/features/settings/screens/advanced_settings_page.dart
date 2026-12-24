@@ -851,7 +851,7 @@ class _DeveloperAboutCard extends StatelessWidget {
                 style: TextStyle(
                   color:
                       isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
-                  fontFamily: 'Space Grotesk',
+                  fontFamily: AppTheme.fontDisplay,
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
                 ),
@@ -863,7 +863,7 @@ class _DeveloperAboutCard extends StatelessWidget {
             'Version 3.0.0+1 • Cross-Platform Engine',
             style: TextStyle(
               color: isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-              fontFamily: 'Inter',
+              fontFamily: AppTheme.fontBody,
               fontSize: 11,
             ),
           ),

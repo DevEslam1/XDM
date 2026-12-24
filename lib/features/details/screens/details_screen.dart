@@ -244,7 +244,7 @@ class _DetailsScreenState extends State<DetailsScreen>
                     ),
                   ),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(120, 44),
+                    minimumSize: const Size(120, 48),
                     foregroundColor: AppTheme.textPrimaryOf(isDark),
                     side: BorderSide(
                       color: AppTheme.hairlineBorder(

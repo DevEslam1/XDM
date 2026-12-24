@@ -929,20 +929,19 @@ class _RailItem extends StatelessWidget {
                   const SizedBox(height: 4),
                   SizedBox(
                     width: double.infinity,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontFamily: AppTheme.fontDisplay,
-                          color: color,
-                          fontSize: 11,
-                          fontWeight:
-                              isSelected ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontFamily: AppTheme.fontDisplay,
+                        color: color,
+                        fontSize: 11,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w500,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
+                      textAlign: TextAlign.center,
                     ),
                   ),
                 ],

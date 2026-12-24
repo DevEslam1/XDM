@@ -130,13 +130,13 @@ class PowerMonitor {
 
   /// Thermal and battery-aware thread limiter.
   static int get maxAllowedThreads {
-    if (batterySaverMode == BatterySaverMode.aggressive) {
-      return 1;
-    }
     if (thermalThreadLimitingEnabled &&
         (_thermal == ThermalStatus.severe ||
             _thermal == ThermalStatus.critical)) {
       return kThermalLimitedMaxThreads;
+    }
+    if (batterySaverMode == BatterySaverMode.aggressive) {
+      return 1;
     }
     return 16;
   }
@@ -251,8 +251,34 @@ class PowerMonitor {
     } catch (e) {
       _log.warning('[Power] Battery listener init failed: $e');
     }
+    try {
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'onThermalStatusChanged') {
+          final status = call.arguments as String?;
+          if (status != null) {
+            applyThermalStatusString(status);
+          }
+        }
+      });
+    } catch (e) {
+      _log.warning('[Power] Thermal push listener init failed: $e');
+    }
     await _pollThermalOnce();
     _startThermalTimer();
+  }
+
+  /// Applies a platform thermal status string immediately (used by Android 10+
+  /// PowerManager.OnThermalStatusChangedListener push callbacks and tests).
+  static void applyThermalStatusString(String status) {
+    final next = ThermalStatus.values.firstWhere(
+      (t) => t.name == status,
+      orElse: () => ThermalStatus.none,
+    );
+    if (next == _thermal) return;
+    _thermal = next;
+    _notifyThrottleFactor();
+    _startThermalTimer();
+    _log.info('[Power] Thermal push update: $_thermal');
   }
 
   static Future<void> _pollThermalOnce() async {

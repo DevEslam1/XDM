@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import '../logging_service.dart';
+import '../power_monitor.dart';
 import '../tick_manager.dart';
 
 part 'app_database.g.dart';
@@ -445,6 +446,9 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e, {this.stateCriticalSynchronous = false})
       : dbPath = null;
 
+  /// Minimum WAL size in bytes before checkpointing while backgrounded/screen-off.
+  static const int _kBackgroundWalCheckpointMinBytes = 2 * 1024 * 1024;
+
   /// Starts a periodic WAL checkpointer running every [interval] (defaults to 5m).
   void startPeriodicWalCheckpointer(
       {Duration interval = const Duration(minutes: 5)}) {
@@ -456,11 +460,15 @@ class AppDatabase extends _$AppDatabase {
       priority: TickPriority.normal,
       callback: (_) async {
         try {
-          final walSize = getWalFileSize();
-          if (walSize > 0) {
-            _dbLog.fine(
-                'Periodic checkpoint check: current WAL size is ${walSize}B');
+          final walSize = await getWalFileSizeAsync();
+          if (walSize == 0) return;
+          final isBackground =
+              PowerMonitor.screenOff || !PowerMonitor.isAppForegrounded;
+          if (isBackground && walSize < _kBackgroundWalCheckpointMinBytes) {
+            return;
           }
+          _dbLog.fine(
+              'Periodic checkpoint check: current WAL size is ${walSize}B');
           await checkpointWal();
         } catch (e, st) {
           _dbLog.warning('Periodic WAL checkpoint error: $e', e, st);
@@ -476,7 +484,7 @@ class AppDatabase extends _$AppDatabase {
     TickManager.instance.unregisterTick('sqlite_wal_checkpointer');
   }
 
-  /// Returns current size in bytes of the SQLite WAL file.
+  /// Returns current size in bytes of the SQLite WAL file (sync, backwards-compatible).
   int getWalFileSize() {
     if (dbPath == null) return 0;
     try {
@@ -487,9 +495,20 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Async version of [getWalFileSize] to avoid blocking the UI isolate.
+  Future<int> getWalFileSizeAsync() async {
+    if (dbPath == null) return 0;
+    try {
+      final walFile = File('$dbPath-wal');
+      return await walFile.exists() ? await walFile.length() : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// Checkpoints the WAL file back into the main database file.
   Future<int> checkpointWal({bool truncate = true}) async {
-    final beforeSize = getWalFileSize();
+    final beforeSize = await getWalFileSizeAsync();
     if (beforeSize == 0 && truncate) {
       return 0;
     }
@@ -498,7 +517,7 @@ class AppDatabase extends _$AppDatabase {
       final result = await customSelect('PRAGMA wal_checkpoint($mode);')
           .get()
           .timeout(const Duration(seconds: 3));
-      final afterSize = getWalFileSize();
+      final afterSize = await getWalFileSizeAsync();
       if (beforeSize > 0 || afterSize > 0) {
         _dbLog.info(
             'WAL checkpoint ($mode) completed. Size: ${beforeSize}B -> ${afterSize}B');

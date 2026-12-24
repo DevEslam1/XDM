@@ -158,7 +158,7 @@ class SwitchTile extends StatelessWidget {
               style: TextStyle(
                 color:
                     isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
-                fontFamily: 'Space Grotesk',
+                fontFamily: AppTheme.fontDisplay,
                 fontSize: 13.0,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.2,
@@ -197,7 +197,7 @@ class SwitchTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-            fontFamily: 'Inter',
+            fontFamily: AppTheme.fontBody,
             fontSize: 11.0,
             height: 1.25,
             fontWeight: FontWeight.w400,
@@ -293,7 +293,7 @@ class SliderTile extends StatelessWidget {
                           color: isDark
                               ? AppTheme.textPrimary
                               : AppTheme.lightTextPrimary,
-                          fontFamily: 'Space Grotesk',
+                          fontFamily: AppTheme.fontDisplay,
                           fontSize: 13.0,
                           fontWeight: FontWeight.w700,
                         ),
@@ -311,7 +311,7 @@ class SliderTile extends StatelessWidget {
                             color: isDark
                                 ? AppTheme.textMuted
                                 : AppTheme.lightTextMuted,
-                            fontFamily: 'Inter',
+                            fontFamily: AppTheme.fontBody,
                             fontSize: 11.0,
                           ),
                         ),
@@ -339,7 +339,7 @@ class SliderTile extends StatelessWidget {
                     badgeText,
                     style: TextStyle(
                       color: accentColor,
-                      fontFamily: 'Space Grotesk',
+                      fontFamily: AppTheme.fontDisplay,
                       fontSize: 11.0,
                       fontWeight: FontWeight.bold,
                     ),
@@ -447,7 +447,7 @@ class DropdownTile<T> extends StatelessWidget {
                           color: isDark
                               ? AppTheme.textPrimary
                               : AppTheme.lightTextPrimary,
-                          fontFamily: 'Space Grotesk',
+                          fontFamily: AppTheme.fontDisplay,
                           fontSize: 13.0,
                           fontWeight: FontWeight.w700,
                         ),
@@ -471,7 +471,7 @@ class DropdownTile<T> extends StatelessWidget {
                   style: TextStyle(
                     color:
                         isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-                    fontFamily: 'Inter',
+                    fontFamily: AppTheme.fontBody,
                     fontSize: 11.0,
                     height: 1.2,
                     fontWeight: FontWeight.w400,
@@ -538,7 +538,7 @@ class DropdownTile<T> extends StatelessWidget {
                     ),
                     style: TextStyle(
                       color: accentColor,
-                      fontFamily: 'Space Grotesk',
+                      fontFamily: AppTheme.fontDisplay,
                       fontSize: 11.0,
                       fontWeight: FontWeight.w700,
                     ),
@@ -555,7 +555,7 @@ class DropdownTile<T> extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: accentColor,
-                              fontFamily: 'Space Grotesk',
+                              fontFamily: AppTheme.fontDisplay,
                               fontSize: 11.0,
                               fontWeight: FontWeight.w700,
                             ),
@@ -595,7 +595,7 @@ class DropdownTile<T> extends StatelessWidget {
                                         : (isDark
                                             ? AppTheme.textPrimary
                                             : AppTheme.lightTextPrimary),
-                                    fontFamily: 'Space Grotesk',
+                                    fontFamily: AppTheme.fontDisplay,
                                     fontWeight: isSelected
                                         ? FontWeight.w700
                                         : FontWeight.w500,
@@ -677,7 +677,7 @@ class TextFieldTile extends StatelessWidget {
                     color: isDark
                         ? AppTheme.textPrimary
                         : AppTheme.lightTextPrimary,
-                    fontFamily: 'Space Grotesk',
+                    fontFamily: AppTheme.fontDisplay,
                     fontSize: 13.0,
                     fontWeight: FontWeight.w700,
                   ),
@@ -690,7 +690,7 @@ class TextFieldTile extends StatelessWidget {
                   style: TextStyle(
                     color:
                         isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-                    fontFamily: 'Inter',
+                    fontFamily: AppTheme.fontBody,
                     fontSize: 11.0,
                     height: 1.2,
                   ),
@@ -722,7 +722,7 @@ class TextFieldTile extends StatelessWidget {
                 style: TextStyle(
                   color:
                       isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
-                  fontFamily: 'Inter',
+                  fontFamily: AppTheme.fontBody,
                   fontSize: 12,
                 ),
                 decoration: InputDecoration(
@@ -732,7 +732,7 @@ class TextFieldTile extends StatelessWidget {
                   hintStyle: TextStyle(
                     color:
                         isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-                    fontFamily: 'Inter',
+                    fontFamily: AppTheme.fontBody,
                     fontSize: 11,
                   ),
                   contentPadding: const EdgeInsets.symmetric(
@@ -780,7 +780,7 @@ class PathPickerTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
-          fontFamily: 'Space Grotesk',
+          fontFamily: AppTheme.fontDisplay,
           fontSize: 13.0,
           fontWeight: FontWeight.w700,
         ),
@@ -789,7 +789,7 @@ class PathPickerTile extends StatelessWidget {
         subtitle,
         style: TextStyle(
           color: isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-          fontFamily: 'Inter',
+          fontFamily: AppTheme.fontBody,
           fontSize: 11.0,
           height: 1.2,
         ),
@@ -873,7 +873,7 @@ class ActionSettingTile extends StatelessWidget {
                     color: isDark
                         ? AppTheme.textPrimary
                         : AppTheme.lightTextPrimary,
-                    fontFamily: 'Space Grotesk',
+                    fontFamily: AppTheme.fontDisplay,
                     fontSize: 13.0,
                     fontWeight: FontWeight.w700,
                   ),
@@ -887,7 +887,7 @@ class ActionSettingTile extends StatelessWidget {
                     style: TextStyle(
                       color:
                           isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-                      fontFamily: 'Inter',
+                      fontFamily: AppTheme.fontBody,
                       fontSize: 11.0,
                       height: 1.1,
                     ),
@@ -964,7 +964,7 @@ class ActionTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
-            fontFamily: 'Space Grotesk',
+            fontFamily: AppTheme.fontDisplay,
             fontSize: 13.0,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.2,
@@ -976,7 +976,7 @@ class ActionTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: isDark ? AppTheme.textMuted : AppTheme.lightTextMuted,
-            fontFamily: 'Inter',
+            fontFamily: AppTheme.fontBody,
             fontSize: 11.0,
             height: 1.25,
             fontWeight: FontWeight.w400,
