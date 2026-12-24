@@ -618,6 +618,7 @@ class TorrentService {
                   activeTime: value.activeTime,
                   seedingTime: value.seedingTime,
                   fileProgress: value.fileProgress,
+                  fileSpeeds: value.fileSpeeds,
                   filePriorities: value.filePriorities,
                   pieces: value.pieces,
                 );
@@ -1425,6 +1426,7 @@ class TorrentService {
         final files = _native.getFiles(id);
         final progress = _native.getFileProgress(id);
         final priorities = _native.getFilePriorities(id);
+        final speeds = _latestStats[id]?.fileSpeeds ?? const <double>[];
 
         return List.generate(files.length, (i) {
           final f = files[i];
@@ -1449,6 +1451,7 @@ class TorrentService {
             name: f.name,
             size: f.size,
             downloadedBytes: resolvedDownloadedBytes,
+            downloadSpeed: (i < speeds.length && speeds[i] > 0) ? speeds[i] : 0.0,
             priority: (i < priorities.length) ? priorities[i] : 4,
             selected: (i < priorities.length) ? priorities[i] > 0 : true,
           );

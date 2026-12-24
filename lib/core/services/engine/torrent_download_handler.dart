@@ -39,6 +39,7 @@ class TorrentFileSnapshot {
     if (files == null || files.isEmpty) return 0;
     var h = files.length;
     for (final f in files) {
+      final speed = (f['speed'] as num?)?.toDouble() ?? 0.0;
       h ^= Object.hash(
         f['name'],
         f['length'],
@@ -46,6 +47,8 @@ class TorrentFileSnapshot {
         f['selected'],
         f['priority'],
         f['isComplete'],
+        f['progressEstimated'],
+        speed > 0 ? (speed / 512).round().clamp(1, 0x3fffffff) : 0,
       );
     }
     return h;
@@ -790,12 +793,18 @@ class TorrentDownloadHandler {
     for (int i = 0; i < a.length; i++) {
       final am = a[i];
       final bm = b[i];
+      final aSpeed = (am['speed'] as num?)?.toDouble() ?? 0.0;
+      final bSpeed = (bm['speed'] as num?)?.toDouble() ?? 0.0;
+      final speedDiffers = (aSpeed > 0) != (bSpeed > 0) ||
+          (aSpeed - bSpeed).abs() >= 512.0;
       if (am['name'] != bm['name'] ||
           am['length'] != bm['length'] ||
           am['downloadedBytes'] != bm['downloadedBytes'] ||
           am['selected'] != bm['selected'] ||
           am['priority'] != bm['priority'] ||
-          am['isComplete'] != bm['isComplete']) {
+          am['isComplete'] != bm['isComplete'] ||
+          am['progressEstimated'] != bm['progressEstimated'] ||
+          speedDiffers) {
         return true;
       }
     }
@@ -2725,23 +2734,42 @@ class TorrentDownloadHandler {
             () {
               final f = filesToUpdate[i];
               final dl = torrent.fileProgress[i];
-              final len = (f['length'] as num?)?.toInt() ?? 0;
+              final len = (f['length'] as num?)?.toInt() ??
+                  (f['size'] as num?)?.toInt() ??
+                  0;
+              final selected = (f['selected'] as bool?) ?? true;
+              final prio =
+                  (f['priority'] as num?)?.toInt() ?? (selected ? 4 : 0);
+              final isSel = selected && prio > 0;
               // FIX(M3): Guard corrupt dl > len log spam
-              if (dl > len && len > 0) {
+              if (isSel && dl > len && len > 0) {
                 if (!rt.corruptSizeLogged) {
                   rt.corruptSizeLogged = true;
                   _log.warning(
                       'Corrupt size detected in torrent $id file ${f['name']}: dl=$dl > len=$len; clamping');
                 }
               }
-              final safeDl = len > 0 ? dl.clamp(0, len) : 0;
+              final safeDl = !isSel
+                  ? 0
+                  : (len > 0 ? dl.clamp(0, len) : (dl > 0 ? dl : 0));
+              final isComp = isSel && len > 0 && safeDl >= len;
+              final rawSpeed = i < torrent.fileSpeeds.length
+                  ? torrent.fileSpeeds[i]
+                  : 0.0;
+              final fileSpeed =
+                  (!isSel || isComp || torrent.isPaused || rawSpeed <= 0)
+                      ? 0.0
+                      : rawSpeed;
               return <String, dynamic>{
                 ...f,
+                'length': len,
                 'downloadedBytes': safeDl,
+                'speed': fileSpeed,
                 'progressEstimated': false,
                 'progressSource': 'native',
-                'progress': len > 0 ? (safeDl / len).clamp(0.0, 1.0) : 0.0,
-                'isComplete': len > 0 && safeDl >= len,
+                'progress':
+                    isSel && len > 0 ? (safeDl / len).clamp(0.0, 1.0) : 0.0,
+                'isComplete': isComp,
               };
             }()
         ];
@@ -2779,18 +2807,39 @@ class TorrentDownloadHandler {
       }
 
       if (!pieceMapped) {
-        // B24: same copy-on-write for the estimator path.
-        final copy = [
-          for (final f in filesToUpdate) Map<String, dynamic>.of(f)
-        ];
-        TorrentFileProgressEstimator.updateFilesWithNativeProgress(
-          copy,
-          safeProgress,
-          rawDownloaded,
-          sequential: _torrentService.sequentialDownloadEnabled,
+        // Preserve previously confirmed per-file native progress if `fileProgress`
+        // was transiently empty for a single tick instead of clobbering every
+        // file with a uniform torrent-wide estimate.
+        final hasPriorAccurateProgress = filesToUpdate.any(
+          (f) =>
+              f['progressEstimated'] == false &&
+              (((f['downloadedBytes'] as num?)?.toInt() ?? 0) > 0 ||
+                  f['isComplete'] == true),
         );
-        resolvedFiles = copy;
-        rt.cachedAccurateFiles = copy;
+        if (hasPriorAccurateProgress) {
+          final preserved = [
+            for (final f in filesToUpdate)
+              <String, dynamic>{
+                ...f,
+                if (torrent.isPaused) 'speed': 0.0,
+              }
+          ];
+          resolvedFiles = preserved;
+          rt.cachedAccurateFiles = preserved;
+        } else {
+          // B24: same copy-on-write for the estimator path.
+          final copy = [
+            for (final f in filesToUpdate) Map<String, dynamic>.of(f)
+          ];
+          TorrentFileProgressEstimator.updateFilesWithNativeProgress(
+            copy,
+            safeProgress,
+            rawDownloaded,
+            sequential: _torrentService.sequentialDownloadEnabled,
+          );
+          resolvedFiles = copy;
+          rt.cachedAccurateFiles = copy;
+        }
       }
     }
 

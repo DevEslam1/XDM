@@ -2057,9 +2057,11 @@ class DetailsTorrentFilesSection extends StatelessWidget with HapticHelper {
           if (p['downloadedBytes'] != n['downloadedBytes'] ||
               p['progressEstimated'] != n['progressEstimated'] ||
               p['progress'] != n['progress'] ||
+              p['speed'] != n['speed'] ||
               p['selected'] != n['selected'] ||
               p['priority'] != n['priority'] ||
               p['length'] != n['length'] ||
+              p['lengthKnown'] != n['lengthKnown'] ||
               p['name'] != n['name'] ||
               p['isComplete'] != n['isComplete']) {
             return true;
@@ -2098,15 +2100,20 @@ class DetailsTorrentFilesSection extends StatelessWidget with HapticHelper {
                     nativeFiles.map((f) {
                       final dl =
                           f.safeDownloadedBytes < 0 ? 0 : f.safeDownloadedBytes;
+                      final isComp = f.selected && f.size > 0 && dl >= f.size;
                       return <String, dynamic>{
                         'name': f.name,
                         'length': f.size,
-                        'downloadedBytes': dl,
+                        'downloadedBytes': f.selected ? dl : 0,
+                        'speed': (f.selected && !isComp && f.downloadSpeed > 0)
+                            ? f.downloadSpeed
+                            : 0.0,
                         'selected': f.selected,
                         'priority': f.priority,
-                        'progress':
-                            f.size > 0 ? (dl / f.size).clamp(0.0, 1.0) : 0.0,
-                        'isComplete': f.size > 0 && dl >= f.size,
+                        'progress': f.selected && f.size > 0
+                            ? (dl / f.size).clamp(0.0, 1.0)
+                            : 0.0,
+                        'isComplete': isComp,
                         'progressEstimated': false,
                       };
                     }),
@@ -2174,6 +2181,7 @@ class DetailsTorrentFilesSection extends StatelessWidget with HapticHelper {
                 'selected': false,
                 'priority': 0,
                 'downloadedBytes': 0,
+                'speed': 0.0,
                 'progress': 0.0,
                 'isComplete': false,
                 'progressEstimated': false,
@@ -2209,6 +2217,7 @@ class DetailsTorrentFilesSection extends StatelessWidget with HapticHelper {
               'priority': val ? 4 : 0,
               if (!val) ...{
                 'downloadedBytes': 0,
+                'speed': 0.0,
                 'progress': 0.0,
                 'isComplete': false,
                 'progressEstimated': false,

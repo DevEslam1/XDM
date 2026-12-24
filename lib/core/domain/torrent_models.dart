@@ -21,6 +21,7 @@ class TorrentFileItem {
   final String name;
   final int size;
   final int downloadedBytes;
+  final double downloadSpeed;
   final int priority;
   final bool selected;
 
@@ -29,6 +30,7 @@ class TorrentFileItem {
     required this.name,
     required this.size,
     this.downloadedBytes = 0,
+    this.downloadSpeed = 0.0,
     this.priority = 4,
     this.selected = true,
   });
@@ -101,6 +103,7 @@ class TorrentUpdateInfo {
   final int activeTime;
   final int seedingTime;
   final List<int> fileProgress;
+  final List<double> fileSpeeds;
   final List<int> filePriorities;
   final List<bool> pieces;
 
@@ -149,9 +152,11 @@ class TorrentUpdateInfo {
     this.activeTime = 0,
     this.seedingTime = 0,
     List<int> fileProgress = const [],
+    List<double> fileSpeeds = const [],
     List<int> filePriorities = const [],
     List<bool> pieces = const [],
   })  : fileProgress = List.unmodifiable(fileProgress),
+        fileSpeeds = List.unmodifiable(fileSpeeds),
         filePriorities = List.unmodifiable(filePriorities),
         pieces = List.unmodifiable(pieces);
 }

@@ -69,14 +69,16 @@ class TorrentFileNormalizer {
     f['downloadedBytes'] = dl;
     f['selected'] = selected;
     f['priority'] = (f['priority'] as num?)?.toInt() ?? (selected ? 4 : 0);
-    f['speed'] = (f['speed'] as num?)?.toDouble() ?? 0.0;
-    f['progress'] = progress;
-    // Completion can only be asserted against a known length, and never from
-    // heuristic / disk-scan estimates (FIX 25).
-    f['isComplete'] = selected &&
+    final isComp = selected &&
         lengthKnown &&
         !isEstimated &&
         (isExplicitlyComplete || dl >= len);
+    final rawSpeed = (f['speed'] as num?)?.toDouble() ?? 0.0;
+    f['speed'] = (!selected || isComp || rawSpeed <= 0.0) ? 0.0 : rawSpeed;
+    f['progress'] = progress;
+    // Completion can only be asserted against a known length, and never from
+    // heuristic / disk-scan estimates (FIX 25).
+    f['isComplete'] = isComp;
     f['progressEstimated'] = isEstimated;
     return f;
   }
@@ -180,6 +182,9 @@ class TorrentFileNormalizer {
       h = 37 * h + ((item['length'] as num?)?.toInt() ?? 0);
       h = 37 * h + ((item['selected'] as bool?) == false ? 0 : 1);
       h = 37 * h + ((item['priority'] as num?)?.toInt() ?? 4);
+      h = 37 * h + ((item['isComplete'] as bool?) == true ? 1 : 0);
+      final speed = (item['speed'] as num?)?.toDouble() ?? 0.0;
+      h = 37 * h + (speed > 0 ? (speed / 512).round().clamp(1, 0x3fffffff) : 0);
     }
     return h;
   }

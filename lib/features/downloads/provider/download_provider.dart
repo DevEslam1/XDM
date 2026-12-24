@@ -967,18 +967,22 @@ class DownloadProvider extends ChangeNotifier
                         selected = newSel;
                       }
                       final isSel = selected && priority > 0;
-                      if (fIdx < status.fileProgress.length &&
-                          status.fileProgress[fIdx] >= 0) {
+                      final hasNativeProgress = fIdx < status.fileProgress.length &&
+                          status.fileProgress[fIdx] >= 0;
+                      if (!isSel) {
+                        if (dl != 0 || f['progressEstimated'] != false) {
+                          filesChanged = true;
+                        }
+                        dl = 0;
+                      } else if (hasNativeProgress) {
                         var newDl = status.fileProgress[fIdx];
                         if (len > 0 && newDl > len) newDl = len;
                         if (newDl != dl || f['progressEstimated'] != false) {
                           filesChanged = true;
                         }
                         dl = newDl;
-                        if (isSel) {
-                          selectedFileDownloaded += dl;
-                          hasSelectedFileProgress = true;
-                        }
+                        selectedFileDownloaded += dl;
+                        hasSelectedFileProgress = true;
                       }
                       final bool lengthKnown =
                           len > 0 || f['lengthKnown'] == true;
@@ -989,13 +993,31 @@ class DownloadProvider extends ChangeNotifier
                           allSelectedLengthsKnown = false;
                         }
                       }
-                      final bool isComp = lengthKnown &&
-                          ((dl >= len) || f['isComplete'] == true);
-                      final double newProgress = len > 0
-                          ? (dl / len).clamp(0.0, 1.0)
-                          : (isComp ? 1.0 : 0.0);
+                      final bool isComp = isSel &&
+                          lengthKnown &&
+                          (hasNativeProgress
+                              ? (dl >= len)
+                              : ((dl >= len) || f['isComplete'] == true));
+                      final double newProgress = !isSel
+                          ? 0.0
+                          : (len > 0
+                              ? (dl / len).clamp(0.0, 1.0)
+                              : (isComp ? 1.0 : 0.0));
+                      final double oldSpeed =
+                          (f['speed'] as num?)?.toDouble() ?? 0.0;
+                      final double rawSpeed =
+                          fIdx < status.fileSpeeds.length
+                              ? status.fileSpeeds[fIdx]
+                              : oldSpeed;
+                      final double newSpeed =
+                          (!isSel || isComp || status.isPaused || rawSpeed <= 0)
+                              ? 0.0
+                              : rawSpeed;
+                      final bool speedChanged = (newSpeed > 0) != (oldSpeed > 0) ||
+                          (newSpeed - oldSpeed).abs() >= 512.0;
                       if (f['isComplete'] != isComp ||
-                          f['progress'] != newProgress) {
+                          f['progress'] != newProgress ||
+                          speedChanged) {
                         filesChanged = true;
                       }
                     }
@@ -1018,8 +1040,18 @@ class DownloadProvider extends ChangeNotifier
                           f['priority'] = prio;
                           f['selected'] = prio > 0;
                         }
-                        if (fIdx < status.fileProgress.length &&
-                            status.fileProgress[fIdx] >= 0) {
+                        final sel = (f['selected'] as bool?) ?? true;
+                        final prio =
+                            (f['priority'] as num?)?.toInt() ?? (sel ? 4 : 0);
+                        final isSel = sel && prio > 0;
+                        final hasNativeProgress =
+                            fIdx < status.fileProgress.length &&
+                                status.fileProgress[fIdx] >= 0;
+                        if (!isSel) {
+                          dl = 0;
+                          f['downloadedBytes'] = 0;
+                          f['progressEstimated'] = false;
+                        } else if (hasNativeProgress) {
                           dl = status.fileProgress[fIdx];
                           if (len > 0 && dl > len) dl = len;
                           f['downloadedBytes'] = dl;
@@ -1027,12 +1059,29 @@ class DownloadProvider extends ChangeNotifier
                         }
                         final bool lengthKnown =
                             len > 0 || f['lengthKnown'] == true;
-                        final bool isComp = lengthKnown &&
-                            ((dl >= len) || f['isComplete'] == true);
+                        final bool isComp = isSel &&
+                            lengthKnown &&
+                            (hasNativeProgress
+                                ? (dl >= len)
+                                : ((dl >= len) || f['isComplete'] == true));
                         f['isComplete'] = isComp;
-                        f['progress'] = len > 0
-                            ? (dl / len).clamp(0.0, 1.0)
-                            : (isComp ? 1.0 : 0.0);
+                        f['progress'] = !isSel
+                            ? 0.0
+                            : (len > 0
+                                ? (dl / len).clamp(0.0, 1.0)
+                                : (isComp ? 1.0 : 0.0));
+                        final double oldSpeed =
+                            (f['speed'] as num?)?.toDouble() ?? 0.0;
+                        final double rawSpeed =
+                            fIdx < status.fileSpeeds.length
+                                ? status.fileSpeeds[fIdx]
+                                : oldSpeed;
+                        f['speed'] = (!isSel ||
+                                isComp ||
+                                status.isPaused ||
+                                rawSpeed <= 0)
+                            ? 0.0
+                            : rawSpeed;
                       }
                     }
                   }

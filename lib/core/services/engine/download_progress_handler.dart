@@ -692,7 +692,12 @@ class DownloadProgressHandler {
       final isComplete = (f['isComplete'] as bool?) ??
           (f['completed'] as bool?) ??
           (lengthKnown && dl >= len);
-      hash = Object.hash(hash, dl, isComplete);
+      final speed = (f['speed'] as num?)?.toDouble() ?? 0.0;
+      final speedBucket =
+          speed > 0 ? (speed / 512).round().clamp(1, 0x3fffffff) : 0;
+      final sel = (f['selected'] as bool?) ?? true;
+      final prio = (f['priority'] as num?)?.toInt() ?? (sel ? 4 : 0);
+      hash = Object.hash(hash, dl, isComplete, speedBucket, sel, prio);
     }
     _torrentFilesFingerprint = hash;
   }

@@ -155,6 +155,92 @@ abstract class NativePumpSessionBackend {
   NativePumpSnapshot poll(int sequence);
 }
 
+/// Computes EMA-smoothed per-file download speeds (bytes/sec) from
+/// consecutive `getFileProgress()` byte deltas, since libtorrent does not
+/// expose a native per-file download rate API.
+class TorrentFileSpeedTracker {
+  static const double _emaAlpha = 0.35;
+  static const double _minIntervalSec = 0.05;
+
+  final Map<int, List<int>> _prevBytes = {};
+  final Map<int, int> _prevTimestampUs = {};
+  final Map<int, List<double>> _emaSpeeds = {};
+
+  List<double> update(
+    int id,
+    List<int> fileProgress, {
+    required bool isPaused,
+    List<int> filePriorities = const [],
+    int? nowUs,
+  }) {
+    if (fileProgress.isEmpty) return const [];
+    final tsUs = nowUs ?? DateTime.now().microsecondsSinceEpoch;
+    final count = fileProgress.length;
+
+    if (isPaused) {
+      _prevBytes[id] = List<int>.from(fileProgress);
+      _prevTimestampUs[id] = tsUs;
+      final zeros = Float64List(count);
+      _emaSpeeds[id] = zeros;
+      return zeros;
+    }
+
+    final prev = _prevBytes[id];
+    final prevTs = _prevTimestampUs[id];
+    final ema = _emaSpeeds[id];
+
+    if (prev == null ||
+        prevTs == null ||
+        ema == null ||
+        prev.length != count ||
+        ema.length != count) {
+      _prevBytes[id] = List<int>.from(fileProgress);
+      _prevTimestampUs[id] = tsUs;
+      final zeros = Float64List(count);
+      _emaSpeeds[id] = zeros;
+      return zeros;
+    }
+
+    final dtSec = (tsUs - prevTs) / 1000000.0;
+    if (dtSec < _minIntervalSec) {
+      return Float64List.fromList(ema);
+    }
+
+    final next = Float64List(count);
+    for (var i = 0; i < count; i++) {
+      final skipped = i < filePriorities.length && filePriorities[i] == 0;
+      if (skipped) {
+        next[i] = 0.0;
+        continue;
+      }
+      final delta = fileProgress[i] - prev[i];
+      final instRate = delta > 0 ? (delta / dtSec) : 0.0;
+      final prevRate = ema[i];
+      final smoothed = prevRate <= 0.0
+          ? instRate
+          : (_emaAlpha * instRate + (1.0 - _emaAlpha) * prevRate);
+      next[i] = smoothed < 1.0 ? 0.0 : smoothed;
+    }
+
+    _prevBytes[id] = List<int>.from(fileProgress);
+    _prevTimestampUs[id] = tsUs;
+    _emaSpeeds[id] = next;
+    return Float64List.fromList(next);
+  }
+
+  void remove(int id) {
+    _prevBytes.remove(id);
+    _prevTimestampUs.remove(id);
+    _emaSpeeds.remove(id);
+  }
+
+  void clear() {
+    _prevBytes.clear();
+    _prevTimestampUs.clear();
+    _emaSpeeds.clear();
+  }
+}
+
 NativePumpSessionBackend defaultLibtorrentPumpBackendFactory() =>
     _LibtorrentPumpSessionBackend();
 
@@ -172,6 +258,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
   final Set<int> _filesDispatched = {};
   final Map<int, List<int>> _cachedPriorities = {};
   final Map<int, List<int>> _lastSentPriorities = {};
+  final TorrentFileSpeedTracker _fileSpeedTracker = TorrentFileSpeedTracker();
 
   static const Set<String> _streamableExtensions = {
     'mp4',
@@ -239,6 +326,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     _filesDispatched.clear();
     _cachedPriorities.clear();
     _lastSentPriorities.clear();
+    _fileSpeedTracker.clear();
   }
 
   @override
@@ -564,6 +652,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     _filesDispatched.remove(id);
     _cachedPriorities.remove(id);
     _lastSentPriorities.remove(id);
+    _fileSpeedTracker.remove(id);
     if (handle == null) return;
     _nativeToExternalId.remove(handle.id);
 
@@ -916,6 +1005,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
       }
 
       List<int> fileProgress = const [];
+      List<double> fileSpeeds = const [];
       List<int> filePriorities = const [];
       var prioritiesUnchanged = false;
       List<bool> pieces = const [];
@@ -1030,6 +1120,15 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         queuePos = handle.queuePosition;
       } catch (_) {}
 
+      if (fileProgress.isNotEmpty) {
+        fileSpeeds = _fileSpeedTracker.update(
+          id,
+          fileProgress,
+          isPaused: isPaused,
+          filePriorities: _cachedPriorities[id] ?? filePriorities,
+        );
+      }
+
       final clampedWantedDone =
           st.totalWanted > 0 && st.totalWantedDone > st.totalWanted
               ? st.totalWanted
@@ -1066,6 +1165,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         hasMetadata: hasMetadata,
         queuePosition: queuePos,
         fileProgress: fileProgress,
+        fileSpeeds: fileSpeeds,
         filePriorities: filePriorities,
         infoHashV1: _knownInfoHashV1[id] ?? '',
         infoHashV2: _knownInfoHashV2[id] ?? '',

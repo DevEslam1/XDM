@@ -650,6 +650,7 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
     var selectedCount = 0;
     var totalLen = 0;
     var downloadedLen = 0;
+    var folderSpeed = 0.0;
     var allKnownComplete = totalCount > 0;
 
     for (final idx in indices) {
@@ -660,7 +661,11 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
         final len = _getFileLength(f);
         totalLen += len;
         final complete = _isFileComplete(f);
-        if (!complete) allKnownComplete = false;
+        if (!complete) {
+          allKnownComplete = false;
+          final sp = (f['speed'] as num?)?.toDouble() ?? 0.0;
+          if (sp > 0) folderSpeed += sp;
+        }
         final dl = (f['downloadedBytes'] as num?)?.toInt() ?? 0;
         downloadedLen += complete && len > 0 ? len : dl;
       }
@@ -758,6 +763,18 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
                     ],
                   ),
                 ),
+                if (widget.isDownloading && folderSpeed > 0) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '${formatBytes(folderSpeed)}/s',
+                    style: AppTheme.dataStyle(
+                      isDark: isDark,
+                      size: 10.5,
+                      weight: FontWeight.w600,
+                      color: blueClr,
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 8),
                 Text(
                   '${(folderProgress * 100).toStringAsFixed(0)}%',
@@ -806,10 +823,12 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
     final length = _getFileLength(f);
     final lengthKnown = TorrentFileNormalizer.isLengthKnown(f);
     final downloadedBytes = (f['downloadedBytes'] as num?)?.toInt() ?? 0;
+    final speed = (f['speed'] as num?)?.toDouble() ?? 0.0;
     final selected = (f['selected'] as bool?) ?? true;
     final isEstimated = (f['progressEstimated'] as bool?) == true;
     final progress = _calcFileProgress(f);
     final isComplete = _isFileComplete(f);
+    final showSpeed = widget.isDownloading && selected && !isComplete && speed > 0;
 
     final displayDownloadedBytes =
         !selected ? 0 : (isComplete && length > 0 ? length : downloadedBytes);
@@ -977,7 +996,7 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
                             decoration: AppTheme.progressTrack(isDark: isDark),
                           ),
                           FractionallySizedBox(
-                            widthFactor: progress,
+                            widthFactor: isComplete ? 1.0 : progress,
                             child: Container(
                               height: 4,
                               decoration: AppTheme.progressFill(
@@ -1007,6 +1026,18 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
                               ),
                             ),
                           ),
+                          if (showSpeed) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              '${formatBytes(speed)}/s',
+                              style: AppTheme.dataStyle(
+                                isDark: isDark,
+                                size: 11,
+                                weight: FontWeight.w600,
+                                color: blueClr,
+                              ),
+                            ),
+                          ],
                           const SizedBox(width: 8),
                           Text(
                             progressText,

@@ -92,6 +92,7 @@ class NativeTorrentStatus {
   final bool hasMetadata;
   final int queuePosition;
   final List<int> fileProgress;
+  final List<double> fileSpeeds;
   final List<int> filePriorities;
   // FIX: [Audit] Added missing FFI fields
   final String infoHashV1;
@@ -128,6 +129,7 @@ class NativeTorrentStatus {
     required this.hasMetadata,
     required this.queuePosition,
     this.fileProgress = const [],
+    this.fileSpeeds = const [],
     this.filePriorities = const [],
     this.infoHashV1 = '',
     this.infoHashV2 = '',
@@ -164,6 +166,7 @@ class NativeTorrentStatus {
     bool? hasMetadata,
     int? queuePosition,
     List<int>? fileProgress,
+    List<double>? fileSpeeds,
     List<int>? filePriorities,
     String? infoHashV1,
     String? infoHashV2,
@@ -197,6 +200,7 @@ class NativeTorrentStatus {
         hasMetadata: hasMetadata ?? this.hasMetadata,
         queuePosition: queuePosition ?? this.queuePosition,
         fileProgress: fileProgress ?? this.fileProgress,
+        fileSpeeds: fileSpeeds ?? this.fileSpeeds,
         filePriorities: filePriorities ?? this.filePriorities,
         infoHashV1: infoHashV1 ?? this.infoHashV1,
         infoHashV2: infoHashV2 ?? this.infoHashV2,
