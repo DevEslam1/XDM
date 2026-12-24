@@ -71,7 +71,7 @@ class DmxApplication : Application() {
                 directory.listFiles()
                     .orEmpty()
                     .asSequence()
-                    .filter { it.isFile && it.name.matches(Regex("[0-9a-fA-F]+\.\d+")) }
+                    .filter { it.isFile && it.name.matches(Regex("[0-9a-fA-F]+\\.\\d+")) }
             }
             .distinctBy { it.absolutePath }
             .sortedBy { it.name }
@@ -81,12 +81,9 @@ class DmxApplication : Application() {
                 FileInputStream(certFile).use { input ->
                     val certificate = factory.generateCertificate(input)
                     val encoded = Base64.encodeToString(certificate.encoded, Base64.NO_WRAP)
-                    pem.append("-----BEGIN CERTIFICATE-----
-")
-                    encoded.chunked(64).forEach { line -> pem.append(line).append('
-') }
-                    pem.append("-----END CERTIFICATE-----
-")
+                    pem.append("-----BEGIN CERTIFICATE-----\n")
+                    encoded.chunked(64).forEach { line -> pem.append(line).append('\n') }
+                    pem.append("-----END CERTIFICATE-----\n")
                 }
             } catch (_: Exception) {
                 // Ignore an individual incompatible/invalid system entry.
