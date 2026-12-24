@@ -218,7 +218,7 @@ void main() {
           batteryMode: BatterySaverMode.aggressive,
           thermalStatus: ThermalStatus.none,
         ),
-        0,
+        1,
       );
       expect(
         TorrentSeedingManager.computeAdaptiveUploadLimit(

@@ -269,21 +269,27 @@ mixin DownloadBackupMixin {
 
       String jsonStr = content.trim();
       bool isEncrypted = false;
-      try {
-        final bytes = base64Decode(jsonStr);
-        final magic = utf8.encode('XDMCRYPT');
-        if (bytes.length >= magic.length) {
-          isEncrypted = true;
-          for (int i = 0; i < magic.length; i++) {
-            if (bytes[i] != magic[i]) {
-              isEncrypted = false;
-              break;
+      final looksLikeJson = jsonStr.startsWith('{') || jsonStr.startsWith('[');
+      if (!looksLikeJson) {
+        try {
+          final bytes = base64Decode(jsonStr);
+          final magic = utf8.encode('XDMCRYPT');
+          if (_hasMagicStatic(bytes, magic)) {
+            final isV2Plus = _hasMagicStatic(bytes, utf8.encode('XDMCRYPT2')) ||
+                _hasMagicStatic(bytes, utf8.encode('XDMCRYPT3')) ||
+                _hasMagicStatic(bytes, utf8.encode('XDMCRYPT4')) ||
+                _hasMagicStatic(bytes, utf8.encode('XDMCRYPT5'));
+            if (!isV2Plus) {
+              Logger('download_backup_mixin').warning(
+                'Unsupported legacy XDMCRYPT v1 backup format; please create a new backup.',
+              );
+              return false;
             }
+            isEncrypted = true;
           }
+        } catch (_) {
+          // Not base64-encoded; fall through to plain JSON decode.
         }
-      } catch (e, st) {
-        Logger('download_backup_mixin')
-            .warning('[download_backup_mixin] operation failed', e, st);
       }
 
       if (isEncrypted) {

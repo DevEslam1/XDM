@@ -193,6 +193,7 @@ class DownloadProvider extends ChangeNotifier
       _orchestratorTokens = {};
   final Map<String, Future<void>> _activeFutures = {};
   final Map<String, Timer> _retryTimers = {};
+  final Map<String, int> _taskLifecycleGen = {};
   final Map<String, int> _retryCounts = {};
   final Map<String, Queue<double>> _speedHistories = {};
   final Map<String, Queue<double>> _uploadSpeedHistories = {};
@@ -1618,6 +1619,8 @@ class DownloadProvider extends ChangeNotifier
     PauseReason reason = PauseReason.userRequested,
   }) async {
     if (_disposed) return;
+    final gen = (_taskLifecycleGen[id] ?? 0) + 1;
+    _taskLifecycleGen[id] = gen;
     final taskBeforePause = _findTask(id);
     final wasActive = taskBeforePause != null &&
         (taskBeforePause.status == DownloadStatus.downloading ||
@@ -1649,8 +1652,10 @@ class DownloadProvider extends ChangeNotifier
         await future.timeout(const Duration(seconds: 5), onTimeout: () {});
       } catch (_) {}
     }
+    if (_disposed || _taskLifecycleGen[id] != gen) return;
 
     await flushPendingProgress(id);
+    if (_disposed || _taskLifecycleGen[id] != gen) return;
     final liveToPause = _findTask(id);
     if (liveToPause != null && liveToPause.status == DownloadStatus.completed) {
       if (liveToPause.isTorrent && liveToPause.seedingEnabled) {
@@ -1667,6 +1672,7 @@ class DownloadProvider extends ChangeNotifier
         liveToPause.tempFilePath.isNotEmpty) {
       durableState =
           await StateStore.load(liveToPause.tempFilePath, taskId: id);
+      if (_disposed || _taskLifecycleGen[id] != gen) return;
       if (durableState == null &&
           !await File(liveToPause.tempFilePath).exists() &&
           liveToPause.localFilePath.isNotEmpty &&
@@ -1737,13 +1743,15 @@ class DownloadProvider extends ChangeNotifier
     if (_disposed) return;
     final task = _findTask(id);
     if (task == null) return;
+    final gen = (_taskLifecycleGen[id] ?? 0) + 1;
+    _taskLifecycleGen[id] = gen;
     final isTorrent = task.url.startsWith('magnet:') ||
         task.url.endsWith('.torrent') ||
         task.category == 'Torrent' ||
         (task.torrentFiles != null && task.torrentFiles!.isNotEmpty);
     if (task.status == DownloadStatus.completed) {
       if (isTorrent) {
-        await _setTask(task.copyWith(seedingEnabled: true));
+        await updateTaskSeeding(id, enabled: true);
       }
       return;
     }
@@ -1752,6 +1760,7 @@ class DownloadProvider extends ChangeNotifier
     if (!isTorrent && task.tempFilePath.isNotEmpty) {
       if (!task.hasMergedAudio) {
         durableState = await StateStore.load(task.tempFilePath, taskId: id);
+        if (_disposed || _taskLifecycleGen[id] != gen) return;
       }
       final stateFile =
           File(StateStore.pathFor(task.tempFilePath, taskId: task.id));
@@ -2045,6 +2054,15 @@ class DownloadProvider extends ChangeNotifier
         await future.timeout(const Duration(seconds: 5), onTimeout: () {});
       } catch (_) {}
     }
+    final liveForTorrent = _findTask(id);
+    if (liveForTorrent != null && liveForTorrent.isTorrent) {
+      final torrentId =
+          TorrentIdResolver.resolve(liveForTorrent, providerMap: _torrentIds);
+      if (torrentId != null) {
+        _torrentIds.remove(id);
+        await TorrentService.pauseTorrent(torrentId);
+      }
+    }
     _notifications.cancelForTask(id);
     // BG-09: a cancelled task must not leave a pending OS schedule alarm.
     unawaited(ScheduleManager.cancelAlarm(id));
@@ -2185,6 +2203,10 @@ class DownloadProvider extends ChangeNotifier
     if (_disposed) return;
     final task = _findTask(id);
     if (task == null) return;
+    if (task.status == DownloadStatus.completed ||
+        task.status == DownloadStatus.downloading) {
+      return;
+    }
     var newUrl = task.url,
         newAudioUrl = task.mergedAudioUrl,
         downloadedBytes = task.downloadedBytes;
@@ -2212,46 +2234,48 @@ class DownloadProvider extends ChangeNotifier
         }
       } catch (_) {}
     }
-    if (shouldResetProgress) {
-      downloadedBytes = 0;
-      await _deleteFileSafely(task.tempFilePath);
-      await _deleteFileSafely(
-          StateStore.pathFor(task.tempFilePath, taskId: task.id));
-      await _deleteFileSafely('${task.tempFilePath}.dmxstate');
-      await _deleteFileSafely('${task.tempFilePath}.journal');
-      await _deleteFileSafely('${task.tempFilePath}.audio');
-      await _deleteFileSafely(
-          StateStore.pathFor('${task.tempFilePath}.audio', taskId: task.id));
-      await _deleteFileSafely('${task.tempFilePath}.audio.dmxstate');
-      await _deleteFileSafely('${task.tempFilePath}.audio.journal');
-    } else {
-      final state = await StateStore.load(task.tempFilePath, taskId: task.id);
-      if (state != null) {
-        downloadedBytes = state.downloadedBytes;
+    if (!task.isTorrent && task.tempFilePath.isNotEmpty) {
+      if (shouldResetProgress) {
+        downloadedBytes = 0;
+        await _deleteFileSafely(task.tempFilePath);
+        await _deleteFileSafely(
+            StateStore.pathFor(task.tempFilePath, taskId: task.id));
+        await _deleteFileSafely('${task.tempFilePath}.dmxstate');
+        await _deleteFileSafely('${task.tempFilePath}.journal');
+        await _deleteFileSafely('${task.tempFilePath}.audio');
+        await _deleteFileSafely(
+            StateStore.pathFor('${task.tempFilePath}.audio', taskId: task.id));
+        await _deleteFileSafely('${task.tempFilePath}.audio.dmxstate');
+        await _deleteFileSafely('${task.tempFilePath}.audio.journal');
+      } else {
+        final state = await StateStore.load(task.tempFilePath, taskId: task.id);
+        if (state != null) {
+          downloadedBytes = state.downloadedBytes;
+        }
       }
+    } else if (shouldResetProgress) {
+      downloadedBytes = 0;
     }
+    await _setTask(task.copyWith(
+      url: newUrl,
+      mergedAudioUrl: newAudioUrl,
+      downloadedBytes: downloadedBytes,
+      videoStreamSize: shouldResetProgress ? 0 : task.videoStreamSize,
+      audioDownloadedBytes:
+          shouldResetProgress ? 0 : task.audioDownloadedBytes,
+      clearChunkDetails: shouldResetProgress,
+      clearCycleState: true,
+      failureCategory: null,
+      clearFailureCategory: true,
+      errorMessage: null,
+      clearError: true,
+      recoveryHint: null,
+      clearRecoveryHint: true,
+      speed: 0,
+      clearEta: true,
+    ));
     await _applyStateChange(id, DomainDownloadState.queued, RetryTask(id),
         pausedByUser: false, pauseReason: '', isCancelled: false);
-    final updated = _findTask(id);
-    if (updated != null) {
-      await _setTask(updated.copyWith(
-        url: newUrl,
-        mergedAudioUrl: newAudioUrl,
-        downloadedBytes: downloadedBytes,
-        videoStreamSize: shouldResetProgress ? 0 : updated.videoStreamSize,
-        audioDownloadedBytes:
-            shouldResetProgress ? 0 : updated.audioDownloadedBytes,
-        clearChunkDetails: shouldResetProgress,
-        failureCategory: null,
-        clearFailureCategory: true,
-        errorMessage: null,
-        clearError: true,
-        recoveryHint: null,
-        clearRecoveryHint: true,
-        speed: 0,
-        clearEta: true,
-      ));
-    }
   }
 
   Future<void> clearHistoryTasks(List<String> ids) async {
@@ -2613,7 +2637,8 @@ class DownloadProvider extends ChangeNotifier
     super.dispose();
   }
 }
-
+
+
 /// Keeps [DownloadProvider._taskIndex] synchronized on every direct mutation
 /// of `_tasks` / `providerTasks` (including mixin and orchestrator assignments).
 class _IndexedTaskList extends ListBase<DownloadTask> {

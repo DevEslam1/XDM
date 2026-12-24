@@ -200,10 +200,13 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
             title: L10n.of(ctx, 'settings_language'),
             subtitle: L10n.of(ctx, 'settings_language_sub'),
             value: s.languageCode,
-            items: const ['en', 'ar'],
+            items: L10n.supportedLanguageCodes,
             itemLabels: const {
               'en': 'ENGLISH',
               'ar': 'العربية',
+              'de': 'DEUTSCH',
+              'es': 'ESPAÑOL',
+              'fr': 'FRANÇAIS',
             },
             onChanged: (val) {
               if (val != null) s.setLanguageCode(val);
@@ -489,10 +492,13 @@ class AppearanceSettingsPage extends StatelessWidget with HapticHelper {
                 title: L10n.of(context, 'settings_language'),
                 subtitle: L10n.of(context, 'settings_language_sub'),
                 value: settings.languageCode,
-                items: const ['en', 'ar'],
+                items: L10n.supportedLanguageCodes,
                 itemLabels: const {
                   'en': 'ENGLISH',
                   'ar': 'العربية',
+                  'de': 'DEUTSCH',
+                  'es': 'ESPAÑOL',
+                  'fr': 'FRANÇAIS',
                 },
                 onChanged: (val) {
                   if (val != null) {

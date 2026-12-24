@@ -351,7 +351,14 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                                 color: accent,
                                 onPressed: () {
                                   Navigator.pop(sheetContext);
-                                  _startDirectDownload(downloadUrl);
+                                  final pageUrl = (_currentTabIndex >= 0 &&
+                                          _currentTabIndex < _tabs.length)
+                                      ? _tabs[_currentTabIndex].url
+                                      : null;
+                                  _startDirectDownload(
+                                    downloadUrl,
+                                    downloadPageUrl: pageUrl,
+                                  );
                                 },
                                 text: L10n.of(context, 'browser_download_btn'),
                                 icon: Icons.download_rounded,

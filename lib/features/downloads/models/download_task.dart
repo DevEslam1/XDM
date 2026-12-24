@@ -669,6 +669,9 @@ class DownloadTask {
   String get progressPercentString {
     if (status == DownloadStatus.completed) return '100.0%';
     if (isTorrent) {
+      if (resolvedFileSize <= 0 && torrentFileAggregates.totalFileBytes <= 0) {
+        return '—';
+      }
       return '${(torrentOverallPercent * 100).toStringAsFixed(1)}%';
     }
     final total = combinedTotalSize;

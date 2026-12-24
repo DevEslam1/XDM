@@ -674,4 +674,11 @@ const Map<String, String> enTranslations = {
   'browser_tap_to_resume': 'Tap to resume',
   'browser_no_recent_tabs': 'No recently closed tabs',
   'maybe_later': 'Maybe Later',
+  'settings_dev_mode_title': 'Enable Developer Mode',
+  'settings_dev_mode_sub': 'Debug-only SSL bypass, APK update signature bypass, and loopback control API (on restart)',
+  'settings_search_empty_title': 'No settings found for "{query}"',
+  'settings_search_empty_sub': 'Try keywords like "threads", "schedule", or "dht".',
+  'add_download_hint': 'Double tap to create a new download',
+  'batch_delete_files_sub': 'Downloaded files will be permanently removed',
+  'batch_delete_entries_sub': 'Only removes entries from XDM list',
 };

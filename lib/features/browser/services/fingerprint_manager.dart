@@ -19,9 +19,8 @@ class FingerprintManager {
       '(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36';
 
   static const String incognitoUserAgent =
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) '
-      'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 '
-      'Mobile/15E148 Safari/604.1';
+      'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36';
 
   /// Idempotent stealth + anti-fingerprinting script:
   /// - Guards with `window.__xdmFpProtected` so repeated injections or SPA

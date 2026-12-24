@@ -681,4 +681,11 @@ const Map<String, String> esTranslations = {
   'browser_tap_to_resume': 'Toca para reanudar',
   'browser_no_recent_tabs': 'No hay pestañas cerradas recientemente',
   'maybe_later': 'Quizás Después',
+  'settings_dev_mode_title': 'Activar modo de desarrollador',
+  'settings_dev_mode_sub': 'Omisión SSL (solo depuración), omisión de firma de APK y API de control local',
+  'settings_search_empty_title': 'No se encontraron ajustes para "{query}"',
+  'settings_search_empty_sub': 'Prueba palabras clave como "threads", "schedule" o "dht".',
+  'add_download_hint': 'Toca dos veces para crear una descarga',
+  'batch_delete_files_sub': 'Los archivos descargados se eliminarán permanentemente',
+  'batch_delete_entries_sub': 'Solo elimina las entradas de la lista de XDM',
 };

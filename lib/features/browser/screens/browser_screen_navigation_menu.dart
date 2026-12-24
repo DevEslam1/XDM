@@ -482,11 +482,16 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
                 : Icons.phone_android,
             isDarkMode: settings.isDarkMode,
           );
-          // Apply UA to the active tab, and reload it if it's not the home page.
-          await _applyUserAgent(activeTab, settings);
+          // Coalesce UA + desktop mode settings into one setSettings IPC call.
           try {
             final currentSettings = await activeTab.controller?.getSettings();
             if (currentSettings != null) {
+              currentSettings.userAgent = settings.desktopMode
+                  ? FingerprintManager.desktopUserAgent
+                  : _resolveUserAgent(
+                      isIncognito: activeTab.isIncognito,
+                      settings: settings,
+                    );
               currentSettings.supportZoom =
                   settings.desktopMode || settings.pinchToZoom;
               currentSettings.preferredContentMode = settings.desktopMode
@@ -620,9 +625,6 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         break;
       case 'find':
         _openFindPanel();
-        break;
-      case 'force_dark':
-        await _toggleForceDark(activeTab);
         break;
       case 'clear_data':
         _showClearBrowsingDataDialog();
@@ -946,28 +948,6 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     }
   }
 
-  /// UX 3.3: Toggles force-dark mode and applies it to every live tab.
-  Future<void> _toggleForceDark(BrowserTab activeTab) async {
-    final settings = context.read<SettingsProvider>();
-    await settings.setForceDarkMode(!settings.forceDarkMode);
-    final effectiveDark = _effectiveForceDark(settings);
-    _applyForceDarkToAll();
-    if (mounted) {
-      ThemedSnackbar.show(
-        context,
-        message: effectiveDark
-            ? 'Force dark enabled — reloading page'
-            : 'Force dark disabled — reloading page',
-        color: settings.isDarkMode ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
-        icon:
-            effectiveDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-        isDarkMode: settings.isDarkMode,
-      );
-      if (!activeTab.isHome) {
-        await _safeReloadTab(activeTab);
-      }
-    }
-  }
 
   @override
   Future<void> _applyForceDarkToAll() async {
@@ -1041,21 +1021,9 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
         }
       }
       if (downloads) {
-        final tasks = provider.tasks;
+        final tasks = List<DownloadTask>.from(provider.tasks);
         for (final task in tasks) {
-          if (task.status == DownloadStatus.completed ||
-              task.status == DownloadStatus.failed) {
-            // Delete the physical file from disk if it exists.
-            if (task.localFilePath.isNotEmpty) {
-              try {
-                final file = File(task.localFilePath);
-                if (await file.exists()) {
-                  await file.delete();
-                }
-              } catch (_) {
-                // File may be locked or already deleted — safe to ignore.
-              }
-            }
+          if (task.status == DownloadStatus.completed) {
             await db.deleteTask(task.id);
           }
         }

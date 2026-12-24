@@ -472,8 +472,11 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               : ForceDark.OFF,
                           supportZoom:
                               settings.desktopMode || settings.pinchToZoom,
-                          contentBlockers:
-                              widget.state._adBlocker.contentBlockers,
+                          contentBlockers: (widget.state._adBlocker.isEnabled &&
+                                  !widget.state._adBlocker
+                                      .isUserAllowListed(tab.url))
+                              ? widget.state._adBlocker.contentBlockers
+                              : <ContentBlocker>[],
                           incognito: tab.isIncognito,
                           supportMultipleWindows: true,
                           javaScriptCanOpenWindowsAutomatically: true,
@@ -835,6 +838,42 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           }
 
                           final requestHost = request.url.host.toLowerCase();
+                          final url = request.url.toString();
+
+                          // 1DM Parity: Real-time network stream sniffer (only when enabled).
+                          // Run BEFORE infra/same-site early returns so CDN & first-party media are detected.
+                          if (snifferEnabled) {
+                            final lowerUrl = url.toLowerCase();
+                            final parsedPath =
+                                (Uri.tryParse(url)?.path ?? '').toLowerCase();
+                            final isHls = parsedPath.endsWith('.m3u8') ||
+                                lowerUrl.contains('.m3u8');
+                            final isDash = parsedPath.endsWith('.mpd') ||
+                                lowerUrl.contains('.mpd');
+                            final isTsSegment =
+                                RegExp(r'\.ts($|/)').hasMatch(parsedPath);
+                            final isDirectVideo = parsedPath.endsWith('.mp4') ||
+                                parsedPath.endsWith('.mkv') ||
+                                parsedPath.endsWith('.webm');
+                            if (isHls ||
+                                isDash ||
+                                isTsSegment ||
+                                isDirectVideo) {
+                              widget.state._sniffer.recordDetectedMedia(
+                                tab.id,
+                                url: url,
+                                label: isHls
+                                    ? 'HLS Stream'
+                                    : (isDash
+                                        ? 'DASH Stream'
+                                        : 'Network Video Stream'),
+                              );
+                            }
+                          }
+
+                          if (!adBlockEnabled) {
+                            return null;
+                          }
 
                           // Instant O(1) fast-path: Never block core web infrastructure, CDNs, CAPTCHA, or OAuth
                           if (isBrowserWhitelistedInfraHost(requestHost)) {
@@ -849,34 +888,11 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return null;
                           }
 
-                          final url = request.url.toString();
-
                           // Never block bot-verification / Cloudflare challenge / OAuth subresources,
                           // and record that a challenge/auth flow is active on this tab.
                           if (RedirectGuard.isSensitiveAuthOrChallengeUrl(url)) {
                             widget.state._redirectGuard.markChallengeSeen(tab.id);
                             return null;
-                          }
-
-                          // 1DM Parity: Real-time network stream sniffer (only when enabled)
-                          if (snifferEnabled) {
-                            final lowerUrl = url.toLowerCase();
-                            if (lowerUrl.contains('.m3u8') ||
-                                lowerUrl.contains('.mpd') ||
-                                lowerUrl.contains('.ts') ||
-                                lowerUrl.endsWith('.mp4') ||
-                                lowerUrl.endsWith('.mkv') ||
-                                lowerUrl.endsWith('.webm')) {
-                              widget.state._sniffer.recordDetectedMedia(
-                                tab.id,
-                                url: url,
-                                label: lowerUrl.contains('.m3u8')
-                                    ? 'HLS Stream'
-                                    : (lowerUrl.contains('.mpd')
-                                        ? 'DASH Stream'
-                                        : 'Network Video Stream'),
-                              );
-                            }
                           }
 
                           if (!adBlockEnabled) {

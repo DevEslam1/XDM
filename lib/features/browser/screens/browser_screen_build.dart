@@ -1294,7 +1294,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                               Positioned(
                                 left: 0,
                                 right: 0,
-                                bottom: 0,
+                                bottom: MediaQuery.viewInsetsOf(context).bottom,
                                 child: SafeArea(
                                   top: false,
                                   child: Container(

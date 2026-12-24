@@ -258,18 +258,23 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  L10n.of(context, 'resolved_transmissions'),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelMedium
-                                      ?.copyWith(
-                                        color: secClr,
-                                        fontSize: 11,
-                                        letterSpacing: 1.0,
-                                        fontWeight: FontWeight.bold,
-                                      ),
+                                Expanded(
+                                  child: Text(
+                                    L10n.of(context, 'resolved_transmissions'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(
+                                          color: secClr,
+                                          fontSize: 11,
+                                          letterSpacing: 1.0,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 Text(
                                   '${historyTasks.length} ${L10n.of(context, 'records')}',
                                   style: Theme.of(context)
@@ -296,6 +301,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                         historyTasksFromProvider.isNotEmpty,
                                     hasQuery: _searchQuery.trim().isNotEmpty,
                                     onClearSearch: () {
+                                      _searchController.clear();
                                       if (mounted) {
                                         setState(() => _searchQuery = '');
                                       }

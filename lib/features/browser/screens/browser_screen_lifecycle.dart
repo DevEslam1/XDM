@@ -54,28 +54,9 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
         if (currentSettings != null) {
           currentSettings.contentBlockers = effectiveBlockers;
           currentSettings.incognito = tab.isIncognito;
-          currentSettings.userAgent = _settings.desktopMode
-              ? FingerprintManager.desktopUserAgent
-              : _resolveUserAgent(
-                  isIncognito: tab.isIncognito, settings: _settings);
-          currentSettings.preferredContentMode = _settings.desktopMode
-              ? UserPreferredContentMode.DESKTOP
-              : UserPreferredContentMode.RECOMMENDED;
           await tab.controller!.setSettings(settings: currentSettings);
         } else {
-          await tab.controller!.setSettings(
-            settings: InAppWebViewSettings(
-              contentBlockers: effectiveBlockers,
-              incognito: tab.isIncognito,
-              userAgent: _settings.desktopMode
-                  ? FingerprintManager.desktopUserAgent
-                  : _resolveUserAgent(
-                      isIncognito: tab.isIncognito, settings: _settings),
-              preferredContentMode: _settings.desktopMode
-                  ? UserPreferredContentMode.DESKTOP
-                  : UserPreferredContentMode.RECOMMENDED,
-            ),
-          );
+          await _applySiteSettings(tab, tab.url);
         }
       } catch (e) {
         if (e is MissingPluginException) {

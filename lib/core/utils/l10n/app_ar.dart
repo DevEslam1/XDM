@@ -658,4 +658,11 @@ const Map<String, String> arTranslations = {
   'browser_tap_to_resume': 'اضغط للاستئناف',
   'browser_no_recent_tabs': 'لا توجد تبويبات مغلقة مؤخراً',
   'maybe_later': 'لاحقًا',
+  'settings_dev_mode_title': 'تفعيل وضع المطور',
+  'settings_dev_mode_sub': 'تجاوز SSL في وضع التصحيح وتجاوز فحص توقيع التحديثات وواجهة التحكم المحلية',
+  'settings_search_empty_title': 'لا توجد إعدادات مطابقة لـ "{query}"',
+  'settings_search_empty_sub': 'جرّب كلمات مثل "threads" أو "schedule" أو "dht".',
+  'add_download_hint': 'انقر مرتين لإنشاء تحميل جديد',
+  'batch_delete_files_sub': 'سيتم حذف الملفات المحملة نهائياً',
+  'batch_delete_entries_sub': 'يزيل الإدخالات من قائمة XDM فقط',
 };

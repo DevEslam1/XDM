@@ -341,8 +341,8 @@ class _BatchOperationsSheetState extends State<BatchOperationsSheet> {
                             ),
                             subtitle: Text(
                               _deleteFiles
-                                  ? 'Downloaded files will be permanently removed'
-                                  : 'Only removes entries from DMX list',
+                                  ? L10n.of(context, 'batch_delete_files_sub')
+                                  : L10n.of(context, 'batch_delete_entries_sub'),
                               style: TextStyle(
                                 color: textSecondary,
                                 fontFamily: AppTheme.fontBody,
@@ -518,7 +518,9 @@ class _BatchActionTile extends StatelessWidget {
               ),
             )
           : Icon(
-              Icons.chevron_right_rounded,
+              L10n.isRtl(context)
+                  ? Icons.chevron_left_rounded
+                  : Icons.chevron_right_rounded,
               size: 18,
               color: destructive
                   ? color.withValues(alpha: 0.7)

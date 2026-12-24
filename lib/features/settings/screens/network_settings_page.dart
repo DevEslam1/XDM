@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
-import '../../../core/domain/torrent_models.dart' show ProxyType;
 import '../../../core/services/dio_client_pool.dart';
+import '../../../core/services/torrent_service.dart';
 import '../../../core/services/xdm_backend_client.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
@@ -166,6 +166,7 @@ class NetworkSettingsPage extends StatefulWidget {
                   password: s.proxyPassword,
                 );
                 syncPolicyFromSettings(s);
+                TorrentService.reconfigureSession();
               }
             },
           ),
@@ -255,8 +256,8 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
       if (!mounted) return;
       setState(() {
         _proxyApplySuccess = isRtl
-            ? 'تم تطبيق إعدادات الوكيل و SSL بنجاح'
-            : 'Proxy & SSL settings applied';
+            ? 'تم تطبيق إعدادات الوكيل بنجاح'
+            : 'Proxy settings applied';
       });
     } catch (e) {
       if (!mounted) return;
@@ -356,6 +357,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
       proxyUsername: newUser,
       proxyPassword: newPass,
     );
+    TorrentService.reconfigureSession();
   }
 
   @override
@@ -713,8 +715,8 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
                       text: _applyingProxy
                           ? (isRtl ? 'جاري التطبيق...' : 'APPLYING...')
                           : (isRtl
-                              ? 'تطبيق إعدادات الوكيل و SSL'
-                              : 'APPLY PROXY & SSL'),
+                              ? 'تطبيق إعدادات الوكيل'
+                              : 'APPLY PROXY'),
                       onPressed: _applyingProxy
                           ? null
                           : () => _applyProxyAndSsl(settings, isRtl: isRtl),

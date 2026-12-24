@@ -365,8 +365,8 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                 icon: Icons.password_rounded,
                 title: isRtl ? 'الملء التلقائي للنماذج' : 'Form Autofill',
                 subtitle: isRtl
-                    ? 'حفظ وتعبئة الحقول والنماذج تلقائياً'
-                    : 'Save & autofill login credentials and inputs',
+                    ? 'حفظ وتعبئة حقول النماذج تلقائياً (بدون كلمات المرور)'
+                    : 'Save & autofill form inputs (not passwords)',
                 value: settings.formAutofill,
                 accent: accent,
                 textClr: textClr,

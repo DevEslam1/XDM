@@ -174,6 +174,8 @@ class SettingsProvider extends ChangeNotifier
 
   Timer? _gridOpacityDebounce;
   Timer? _speedLimitDebounce;
+  bool _speedLimitDirty = false;
+  bool _gridOpacityDirty = false;
 
   bool autoStart = true;
   String? customDownloadPath;
@@ -547,7 +549,7 @@ class SettingsProvider extends ChangeNotifier
 
   bool autoRetryEnabled = true;
   int maxRetries = 3;
-  int retryDelaySeconds = 3;
+  int retryDelaySeconds = 10;
   String searchEngine = 'Google';
   bool useRemoteBackend = true;
   bool batteryOptimizationPrompted = false;
@@ -976,9 +978,11 @@ class SettingsProvider extends ChangeNotifier
 
   Future<void> setSpeedLimit(double value) async {
     speedLimitMb = value;
+    _speedLimitDirty = true;
     notifyListeners();
     _speedLimitDebounce?.cancel();
     _speedLimitDebounce = Timer(const Duration(milliseconds: 500), () {
+      _speedLimitDirty = false;
       _prefs.setDouble(_speedLimitKey, value);
     });
   }
@@ -991,9 +995,11 @@ class SettingsProvider extends ChangeNotifier
 
   Future<void> setGridOpacity(double value) async {
     gridOpacity = value;
+    _gridOpacityDirty = true;
     notifyListeners();
     _gridOpacityDebounce?.cancel();
     _gridOpacityDebounce = Timer(const Duration(milliseconds: 500), () {
+      _gridOpacityDirty = false;
       _prefs.setDouble(_gridOpacityKey, value);
     });
   }
@@ -1833,6 +1839,20 @@ class SettingsProvider extends ChangeNotifier
 
   @override
   void dispose() {
+    if (_speedLimitDebounce?.isActive ?? false) {
+      _speedLimitDebounce!.cancel();
+      if (_speedLimitDirty) {
+        _speedLimitDirty = false;
+        _prefs.setDouble(_speedLimitKey, speedLimitMb);
+      }
+    }
+    if (_gridOpacityDebounce?.isActive ?? false) {
+      _gridOpacityDebounce!.cancel();
+      if (_gridOpacityDirty) {
+        _gridOpacityDirty = false;
+        _prefs.setDouble(_gridOpacityKey, gridOpacity);
+      }
+    }
     if (_observerAdded) {
       WidgetsBinding.instance.removeObserver(this);
       _observerAdded = false;

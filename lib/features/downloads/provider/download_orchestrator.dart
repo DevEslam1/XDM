@@ -5057,17 +5057,24 @@ class DownloadOrchestrator {
               'Failed to clean up temp files on error: $e',
             );
           }
-          // BUG5: a non-refreshable expired link must tell the user what to do
-          // instead of surfacing a raw Dio/HTTP message.
+          // BUG5: a non-refreshable expired/blocked link must tell the user what to do
+          // instead of staying stuck on "Refreshing link…" or surfacing a raw Dio/HTTP error.
           final failureMessage = expiredLinkUnresolved
-              ? 'Link expired — update the download URL and try again. '
-                  '(${errorMessage(realError)})'
+              ? (current.downloadPageUrl != null &&
+                      current.downloadPageUrl!.isNotEmpty
+                  ? 'Link expired or blocked — open source page to refresh URL. '
+                      '(${errorMessage(realError)})'
+                  : 'Link expired or blocked — update the download URL and try again. '
+                      '(${errorMessage(realError)})')
               : wasExhausted
                   ? 'Download failed after $maxRetries retries. Please check your network and try again.'
                   : errorMessage(realError);
           await _host.setTaskState(
             current.copyWith(
               status: DownloadStatus.failed,
+              cycleState: CycleState.failed,
+              pauseReason:
+                  expiredLinkUnresolved ? PauseReason.urlExpired : null,
               speed: 0,
               clearEta: true,
               clearStatusMessage: true,

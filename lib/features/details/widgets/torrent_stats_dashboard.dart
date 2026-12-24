@@ -45,7 +45,10 @@ class TorrentStatsDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalDownloaded = stats?.totalPayloadDownload ?? task.downloadedBytes;
+    final totalDownloaded =
+        (stats?.totalPayloadDownload != null && stats!.totalPayloadDownload > 0)
+            ? stats!.totalPayloadDownload
+            : task.downloadedBytes;
     final totalUploaded =
         (stats?.totalPayloadUpload != null && stats!.totalPayloadUpload > 0)
             ? stats!.totalPayloadUpload
@@ -56,11 +59,7 @@ class TorrentStatsDashboard extends StatelessWidget {
         : (totalSize > 0 ? totalUploaded / totalSize : 0.0);
     final seedingDuration = (stats != null && stats!.seedingTime > 0)
         ? Duration(seconds: stats!.seedingTime)
-        : (task.status == DownloadStatus.completed &&
-                task.seedingEnabled &&
-                task.completedAt != null)
-            ? DateTime.now().difference(task.completedAt!)
-            : Duration.zero;
+        : Duration.zero;
 
     final blueClr = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
     final greenClr = isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;

@@ -693,4 +693,11 @@ const Map<String, String> frTranslations = {
   'browser_tap_to_resume': 'Appuyez pour reprendre',
   'browser_no_recent_tabs': 'Aucun onglet fermé récemment',
   'maybe_later': 'Plus Tard',
+  'settings_dev_mode_title': 'Activer le mode développeur',
+  'settings_dev_mode_sub': 'Contournement SSL (debug), vérification APK ignorée et API de contrôle locale',
+  'settings_search_empty_title': 'Aucun paramètre trouvé pour "{query}"',
+  'settings_search_empty_sub': 'Essayez des mots-clés comme "threads", "schedule" ou "dht".',
+  'add_download_hint': 'Appuyez deux fois pour créer un téléchargement',
+  'batch_delete_files_sub': 'Les fichiers téléchargés seront supprimés définitivement',
+  'batch_delete_entries_sub': 'Supprime uniquement les entrées de la liste XDM',
 };

@@ -534,9 +534,8 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
             children: [
               SwitchTile(
                 accentColor: accent,
-                title: 'Enable Developer Mode',
-                subtitle:
-                    'Unlocks advanced debugging, SSL configuration, and internal logs',
+                title: L10n.of(context, 'settings_dev_mode_title'),
+                subtitle: L10n.of(context, 'settings_dev_mode_sub'),
                 value: settings.developerMode,
                 onChanged: (val) {
                   settings.toggleDeveloperMode();
@@ -846,14 +845,16 @@ class _DeveloperAboutCard extends StatelessWidget {
             children: [
               Icon(Icons.info_outline_rounded, color: cyanClr, size: 18),
               const SizedBox(width: 8),
-              Text(
-                'XDM (Extreme Download Manager)',
-                style: TextStyle(
-                  color:
-                      isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
-                  fontFamily: AppTheme.fontDisplay,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  'XDM (Extreme Download Manager)',
+                  style: TextStyle(
+                    color:
+                        isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary,
+                    fontFamily: AppTheme.fontDisplay,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],

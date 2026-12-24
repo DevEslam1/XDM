@@ -756,6 +756,18 @@ class _StatusChipState extends State<_StatusChip> {
           ? (isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber)
           : getEffectiveCardAccent(task, provider, isDark,
               filterColor: filterColor);
+    } else if (task.status == DownloadStatus.failed &&
+        task.pauseReason == PauseReason.urlExpired) {
+      color = isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
+      label = 'Link expired — tap to refresh';
+    } else if (task.status == DownloadStatus.failed) {
+      color = getEffectiveCardAccent(task, provider, isDark,
+          filterColor: filterColor);
+      label = L10n.translateStatusName(context, task.status);
+    } else if (task.status == DownloadStatus.completed) {
+      color = getEffectiveCardAccent(task, provider, isDark,
+          filterColor: filterColor);
+      label = L10n.translateStatusName(context, task.status);
     } else if (task.cycleState == CycleState.verifying) {
       color = isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
       label = 'Re-verifying';

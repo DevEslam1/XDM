@@ -46,22 +46,22 @@ object WidgetFormatters {
     }
 
     fun formatSmartEta(status: String, speedBytesPerSec: Long, fileSizeBytes: Long, downloadedBytes: Long): String {
-        if (status != "downloading" || speedBytesPerSec <= 0) return "--"
+        if (status != "downloading" || speedBytesPerSec <= 0 || fileSizeBytes <= 0) return "--"
         val remaining = fileSizeBytes - downloadedBytes
         if (remaining <= 0) return "Almost done"
-        val etaSeconds = (remaining / speedBytesPerSec).toInt()
+        val etaSeconds = remaining / speedBytesPerSec
         return when {
-            etaSeconds < 60 -> "Almost done"
-            etaSeconds < 300 -> "~${etaSeconds / 60}m left"
-            etaSeconds < 3600 -> {
-                val m = etaSeconds / 60
-                val s = etaSeconds % 60
+            etaSeconds < 60L -> "Almost done"
+            etaSeconds < 300L -> "~${etaSeconds / 60L}m left"
+            etaSeconds < 3600L -> {
+                val m = etaSeconds / 60L
+                val s = etaSeconds % 60L
                 "~${m}m ${s}s"
             }
             else -> {
-                val h = etaSeconds / 3600
-                val m = (etaSeconds % 3600) / 60
-                if (m == 0) "~${h}h" else "~${h}h ${m}m"
+                val h = etaSeconds / 3600L
+                val m = (etaSeconds % 3600L) / 60L
+                if (m == 0L) "~${h}h" else "~${h}h ${m}m"
             }
         }
     }

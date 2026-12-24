@@ -687,4 +687,11 @@ const Map<String, String> deTranslations = {
   'browser_tap_to_resume': 'Zum Fortsetzen tippen',
   'browser_no_recent_tabs': 'Keine kürzlich geschlossenen Tabs',
   'maybe_later': 'Später',
+  'settings_dev_mode_title': 'Entwicklermodus aktivieren',
+  'settings_dev_mode_sub': 'SSL-Bypass (nur Debug), APK-Signaturprüfung überspringen und lokale Steuer-API',
+  'settings_search_empty_title': 'Keine Einstellungen für "{query}" gefunden',
+  'settings_search_empty_sub': 'Versuche Begriffe wie "threads", "schedule" oder "dht".',
+  'add_download_hint': 'Doppeltippen für neuen Download',
+  'batch_delete_files_sub': 'Heruntergeladene Dateien werden dauerhaft gelöscht',
+  'batch_delete_entries_sub': 'Entfernt nur Einträge aus der XDM-Liste',
 };

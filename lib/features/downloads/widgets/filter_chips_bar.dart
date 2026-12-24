@@ -7,6 +7,7 @@ import '../../../../core/utils/localization.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../shared/design/dmx_semantics.dart';
 import '../../../../shared/design/dmx_tokens.dart';
+import '../../home/widgets/home_segmented_tabs.dart' show isHomeActiveTask;
 import '../../settings/provider/settings_provider.dart';
 import '../models/download_task.dart';
 import '../provider/download_provider.dart';
@@ -65,8 +66,7 @@ class FilterChipsBar extends StatelessWidget {
             int failedCount = 0;
 
             for (final task in p.tasks) {
-              final isTaskHistory = task.status == DownloadStatus.completed ||
-                  task.status == DownloadStatus.failed;
+              final isTaskHistory = !isHomeActiveTask(task);
               if (isHistory) {
                 if (!isTaskHistory) continue;
                 allCount++;

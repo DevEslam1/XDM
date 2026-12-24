@@ -229,6 +229,10 @@ class TaskCompanionConverter {
       (value) => value.name == statusName,
       orElse: () => DownloadStatus.paused,
     );
+    if (parsedStatus == DownloadStatus.failed ||
+        parsedStatus == DownloadStatus.completed) {
+      return false;
+    }
     final rawCycleState =
         row.cycleState != null ? CycleState.fromName(row.cycleState) : null;
 

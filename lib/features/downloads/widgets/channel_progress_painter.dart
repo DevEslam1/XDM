@@ -99,7 +99,10 @@ class ChannelProgressPainter extends CustomPainter {
           }
           canvas.restore();
         } else {
-          final ratio = chunk.ratio.clamp(0.0, 1.0);
+          final rawRatio = chunk.ratio;
+          final ratio = (rawRatio.isNaN || rawRatio.isInfinite)
+              ? 0.0
+              : rawRatio.clamp(0.0, 1.0);
           final fillWidth = segmentWidth * ratio;
           if (fillWidth <= 0) continue;
 
@@ -254,7 +257,9 @@ class IsolatedProgressBar extends StatelessWidget {
       child: ValueListenableBuilder<double>(
         valueListenable: progress,
         builder: (context, val, child) {
-          final pct = (val.clamp(0.0, 1.0) * 100).round();
+          final safeVal =
+              (val.isNaN || val.isInfinite) ? 0.0 : val.clamp(0.0, 1.0);
+          final pct = (safeVal * 100).round();
           return Semantics(
             label: 'Download progress',
             value: '$pct%',

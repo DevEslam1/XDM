@@ -579,12 +579,6 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
         settings: settings,
       );
 
-  Future<void> _applyUserAgent(
-    BrowserTab tab,
-    SettingsProvider settings,
-  ) =>
-      _fingerprintManager.applyUserAgent(tab, settings);
-
   Future<void> _hideWebViewFingerprints(BrowserTab tab) {
     final settings = _settings;
     return _fingerprintManager.hideWebViewFingerprints(tab, settings);

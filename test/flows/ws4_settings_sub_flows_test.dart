@@ -355,7 +355,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 200));
 
-        final applyFinder = find.text('APPLY PROXY & SSL');
+        final applyFinder = find.text('APPLY PROXY');
         await tester.ensureVisible(applyFinder);
         await tester.pump();
 
@@ -385,7 +385,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.text('APPLYING...'), findsNothing);
-        expect(find.text('Proxy & SSL settings applied'), findsOneWidget);
+        expect(find.text('Proxy settings applied'), findsOneWidget);
         expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
       },
     );
