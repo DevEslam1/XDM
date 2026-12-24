@@ -25,7 +25,7 @@ void main() {
     });
 
     testWidgets(
-        'Tablet portrait (768x1024) uses single column and single pane to prevent cramped cards',
+        'Tablet portrait (768x1024) uses multi-column grid and single-pane details',
         (tester) async {
       tester.view.physicalSize = const Size(768, 1024);
       tester.view.devicePixelRatio = 1.0;
@@ -35,7 +35,7 @@ void main() {
         MaterialApp(
           home: Builder(
             builder: (context) {
-              expect(isMultiColumnLayout(context), isFalse);
+              expect(isMultiColumnLayout(context), isTrue);
               expect(shouldShowTwoPaneDetails(context), isFalse);
               expect(isTablet(context), isTrue);
               return const SizedBox();

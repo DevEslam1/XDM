@@ -325,92 +325,99 @@ class HomeTaskList extends StatelessWidget {
                     : (renderItems[i].task?.id ?? '')): i,
             };
 
-            if (isMultiColumnLayout(context)) {
-              contentWidget = KeyedSubtree(
-                key: const ValueKey('grid'),
-                child: GridView.builder(
-                  // ignore: deprecated_member_use
-                  cacheExtent: listCacheExtent,
-                  addAutomaticKeepAlives: false,
-                  padding: EdgeInsetsDirectional.only(
-                    start: horizontalPad,
-                    end: horizontalPad,
-                    top: 4,
-                    bottom: bottomPadding,
+            contentWidget = LayoutBuilder(
+              builder: (context, constraints) {
+                final effectiveWidth = constraints.maxWidth.isFinite
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width;
+                final columns = responsiveColumnsForWidth(effectiveWidth);
+                if (columns >= 2) {
+                  final textScale =
+                      MediaQuery.textScalerOf(context).scale(1.0);
+                  return KeyedSubtree(
+                    key: const ValueKey('grid'),
+                    child: GridView.builder(
+                      // ignore: deprecated_member_use
+                      cacheExtent: listCacheExtent,
+                      addAutomaticKeepAlives: false,
+                      padding: EdgeInsetsDirectional.only(
+                        start: horizontalPad,
+                        end: horizontalPad,
+                        top: 4,
+                        bottom: bottomPadding,
+                      ),
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisExtent: (220 * textScale).clamp(220.0, 380.0),
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 14,
+                      ),
+                      findChildIndexCallback: (Key key) {
+                        if (key is ValueKey<String>) return idToIndex[key.value];
+                        return null;
+                      },
+                      itemCount: renderItems.length,
+                      itemBuilder: (context, index) {
+                        final item = renderItems[index];
+                        var card = _buildTaskCard(
+                          item: item,
+                          index: index,
+                          compact: true,
+                          showDragHandle: false,
+                        );
+                        if (!item.isPlaylist) {
+                          card = _wrapSelectionMode(card, item, provider);
+                        }
+                        return RepaintBoundary(
+                          child: _staggeredItem(context, index, card),
+                        );
+                      },
+                    ),
+                  );
+                }
+                return KeyedSubtree(
+                  key: const ValueKey('list'),
+                  child: ListView.separated(
+                    // ignore: deprecated_member_use
+                    cacheExtent: listCacheExtent,
+                    addAutomaticKeepAlives: false,
+                    padding: EdgeInsetsDirectional.only(
+                      start: horizontalPad,
+                      end: horizontalPad,
+                      bottom: bottomPadding,
+                    ),
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
+                    ),
+                    findItemIndexCallback: (Key key) {
+                      if (key is ValueKey<String>) return idToIndex[key.value];
+                      return null;
+                    },
+                    itemCount: renderItems.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(height: DmxTokens.cardGap),
+                    itemBuilder: (context, index) {
+                      final item = renderItems[index];
+                      var card = _buildTaskCard(
+                        item: item,
+                        index: index,
+                        compact: false,
+                        showDragHandle: false,
+                      );
+                      if (!item.isPlaylist) {
+                        card = _wrapSelectionMode(card, item, provider);
+                      }
+                      return RepaintBoundary(
+                        child: _staggeredItem(context, index, card),
+                      );
+                    },
                   ),
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
-                  ),
-                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 480,
-                    mainAxisExtent:
-                        (225 * MediaQuery.textScalerOf(context).scale(1.0))
-                            .clamp(225.0, 380.0),
-                    crossAxisSpacing: 14,
-                    mainAxisSpacing: 12,
-                  ),
-                  findChildIndexCallback: (Key key) {
-                    if (key is ValueKey<String>) return idToIndex[key.value];
-                    return null;
-                  },
-                  itemCount: renderItems.length,
-                  itemBuilder: (context, index) {
-                    final item = renderItems[index];
-                    var card = _buildTaskCard(
-                      item: item,
-                      index: index,
-                      compact: true,
-                      showDragHandle: false,
-                    );
-                    if (!item.isPlaylist) {
-                      card = _wrapSelectionMode(card, item, provider);
-                    }
-                    return RepaintBoundary(
-                      child: _staggeredItem(context, index, card),
-                    );
-                  },
-                ),
-              );
-            } else {
-              contentWidget = KeyedSubtree(
-                key: const ValueKey('list'),
-                child: ListView.separated(
-                  // ignore: deprecated_member_use
-                  cacheExtent: listCacheExtent,
-                  addAutomaticKeepAlives: false,
-                  padding: EdgeInsetsDirectional.only(
-                    start: horizontalPad,
-                    end: horizontalPad,
-                    bottom: bottomPadding,
-                  ),
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
-                  ),
-                  findItemIndexCallback: (Key key) {
-                    if (key is ValueKey<String>) return idToIndex[key.value];
-                    return null;
-                  },
-                  itemCount: renderItems.length,
-                  separatorBuilder: (_, __) =>
-                      const SizedBox(height: DmxTokens.cardGap),
-                  itemBuilder: (context, index) {
-                    final item = renderItems[index];
-                    var card = _buildTaskCard(
-                      item: item,
-                      index: index,
-                      compact: false,
-                      showDragHandle: false,
-                    );
-                    if (!item.isPlaylist) {
-                      card = _wrapSelectionMode(card, item, provider);
-                    }
-                    return RepaintBoundary(
-                      child: _staggeredItem(context, index, card),
-                    );
-                  },
-                ),
-              );
-            }
+                );
+              },
+            );
           }
 
           final Widget bodyWithReconcileIndicator = provider.isReconciling

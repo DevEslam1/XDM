@@ -39,7 +39,7 @@ void main() {
     }));
   });
 
-  testWidgets('tablet portrait stays single-pane', (tester) async {
+  testWidgets('tablet portrait uses two-column grid and single-pane details', (tester) async {
     _setSize(tester, const Size(768, 1024));
     await tester.pumpWidget(_host((context) {
       expect(getScreenType(context), ScreenType.tablet);
@@ -49,9 +49,9 @@ void main() {
       expect(screenPadding(context).left, 32.0);
       expect(screenPadding(context).top, 16.0);
       expect(isTabletLandscape(context), isFalse);
-      expect(isMultiColumnLayout(context), isFalse);
+      expect(isMultiColumnLayout(context), isTrue);
       expect(shouldShowTwoPaneDetails(context), isFalse);
-      expect(responsiveGridColumns(context), 1);
+      expect(responsiveGridColumns(context), 2);
     }));
   });
 
@@ -68,11 +68,11 @@ void main() {
       expect(shouldShowSideNavigation(context), isTrue);
       expect(isMultiColumnLayout(context), isTrue);
       expect(shouldShowTwoPaneDetails(context), isTrue);
-      expect(responsiveGridColumns(context), 2);
+      expect(responsiveGridColumns(context), 3);
     }));
   });
 
-  testWidgets('desktop uses three-column layout and capped content width',
+  testWidgets('desktop uses four-column layout and capped content width',
       (tester) async {
     _setSize(tester, const Size(1440, 900));
     await tester.pumpWidget(_host((context) {
@@ -81,7 +81,7 @@ void main() {
       expect(contentMaxWidth(context), 1200);
       expect(shouldShowSideNavigation(context), isTrue);
       expect(isMultiColumnLayout(context), isTrue);
-      expect(responsiveGridColumns(context), 3);
+      expect(responsiveGridColumns(context), 4);
     }));
   });
 

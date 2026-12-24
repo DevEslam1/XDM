@@ -226,8 +226,8 @@ class _HomeScreenState extends State<HomeScreen>
                 : null,
             body: SafeArea(
               child: Center(
-                child: SizedBox(
-                  width: contentMaxWidth(context),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1600),
                   child: RepaintBoundary(
                     child: CustomScrollView(
                       slivers: [

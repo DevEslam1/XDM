@@ -88,17 +88,26 @@ bool shouldShowSideNavigation(BuildContext context) {
   return type == ScreenType.desktop || isLandscape(context);
 }
 
+/// Computes the ideal number of download grid columns for a given available
+/// [width] in logical pixels:
+/// - `< 600`  -> 1 column (phone)
+/// - `600..959` -> 2 columns (portrait tablet / small landscape)
+/// - `960..1319` -> 3 columns (landscape tablet / desktop)
+/// - `>= 1320` -> 4 columns (wide tablet / large desktop)
+int responsiveColumnsForWidth(double width) {
+  if (width >= 1320) return 4;
+  if (width >= 960) return 3;
+  if (width >= 600) return 2;
+  return 1;
+}
+
 /// Determines whether task cards should be displayed in a multi-column grid
 /// vs a single unified list.
-/// Only activates for wide screens (desktop, large landscape, or tablets >= 850px)
-/// so portrait tablets maintain a clean, uncrowded single-column list.
+/// Activates for all tablets (portrait & landscape), foldables, and desktops
+/// (`width >= 600`) so wide screens never waste side space on a single column.
 bool isMultiColumnLayout(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
-  final isLand = size.width > size.height;
-  if (size.width >= 850) return true;
-  if (isTabletLandscape(context)) return true;
-  if (isLand && size.width >= 640) return true;
-  return false;
+  return responsiveColumnsForWidth(size.width) >= 2;
 }
 
 /// Determines whether the download details view should split into a two-pane layout.
@@ -113,10 +122,7 @@ bool shouldShowTwoPaneDetails(BuildContext context) {
 }
 
 int responsiveGridColumns(BuildContext context) {
-  final w = MediaQuery.sizeOf(context).width;
-  if (w >= 1100) return 3;
-  if (isMultiColumnLayout(context)) return 2;
-  return 1;
+  return responsiveColumnsForWidth(MediaQuery.sizeOf(context).width);
 }
 
 /// Scales layout values from a phone baseline while keeping them within
