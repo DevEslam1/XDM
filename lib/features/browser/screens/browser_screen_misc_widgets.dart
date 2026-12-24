@@ -318,12 +318,14 @@ class _ZoomPresetButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
     return TextButton(
       style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        minimumSize: const Size(48, 32),
-        backgroundColor: AppTheme.neonBlue.withValues(alpha: 0.08),
-        foregroundColor: AppTheme.neonBlue,
+        minimumSize: const Size(48, 48),
+        backgroundColor: accent.withValues(alpha: 0.08),
+        foregroundColor: accent,
       ),
       onPressed: onTap,
       child: Text(label, style: const TextStyle(fontSize: 12)),

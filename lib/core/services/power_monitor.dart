@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:battery_plus/battery_plus.dart';
 import 'package:dmx/core/services/background_gate.dart';
 import 'package:dmx/core/services/device_tier.dart';
@@ -295,11 +296,18 @@ class PowerMonitor {
     // Stop if no active downloads
     if (!_hasActiveDownloads) return;
 
-    final int intervalSeconds = (PowerMonitor.screenOff || !isAppForegrounded)
-        ? 120
-        : BackgroundGate.adaptInterval(
-            const Duration(seconds: 60),
-          ).inSeconds;
+    final int intervalSeconds;
+    if (PowerMonitor.screenOff || !isAppForegrounded) {
+      intervalSeconds =
+          _thermal.index >= ThermalStatus.moderate.index ? 45 : 120;
+    } else if (_thermal.index >= ThermalStatus.moderate.index) {
+      // Respond promptly to thermal stress instead of slowing via adaptInterval.
+      intervalSeconds = 15;
+    } else {
+      intervalSeconds = BackgroundGate.adaptInterval(
+        const Duration(seconds: 60),
+      ).inSeconds;
+    }
 
     _thermalTimer = Timer.periodic(Duration(seconds: intervalSeconds), (_) {
       if (PowerMonitor.screenOff && !_hasActiveDownloads) return;

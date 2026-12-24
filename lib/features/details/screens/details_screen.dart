@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/power_monitor.dart';
 import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
@@ -40,13 +41,17 @@ class _DetailsScreenState extends State<DetailsScreen>
   final Map<double, Animation<double>> _fadeAnimations = {};
   final Map<double, Animation<Offset>> _slideAnimations = {};
 
+  bool _isDownloading = false;
+
   @override
   AnimationController get loopController => _pulse;
 
   @override
+  bool get loopWanted => _isDownloading && !PowerMonitor.isLowEndDevice;
+
+  @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
 
     _reveal = AnimationController(vsync: this, duration: AppTheme.motionReveal)
       ..forward();
@@ -61,7 +66,6 @@ class _DetailsScreenState extends State<DetailsScreen>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     stopPausableLoop();
     _reveal.dispose();
     _pulse.dispose();
@@ -306,14 +310,13 @@ class _DetailsScreenState extends State<DetailsScreen>
               );
             }
 
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              if (task.status == DownloadStatus.downloading) {
-                if (!_pulse.isAnimating) _pulse.repeat(reverse: true);
-              } else if (_pulse.isAnimating) {
-                _pulse.stop();
-              }
-            });
+            final nowDownloading = task.status == DownloadStatus.downloading;
+            if (_isDownloading != nowDownloading) {
+              _isDownloading = nowDownloading;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) syncPausableLoop();
+              });
+            }
 
             final isSeeding = task.status == DownloadStatus.completed &&
                 task.isTorrent &&

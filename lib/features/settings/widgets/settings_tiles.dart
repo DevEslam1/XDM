@@ -24,13 +24,12 @@ class SettingsSectionGroup extends StatelessWidget {
     final settings = context.watch<SettingsProvider>();
     final classicUi = settings.classicUi;
     final isDark = settings.isDarkMode;
+    final isAmoled = settings.isAmoledMode;
     final glow = settings.enableGlow && accentColor != null;
 
-    final backgroundColor = classicUi
-        ? (isDark ? AppTheme.surface : AppTheme.lightSurface)
-        : (isDark
-            ? AppTheme.surface.withValues(alpha: 0.4)
-            : AppTheme.lightSurface.withValues(alpha: 0.4));
+    final baseSurface = AppTheme.surfaceColor(isDark, isAmoled: isAmoled);
+    final backgroundColor =
+        classicUi ? baseSurface : baseSurface.withValues(alpha: 0.4);
 
     final Widget content = Material(
       color: backgroundColor,
@@ -46,8 +45,11 @@ class SettingsSectionGroup extends StatelessWidget {
               Divider(
                 height: 1,
                 thickness: 1,
-                color:
-                    isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle,
+                color: isDark
+                    ? (isAmoled
+                        ? AppTheme.amoledBorderSubtle
+                        : AppTheme.borderSubtle)
+                    : AppTheme.lightBorderSubtle,
                 indent: 16,
                 endIndent: 16,
               ),
@@ -64,7 +66,11 @@ class SettingsSectionGroup extends StatelessWidget {
         border: Border.all(
           color: glow
               ? accentColor!.withValues(alpha: isDark ? 0.24 : 0.28)
-              : (isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle),
+              : (isDark
+                  ? (isAmoled
+                      ? AppTheme.amoledBorderSubtle
+                      : AppTheme.borderSubtle)
+                  : AppTheme.lightBorderSubtle),
           width: 1,
         ),
         boxShadow: AppTheme.cardShadow(
@@ -159,7 +165,7 @@ class SwitchTile extends StatelessWidget {
               ),
             ),
             if (batterySaverOverride) ...[
-              const Tooltip(
+              Tooltip(
                 message: 'Controlled by Battery Saver mode',
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -167,14 +173,15 @@ class SwitchTile extends StatelessWidget {
                     Icon(
                       Icons.battery_saver_rounded,
                       size: 13,
-                      color: AppTheme.neonAmber,
+                      color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
                     ),
-                    SizedBox(width: 2),
+                    const SizedBox(width: 2),
                     Text(
                       'Battery Saver',
                       style: TextStyle(
                         fontSize: 11,
-                        color: AppTheme.neonAmber,
+                        color:
+                            isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
                         fontWeight: FontWeight.bold,
                       ),
                     ),

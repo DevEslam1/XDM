@@ -62,9 +62,9 @@ class BoundedLruCache<K, V> {
       _map.remove(key);
       return false;
     }
-    // Update access time for LRU ordering
+    // Promote in LRU order without resetting TTL createdAt
     _map.remove(key);
-    _map[key] = _CacheEntry(entry.value, DateTime.now());
+    _map[key] = entry;
     return true;
   }
 

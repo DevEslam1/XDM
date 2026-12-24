@@ -129,7 +129,7 @@ class BackgroundService {
           // FIX-02: Consolidate heartbeat into TickManager
           TickManager.instance.registerTick(
             id: 'bg_heartbeat',
-            interval: const Duration(seconds: 30),
+            interval: const Duration(seconds: 60),
             priority: TickPriority.critical,
             callback: (_) => sendHeartbeat(),
           );

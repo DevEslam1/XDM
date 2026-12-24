@@ -18,6 +18,7 @@ import 'package:dmx/features/settings/provider/settings_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 
+
 /// Orchestrates HTTP multi-threaded downloads, managing mirrors, retries, and YT sync.
 /// Moved to feature domain layer for Clean Architecture.
 class HttpDownloadOrchestrator {
@@ -269,7 +270,9 @@ class HttpDownloadOrchestrator {
       ytCounterpartSize: ytCounterpartSize,
       ytCounterpartDownloadedBytes: ytCounterpartDownloadedBytes,
       isTorrent: false,
-      getEffectiveIntervalMs: () => 500, // Throttling interval
+      getEffectiveIntervalMs: () => PowerMonitor.screenOff
+          ? 5000
+          : (DownloadEngine.isInBackground ? 3000 : 500),
       lastDownloadedBytes: alreadyOnDisk,
       lastFileSize: resolvedFileSize,
     );

@@ -343,7 +343,7 @@ void configureTransferHttpClientAdapter(
   adapter.createHttpClient = () {
     final httpClient = HttpClient();
     httpClient.autoUncompress = false;
-    httpClient.maxConnectionsPerHost = 64;
+    httpClient.maxConnectionsPerHost = 24;
     httpClient.idleTimeout = const Duration(seconds: 30);
     httpClient.badCertificateCallback = DebugCertOverride.getCallback(url);
     if (useHttpProxy) {

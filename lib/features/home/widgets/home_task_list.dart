@@ -136,29 +136,15 @@ class HomeTaskList extends StatelessWidget {
       );
     }
 
-    return Selector<DownloadProvider, DownloadTask?>(
-      key: ValueKey(item.task!.id),
-      selector: (_, p) => p.taskById(item.task!.id),
-      shouldRebuild: (prev, next) {
-        if (prev == null || next == null) return prev != next;
-        return prev.status != next.status ||
-            (prev.progress - next.progress).abs() > 0.005 ||
-            (prev.speed - next.speed).abs() > 1024 ||
-            prev.errorMessage != next.errorMessage ||
-            prev.statusMessage != next.statusMessage ||
-            prev.fileSize != next.fileSize ||
-            (prev.downloadedBytes - next.downloadedBytes).abs() > 65536;
-      },
-      builder: (_, liveTask, __) {
-        final effectiveTask = liveTask ?? item.task!;
-        return DownloadCard(
-          key: ValueKey(effectiveTask.id),
-          task: effectiveTask,
-          compact: compact,
-          showDragHandle: showDragHandle,
-          index: index,
-        );
-      },
+    // DownloadCard already subscribes via a single quantized context.select<DownloadCardSnapshot>,
+    // so an outer Selector here would evaluate twice per progress tick for every visible card.
+    final task = item.task!;
+    return DownloadCard(
+      key: ValueKey(task.id),
+      task: task,
+      compact: compact,
+      showDragHandle: showDragHandle,
+      index: index,
     );
   }
 

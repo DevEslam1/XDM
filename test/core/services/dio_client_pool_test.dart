@@ -345,7 +345,7 @@ void main() {
         );
         expect(identical(created, spy), isTrue);
         expect(spy.autoUncompress, isFalse);
-        expect(spy.maxConnectionsPerHost, equals(64));
+        expect(spy.maxConnectionsPerHost, equals(24));
         expect(spy.idleTimeout, equals(const Duration(seconds: 30)));
         expect(spy.recordedBadCertCallback, isNotNull);
         expect(

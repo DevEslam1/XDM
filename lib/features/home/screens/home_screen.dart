@@ -441,7 +441,8 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    final surfaceClr = AppTheme.surfaceColor(isDark, elevated: true);
+    final isAmoled = context.select<SettingsProvider, bool>((s) => s.isAmoledMode);
+    final surfaceClr = AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: true);
 
     return AnimatedPadding(
       padding: EdgeInsets.only(bottom: bottomPadding),

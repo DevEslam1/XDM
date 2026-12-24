@@ -95,7 +95,7 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
         context,
         message:
             'iOS background execution is limited. Keep app open while downloading.',
-        color: AppTheme.neonAmber,
+        color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
         icon: Icons.info_outline,
         isDarkMode: isDark,
       );
@@ -646,7 +646,7 @@ class _DmxFloatingDock extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(outerRadius),
-                  boxShadow: settingsTuple.classicUi
+                  boxShadow: (settingsTuple.classicUi || PowerMonitor.isLowEndDevice)
                       ? null
                       : [
                           BoxShadow(

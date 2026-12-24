@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
+
 import '../../di/injection.dart';
 import '../download_engine.dart';
 import '../engines/http_download_engine.dart';
+import '../power_monitor.dart';
 import '../yt_counterpart_coordinator.dart';
 import 'cycle_state_resolver.dart';
 import 'engine_utils.dart';
@@ -578,11 +581,17 @@ class DownloadProgressHandler {
       // substantial delta check. Previously, if only the file list changed
       // (not bytes/peers/seeds/status), the progress was throttled and
       // file info was delayed, causing "no files" on the details screen.
+      final peerDelta =
+          (((p['numPeers'] as num?)?.toInt() ?? 0) - _lastEmittedPeerCount).abs();
+      final seedDelta =
+          (((p['numSeeds'] as num?)?.toInt() ?? 0) - _lastEmittedSeedCount).abs();
+      final peerOrSeedJump = (!DownloadEngine.isInBackground && !PowerMonitor.screenOff)
+          ? (peerDelta > 0 || seedDelta > 0)
+          : (peerDelta >= 5 || seedDelta >= 5);
       isSubstantialDelta = deltaBytes >= math.max(minTrigger, 1024 * 1024) ||
           (sm != _lastEmittedStatusMessage) ||
           progress.fileSize != _lastEmittedFileSize ||
-          ((p['numPeers'] as num?)?.toInt() ?? 0) != _lastEmittedPeerCount ||
-          ((p['numSeeds'] as num?)?.toInt() ?? 0) != _lastEmittedSeedCount ||
+          peerOrSeedJump ||
           (progress.torrentFiles != null &&
               progress.torrentFiles!.length != _lastEmittedTorrentFileCount);
     }

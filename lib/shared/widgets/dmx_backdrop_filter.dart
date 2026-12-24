@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/background_gate.dart';
+import '../../core/services/device_tier.dart';
 import '../../core/services/logging_service.dart';
 import '../../core/services/performance_monitor.dart';
 import '../../core/services/power_monitor.dart';
@@ -205,13 +206,11 @@ class _DmxBackdropFilterState extends State<DmxBackdropFilter> {
         PerformanceMonitor.shouldReduceMotion ||
         !BackgroundGate.allowHeavyOps ||
         !_allocated) {
-      return RepaintBoundary(
-        child: ColoredBox(
-          // FIX: derive the no-blur scrim from the resolved theme surface so
-          // it stays correct in light mode (was hardcoded black).
-          color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
-          child: RepaintBoundary(child: widget.child),
-        ),
+      return ColoredBox(
+        // FIX: derive the no-blur scrim from the resolved theme surface so
+        // it stays correct in light mode (was hardcoded black).
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
+        child: widget.child,
       );
     }
     bool reduceVisuals = false;
@@ -234,17 +233,17 @@ class _DmxBackdropFilterState extends State<DmxBackdropFilter> {
       }
     }
     if (reduceVisuals || classicUi) {
-      return RepaintBoundary(
-        child: ColoredBox(
-          // FIX: light scrim derived from the theme surface (was hardcoded
-          // black, which rendered dark in light mode).
-          color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
-          child: RepaintBoundary(child: widget.child),
-        ),
+      return ColoredBox(
+        // FIX: light scrim derived from the theme surface (was hardcoded
+        // black, which rendered dark in light mode).
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
+        child: widget.child,
       );
     }
-    final effectiveSigmaX = widget.sigmaX.clamp(0.0, 8.0);
-    final effectiveSigmaY = widget.sigmaY.clamp(0.0, 8.0);
+    final maxSigma =
+        DeviceTierService.current.tier == DeviceTier.balanced ? 4.0 : 8.0;
+    final effectiveSigmaX = widget.sigmaX.clamp(0.0, maxSigma);
+    final effectiveSigmaY = widget.sigmaY.clamp(0.0, maxSigma);
 
     if (_cachedFilter == null ||
         _lastSigmaX != effectiveSigmaX ||

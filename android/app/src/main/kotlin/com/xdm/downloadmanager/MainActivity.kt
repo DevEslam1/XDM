@@ -87,34 +87,9 @@ class MainActivity : FlutterActivity() {
         // For share intents, the manifest already sets TranslucentShareTheme
         // so no splash/white flash is shown.
         super.onCreate(savedInstanceState)
-        // Request maximum refresh rate on supported devices
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
-            val display = windowManager?.defaultDisplay
-            val modes = display?.supportedModes
-            val maxMode = modes?.maxByOrNull { it.refreshRate }
-            if (maxMode != null) {
-                val attrs = window?.attributes
-                if (attrs != null) {
-                    attrs.preferredDisplayModeId = maxMode.modeId
-                    window.attributes = attrs
-                }
-            }
-            window?.decorView?.post {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                    window?.decorView?.requestedFrameRate =
-                        android.view.View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
-                }
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val display = windowManager?.defaultDisplay
-            val maxRefreshRate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
-            val attrs = window?.attributes
-            if (attrs != null) {
-                attrs.preferredRefreshRate = maxRefreshRate
-                window.attributes = attrs
-            }
-        }
+        // Let Android/LTPO adapt refresh rate naturally (high during scroll/animation,
+        // low on static screens) to avoid unnecessary display/GPU power draw & heat.
+        window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         // Smart launcher widget deep link (cold start)
         handleDeepLink(intent)
     }
@@ -422,17 +397,14 @@ class MainActivity : FlutterActivity() {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
             when (call.method) {
                 "acquire" -> {
-                    // Release existing lock if held, then acquire fresh one
-                    wakeLock?.let {
-                        if (it.isHeld) it.release()
-                    }
-                    wakeLock = powerManager.newWakeLock(
+                    // Renew in place without releasing first to avoid an unprotected wake gap
+                    val lock = wakeLock ?: powerManager.newWakeLock(
                         PowerManager.PARTIAL_WAKE_LOCK,
                         "dmx:download_wakelock"
                     ).apply {
                         setReferenceCounted(false)
-                        acquire(45 * 60 * 1000L) // A4: 45-minute timeout — 3× the 15-min Dart renewal interval to survive Doze delays
-                    }
+                    }.also { wakeLock = it }
+                    lock.acquire(45 * 60 * 1000L)
                     result.success(true)
                 }
                 "release" -> {

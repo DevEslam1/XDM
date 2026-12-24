@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/app_theme.dart';
 import '../../core/utils/localization.dart';
 import '../../features/downloads/models/download_task.dart';
@@ -303,11 +304,13 @@ class DmxDialog extends StatelessWidget {
         accentColor ?? (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue);
     final textClr = AppTheme.textPrimaryOf(isDark);
 
-    final screenHeight = MediaQuery.sizeOf(context).height;
+    final mq = MediaQuery.of(context);
+    final availableHeight =
+        (mq.size.height - mq.viewInsets.bottom - 48.0).clamp(160.0, mq.size.height);
     final Widget dialogContent = ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: 560,
-        maxHeight: screenHeight * 0.75,
+        maxHeight: availableHeight * (availableHeight < 450 ? 0.92 : 0.78),
       ),
       child: DmxCardShell(
         accent: accentColor,
@@ -611,14 +614,18 @@ class DmxButton extends StatelessWidget {
                     Icon(icon, size: 16, color: textColor),
                     const SizedBox(width: 6),
                   ],
-                  Text(
-                    label.toUpperCase(),
-                    style: TextStyle(
-                      color: textColor,
-                      fontFamily: 'Space Grotesk',
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
+                  Flexible(
+                    child: Text(
+                      label.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: textColor,
+                        fontFamily: AppTheme.fontDisplay,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                   ),
                 ],
@@ -738,8 +745,7 @@ class DmxEmptyState extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isLandscape =
-            MediaQuery.of(context).orientation == Orientation.landscape ||
-                constraints.maxHeight < 360;
+            constraints.maxHeight < 450 || (MediaQuery.orientationOf(context) == Orientation.landscape && MediaQuery.sizeOf(context).shortestSide < 600);
         final iconSize = isLandscape ? 28.0 : 34.0;
         final containerPadding = isLandscape ? 14.0 : 20.0;
         final verticalSpacing = isLandscape ? 8.0 : 16.0;

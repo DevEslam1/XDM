@@ -3659,7 +3659,7 @@ class HttpTransferJob {
     final isBackground =
         DownloadEngine.isInBackground || PowerMonitor.screenOff;
     final saveInterval = isBackground
-        ? const Duration(seconds: 8).inMilliseconds
+        ? const Duration(seconds: 15).inMilliseconds
         : const Duration(seconds: 5).inMilliseconds;
     final speed = _lastSpeed;
     final saveByteThreshold = max(2 * 1024 * 1024, (speed * 1.5).toInt());

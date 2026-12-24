@@ -129,7 +129,7 @@ abstract final class DmxSemantics {
       case 'apks':
       case 'apps':
       case 'programs':
-        return AppTheme.accentMagenta;
+        return isDark ? AppTheme.accentMagenta : AppTheme.lightAccentMagenta;
       case 'torrent':
       case 'torrents':
         return isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet;

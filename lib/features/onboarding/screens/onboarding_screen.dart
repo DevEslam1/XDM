@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/performance_monitor.dart';
+import '../../../core/services/power_monitor.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/design/dmx_motion.dart';
@@ -857,20 +859,28 @@ class _SpeedometerGraphicState extends State<_SpeedometerGraphic>
   @override
   void initState() {
     super.initState();
+    final animate =
+        !PowerMonitor.isLowEndDevice && !PerformanceMonitor.shouldReduceMotion;
     _speedController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2500),
-    )..repeat(reverse: true);
-
+      value: animate ? 0.0 : 0.65,
+    );
     _threadController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
-    )..repeat();
-
+      value: animate ? 0.0 : 0.5,
+    );
     _glowController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
+      value: animate ? 0.0 : 0.5,
+    );
+    if (animate) {
+      _speedController.repeat(reverse: true);
+      _threadController.repeat();
+      _glowController.repeat(reverse: true);
+    }
   }
 
   @override
@@ -1189,15 +1199,22 @@ class _PlatformGridGraphicState extends State<_PlatformGridGraphic>
   @override
   void initState() {
     super.initState();
+    final animate =
+        !PowerMonitor.isLowEndDevice && !PerformanceMonitor.shouldReduceMotion;
     _revealController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3000),
-    )..repeat();
-
+      value: animate ? 0.0 : 0.5,
+    );
     _floatController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2000),
-    )..repeat(reverse: true);
+      value: animate ? 0.0 : 0.5,
+    );
+    if (animate) {
+      _revealController.repeat();
+      _floatController.repeat(reverse: true);
+    }
   }
 
   @override
@@ -1335,15 +1352,22 @@ class _TorrentGraphicState extends State<_TorrentGraphic>
   @override
   void initState() {
     super.initState();
+    final animate =
+        !PowerMonitor.isLowEndDevice && !PerformanceMonitor.shouldReduceMotion;
     _networkController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3000),
-    )..repeat();
-
+      value: animate ? 0.0 : 0.5,
+    );
     _progressController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 4000),
-    )..repeat();
+      value: animate ? 0.0 : 0.6,
+    );
+    if (animate) {
+      _networkController.repeat();
+      _progressController.repeat();
+    }
   }
 
   @override
@@ -1676,15 +1700,22 @@ class _ControlPanelGraphicState extends State<_ControlPanelGraphic>
   @override
   void initState() {
     super.initState();
+    final animate =
+        !PowerMonitor.isLowEndDevice && !PerformanceMonitor.shouldReduceMotion;
     _cycleController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 4000),
-    )..repeat();
-
+      value: animate ? 0.0 : 0.5,
+    );
     _toggleController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
+      value: animate ? 0.0 : 0.5,
+    );
+    if (animate) {
+      _cycleController.repeat();
+      _toggleController.repeat(reverse: true);
+    }
   }
 
   @override

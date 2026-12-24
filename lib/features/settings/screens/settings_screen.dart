@@ -437,8 +437,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 else
                   Expanded(
                     child: (isDesktop ||
-                            isTablet(context) ||
-                            isLandscape(context))
+                            MediaQuery.sizeOf(context).width >= 850)
                         ? Row(
                             children: [
                               // Side NavigationRail for Desktop / Tablet / Landscape
@@ -458,11 +457,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                                           selectedIndex: _selectedCategoryIndex,
                                           onDestinationSelected:
                                               _onCategorySelected,
-                                          backgroundColor: isDark
-                                              ? AppTheme.surface
-                                                  .withValues(alpha: 0.7)
-                                              : AppTheme.lightSurface
-                                                  .withValues(alpha: 0.7),
+                                          backgroundColor: AppTheme.surfaceColor(
+                                            isDark,
+                                            isAmoled: isAmoled,
+                                          ).withValues(alpha: 0.7),
                                           labelType: isCompactHeight
                                               ? NavigationRailLabelType.selected
                                               : NavigationRailLabelType.all,

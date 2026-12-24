@@ -698,13 +698,13 @@ class DownloadIsolatePool implements MemoryPressureListener {
   void _recordJobSpeed(String taskId, int speed) {
     if (speed > 0) {
       _jobSpeeds[taskId] = speed;
-      _rebalanceBandwidth();
+      if (_globalLimitBps > 0) _rebalanceBandwidth();
     }
   }
 
   void _removeJobSpeed(String taskId) {
     _jobSpeeds.remove(taskId);
-    _rebalanceBandwidth();
+    if (_globalLimitBps > 0) _rebalanceBandwidth();
   }
 
   void updateSpeedLimit(int bytesPerSecond, int activeCount) {

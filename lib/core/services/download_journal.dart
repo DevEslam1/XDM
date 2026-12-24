@@ -1382,12 +1382,15 @@ class DownloadJournal {
       _bytesSinceLastFsync += lineBytes;
       _flushCounter++;
 
-      if (_bytesSinceLastFsync >= 1024 * 1024) {
+      final fsyncThreshold =
+          (isScreenOff || isBg) ? 4 * 1024 * 1024 : 1024 * 1024;
+      if (_bytesSinceLastFsync >= fsyncThreshold) {
         await _fsyncLocked();
         _bytesSinceLastFsync = 0;
         _lastFlushRecordCount = _flushCounter;
       } else {
-        final flushInterval = isScreenOff ? 1 : (isBg ? 500 : 50);
+        // Batch screen-off/background flushes to prevent write amplification & heat.
+        final flushInterval = isScreenOff ? 250 : (isBg ? 500 : 50);
         if (_flushCounter - _lastFlushRecordCount >= flushInterval) {
           await _sink!.flush();
           _lastFlushRecordCount = _flushCounter;
@@ -1432,6 +1435,9 @@ class DownloadJournal {
     final withoutCrc = jsonEncode(payload);
     final crc = crc32(utf8.encode(withoutCrc));
     payload['c'] = crc;
+    if (withoutCrc.endsWith('}')) {
+      return '${withoutCrc.substring(0, withoutCrc.length - 1)},"c":$crc}';
+    }
     return jsonEncode(payload);
   }
 
@@ -1755,18 +1761,20 @@ class DownloadJournal {
     }
   }
 
+  static final List<int> _crc32Table = List<int>.generate(256, (n) {
+    var c = n;
+    for (var k = 0; k < 8; k++) {
+      c = ((c & 1) != 0) ? ((c >> 1) ^ 0xEDB88320) : (c >> 1);
+    }
+    return c & 0xFFFFFFFF;
+  }, growable: false);
+
   /// Calculates CRC32 checksum for journal record verification and benchmarking.
   static int crc32(List<int> bytes) {
     var crc = 0xFFFFFFFF;
-    for (final byte in bytes) {
-      crc ^= byte;
-      for (var i = 0; i < 8; i++) {
-        if ((crc & 1) != 0) {
-          crc = ((crc >> 1) ^ 0xEDB88320) & 0xFFFFFFFF;
-        } else {
-          crc = (crc >> 1) & 0xFFFFFFFF;
-        }
-      }
+    final table = _crc32Table;
+    for (var i = 0; i < bytes.length; i++) {
+      crc = table[(crc ^ bytes[i]) & 0xFF] ^ (crc >> 8);
     }
     return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
   }

@@ -153,22 +153,28 @@ class AppTheme {
   //  MOTION TOKENS — shared timing so the whole app moves as one
   // ══════════════════════════════════════════════════════════════
   static const Duration motionFast = Duration(milliseconds: 140);
-  static const Duration motionBase = Duration(milliseconds: 240);
-  static const Duration motionSlow = Duration(milliseconds: 420);
-  static const Duration motionReveal = Duration(milliseconds: 600);
-  static const Curve motionCurve = Curves.easeOutCubic;
+  static const Duration motionBase = Duration(milliseconds: 220);
+  static const Duration motionSlow = Duration(milliseconds: 340);
+  static const Duration motionReveal = Duration(milliseconds: 480);
+  static const Curve motionCurve = Cubic(0.2, 0.0, 0.0, 1.0);
   static const Curve motionSpring = Curves.easeOutQuart;
 
-  static Color inkOn(Color accent) =>
-      accent.computeLuminance() > 0.45 ? const Color(0xFF101318) : Colors.white;
+  /// Picks the higher-contrast ink color (#101318 vs #FFFFFF) for WCAG AA+.
+  static Color inkOn(Color accent) {
+    const darkInk = Color(0xFF101318);
+    final l = accent.computeLuminance();
+    final whiteRatio = (1.0 + 0.05) / (l + 0.05);
+    final darkRatio = (l + 0.05) / (darkInk.computeLuminance() + 0.05);
+    return darkRatio >= whiteRatio ? darkInk : Colors.white;
+  }
 
   static Color resolve(bool isDark, Color dark, Color light) =>
       isDark ? dark : light;
 
   /// Panel background color used for inner form fields, well inputs, and option panels.
   static Color panelBg(bool isDark, {bool isAmoled = false}) => isDark
-      ? (isAmoled ? amoledBgSunken : const Color(0xFF0F0F16))
-      : const Color(0xFFF1F5F9);
+      ? (isAmoled ? amoledBgSunken : bgSunken)
+      : lightBgSunken;
 
   /// Background color considering theme mode and amoled flag.
   static Color getBackground(bool isDark, {bool isAmoled = false}) =>
@@ -738,7 +744,7 @@ class AppTheme {
         surface: surf,
         onSurface: isDark ? textPrimary : lightTextPrimary,
         error: isDark ? errorOnDark : errorOnLight,
-        onError: Colors.white,
+        onError: inkOn(isDark ? errorOnDark : errorOnLight),
         outline: bdr,
       ),
       cardTheme: CardThemeData(
@@ -754,7 +760,9 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
           side: BorderSide(
-            color: isDark ? borderStrong : lightBorderStrong,
+            color: isDark
+                ? (isAmoled ? amoledBorder : borderStrong)
+                : lightBorderStrong,
             width: 0.8,
           ),
         ),
@@ -777,14 +785,14 @@ class AppTheme {
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(
-            color: isDark ? borderSubtle : lightBorderSubtle,
+            color: isDark ? (isAmoled ? amoledBorderSubtle : borderSubtle) : lightBorderSubtle,
             width: 0.8,
           ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(
-            color: isDark ? borderSubtle : lightBorderSubtle,
+            color: isDark ? (isAmoled ? amoledBorderSubtle : borderSubtle) : lightBorderSubtle,
             width: 0.8,
           ),
         ),
@@ -815,7 +823,9 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(
-            color: isDark ? borderStrong : lightBorderStrong,
+            color: isDark
+                ? (isAmoled ? amoledBorder : borderStrong)
+                : lightBorderStrong,
             width: 0.6,
           ),
         ),
@@ -829,13 +839,15 @@ class AppTheme {
           if (states.contains(WidgetState.selected)) {
             return primary.withValues(alpha: 0.22);
           }
-          return isDark ? borderSubtle : lightBorderSubtle;
+          return isDark ? (isAmoled ? amoledBorderSubtle : borderSubtle) : lightBorderSubtle;
         }),
         trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: primary,
-        inactiveTrackColor: isDark ? borderSubtle : lightBorderSubtle,
+        inactiveTrackColor: isDark
+            ? (isAmoled ? amoledBorderSubtle : borderSubtle)
+            : lightBorderSubtle,
         thumbColor: primary,
         overlayColor: primary.withValues(alpha: 0.14),
         trackHeight: 3,
@@ -854,10 +866,12 @@ class AppTheme {
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
-          color: isDark ? surfaceRaised : const Color(0xFF101828),
+          color: isDark ? surfaceRaisedColor : const Color(0xFF101828),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isDark ? borderStrong : Colors.transparent,
+            color: isDark
+                ? (isAmoled ? amoledBorder : borderStrong)
+                : Colors.transparent,
             width: 0.6,
           ),
         ),
@@ -889,7 +903,7 @@ class AppTheme {
         ),
       ),
       dividerTheme: DividerThemeData(
-        color: isDark ? borderSubtle : lightBorderSubtle,
+        color: isDark ? (isAmoled ? amoledBorderSubtle : borderSubtle) : lightBorderSubtle,
         thickness: 0.8,
         space: 1,
       ),
@@ -922,7 +936,7 @@ class AppTheme {
         iconTheme: IconThemeData(
           color: isDark ? textPrimary : lightTextPrimary,
         ),
-        systemOverlayStyle: statusBar(isDark),
+        systemOverlayStyle: statusBar(isDark, isAmoled: isAmoled),
       ),
     );
   }

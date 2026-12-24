@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/device_tier.dart';
 import '../../../core/services/download_engine.dart';
 import '../../../core/services/power_monitor.dart';
 import '../../../core/services/tick_manager.dart';
@@ -638,16 +639,25 @@ class _DetailsSpeedGraphPanelState extends State<DetailsSpeedGraphPanel> {
   void initState() {
     super.initState();
     _updateSpotsIfNeeded();
+    final interval = DeviceTierService.current.isLowEnd
+        ? const Duration(seconds: 2)
+        : const Duration(seconds: 1);
     TickManager.instance.registerTick(
       id: _tickId,
-      interval: const Duration(seconds: 1),
+      interval: interval,
       priority: TickPriority.normal,
       callback: (_) {
         if (!mounted) {
           TickManager.instance.unregisterTick(_tickId);
           return;
         }
-        if (!PowerMonitor.screenOff && DownloadEngine.appInForeground) {
+        final isActive = widget.task.status == DownloadStatus.downloading ||
+            (widget.task.status == DownloadStatus.completed &&
+                widget.task.isTorrent &&
+                widget.task.seedingEnabled);
+        if (isActive &&
+            !PowerMonitor.screenOff &&
+            DownloadEngine.appInForeground) {
           setState(() {
             _updateSpotsIfNeeded(force: true);
           });

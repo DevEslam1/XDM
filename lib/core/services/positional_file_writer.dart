@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -6,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:logging/logging.dart';
 import 'package:synchronized/synchronized.dart';
+
 import 'download_engine.dart';
 import 'engine/engine_exceptions.dart';
 import 'service_registry.dart';
@@ -700,7 +702,7 @@ class AsyncWritePipeline {
 
   final RandomAccessFile _raf;
   final int maxQueueBytes;
-  final List<_WriteBatch> _queue = [];
+  final ListQueue<_WriteBatch> _queue = ListQueue<_WriteBatch>();
   final Lock _drainLock = Lock();
   Completer<void>? _drainCompleter;
   int _queueBytes = 0;
@@ -741,7 +743,7 @@ class AsyncWritePipeline {
       _draining = true;
       try {
         while (_queue.isNotEmpty && !_closed) {
-          final batch = _queue.removeAt(0);
+          final batch = _queue.removeFirst();
           try {
             await _raf.setPosition(batch.position);
             await _raf.writeFrom(batch.data);

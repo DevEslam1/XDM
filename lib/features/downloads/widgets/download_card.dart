@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/domain/download_data_status.dart';
 import '../../../core/domain/torrent_models.dart';
+import '../../../core/services/device_tier.dart';
 import '../../../core/services/download_engine.dart';
 import '../../../core/services/performance_monitor.dart';
 import '../../../core/services/power_monitor.dart';
@@ -185,7 +186,6 @@ class _DownloadCardState extends State<DownloadCard>
     // Keeping ALL cards alive causes massive memory waste with large download lists.
     final status = widget.task.status;
     return status == DownloadStatus.downloading ||
-        status == DownloadStatus.queued ||
         status == DownloadStatus.merging;
   }
 
@@ -562,6 +562,8 @@ class StatusChipPulseDriver with WidgetsBindingObserver {
 
   void _start() {
     if (PowerMonitor.screenOff ||
+        PowerMonitor.isLowEndDevice ||
+        PowerMonitor.batterySaverMode != BatterySaverMode.off ||
         DownloadEngine.isInBackground ||
         PerformanceMonitor.shouldReduceMotion ||
         _refCount <= 0) {
@@ -572,6 +574,8 @@ class StatusChipPulseDriver with WidgetsBindingObserver {
     // opacity transition visually smooth while cutting CPU timer wakeups ~38%.
     _timer = Timer.periodic(const Duration(milliseconds: 80), (_) {
       if (PowerMonitor.screenOff ||
+          PowerMonitor.isLowEndDevice ||
+          PowerMonitor.batterySaverMode != BatterySaverMode.off ||
           DownloadEngine.isInBackground ||
           PerformanceMonitor.shouldReduceMotion ||
           _refCount <= 0) {
@@ -4203,18 +4207,19 @@ class _SparklinePainter extends CustomPainter {
     fillPath.lineTo(size.width, size.height);
     fillPath.close();
 
-    final areaPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          color.withValues(alpha: 0.22),
-          color.withValues(alpha: 0.0),
-        ],
-      ).createShader(Offset.zero & size)
-      ..style = PaintingStyle.fill;
-
-    canvas.drawPath(fillPath, areaPaint);
+    if (!DeviceTierService.current.isLowEnd) {
+      final areaPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            color.withValues(alpha: 0.22),
+            color.withValues(alpha: 0.0),
+          ],
+        ).createShader(Offset.zero & size)
+        ..style = PaintingStyle.fill;
+      canvas.drawPath(fillPath, areaPaint);
+    }
     canvas.drawPath(path, paint);
   }
 

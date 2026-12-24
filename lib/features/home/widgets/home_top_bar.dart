@@ -109,8 +109,10 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
             : Row(
                 key: const ValueKey('home_brand_row'),
                 children: [
-                  const DmxAppIcon(size: 26, showGlow: false),
-                  const SizedBox(width: 9),
+                  if (screenWidth >= 360) ...[
+                    const DmxAppIcon(size: 26, showGlow: false),
+                    const SizedBox(width: 9),
+                  ],
                   if (screenWidth >= 380)
                     Text(
                       'XDM',
@@ -314,7 +316,7 @@ class _HomeSearchField extends StatelessWidget {
       child: AnimatedContainer(
         duration: AppTheme.motionFast,
         curve: AppTheme.motionCurve,
-        height: 42,
+        constraints: const BoxConstraints(minHeight: DmxTokens.touchTargetMin),
         decoration: BoxDecoration(
           color: AppTheme.panelBg(isDark, isAmoled: isAmoled),
           borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
