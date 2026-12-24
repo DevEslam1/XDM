@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -278,11 +280,18 @@ abstract final class BackupHelper {
     );
     if (password == null) return;
     final cleanPassword = password.trim();
-    final jsonStr = provider.exportBackupJson(
+    final jsonStr = await provider.exportBackupJsonAsync(
       password: cleanPassword.isNotEmpty ? cleanPassword : null,
     );
+    final tempDir = await getTemporaryDirectory();
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final backupFile = File(p.join(tempDir.path, 'xdm_backup_$stamp.json'));
+    await backupFile.writeAsString(jsonStr, flush: true);
     await SharePlus.instance.share(
-      ShareParams(text: jsonStr, subject: 'XDM Settings & Downloads Backup'),
+      ShareParams(
+        files: [XFile(backupFile.path)],
+        subject: 'XDM Settings & Downloads Backup',
+      ),
     );
   }
 

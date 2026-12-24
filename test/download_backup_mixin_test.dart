@@ -136,6 +136,25 @@ void main() {
       expect(databaseService.deleteCalls, 1);
       expect(databaseService.clearCalls, 0);
     });
+
+    test('exportBackupJsonAsync offloads encrypted backup to compute() and round-trips', () async {
+      provider.providerTasks.add(_sampleTask('async-1'));
+
+      final export = await provider.exportBackupJsonAsync(password: 'strong-pass-123');
+      final importedProvider = TestBackupProvider(
+        tasks: <DownloadTask>[],
+        databaseService: FakeDatabaseService(),
+      );
+
+      final result = await importedProvider.importBackupJson(
+        export,
+        password: 'strong-pass-123',
+      );
+
+      expect(result, isTrue);
+      expect(importedProvider.providerTasks, hasLength(1));
+      expect(importedProvider.providerTasks.first.id, 'async-1');
+    });
   });
 }
 

@@ -36,25 +36,18 @@ mixin DownloadBackupMixin {
   // ---------------------------------------------------------------------------
   // Encryption helpers
   // ---------------------------------------------------------------------------
-  /// Derives a key of [keyLength] bytes from [password] and [salt] using
-  /// PBKDF2-HMAC-SHA256 (100k iterations).
-  List<int> _deriveKey(String password, List<int> salt, {int keyLength = 32}) {
-    return _deriveKeyStatic(password, salt, keyLength: keyLength);
-  }
-
-  List<int> _secureRandomBytes(int length) {
-    final rng = Random.secure();
-    return List<int>.generate(length, (_) => rng.nextInt(256));
-  }
-
   /// Encrypts [jsonStr] as XDMCRYPT5 (AES-256-CBC + HMAC-SHA256 with separate
   /// 32-byte encryption and MAC keys derived from a 64-byte PBKDF2-HMAC-SHA256
   /// output and a random per-backup salt):
   ///
   ///   [XDMCRYPT5][salt 16][iv 16][ciphertext][hmac 32]
   String encryptBackup(String jsonStr, String password) {
-    final salt = _secureRandomBytes(16);
-    final keyMaterial = _deriveKey(password, salt, keyLength: 64);
+    return _encryptBackupStatic(jsonStr, password);
+  }
+
+  static String _encryptBackupStatic(String jsonStr, String password) {
+    final salt = _secureRandomBytesStatic(16);
+    final keyMaterial = _deriveKeyStatic(password, salt, keyLength: 64);
     final aesKeyBytes = keyMaterial.sublist(0, 32);
     final macKeyBytes = keyMaterial.sublist(32, 64);
     final key = encrypt_lib.Key(Uint8List.fromList(aesKeyBytes));
@@ -68,6 +61,11 @@ mixin DownloadBackupMixin {
     final mac = Hmac(sha256, macKeyBytes).convert(payload).bytes;
     final finalBytes = [...payload, ...mac];
     return base64Encode(finalBytes);
+  }
+
+  static List<int> _secureRandomBytesStatic(int length) {
+    final rand = Random.secure();
+    return List<int>.generate(length, (_) => rand.nextInt(256));
   }
 
   String? decryptBackup(String encryptedBase64, String password) {
@@ -229,6 +227,20 @@ mixin DownloadBackupMixin {
   // ---------------------------------------------------------------------------
   String exportBackupJson({String? password}) {
     final list = providerTasks.map((t) => t.toMap()).toList();
+    return _buildExportBackupStatic(list, password);
+  }
+
+  /// Offloads JSON serialization, SHA-256 checksumming, and PBKDF2-HMAC-SHA256
+  /// encryption (100k iterations) to a background isolate via [compute].
+  Future<String> exportBackupJsonAsync({String? password}) {
+    final list = providerTasks.map((t) => t.toMap()).toList();
+    return compute(_exportBackupIsolate, (list, password));
+  }
+
+  static String _buildExportBackupStatic(
+    List<Map<String, dynamic>> list,
+    String? password,
+  ) {
     final tasksJson = jsonEncode(list);
     final checksum = sha256.convert(utf8.encode(tasksJson)).toString();
     final envelope = {
@@ -239,7 +251,7 @@ mixin DownloadBackupMixin {
     };
     final jsonStr = jsonEncode(envelope);
     if (password != null && password.isNotEmpty) {
-      return encryptBackup(jsonStr, password);
+      return _encryptBackupStatic(jsonStr, password);
     }
     return jsonStr;
   }
@@ -551,6 +563,10 @@ mixin DownloadBackupMixin {
       return 0;
     }
   }
+}
+
+String _exportBackupIsolate((List<Map<String, dynamic>>, String?) args) {
+  return DownloadBackupMixin._buildExportBackupStatic(args.$1, args.$2);
 }
 
 String? _decryptBackupIsolate((String, String) args) {

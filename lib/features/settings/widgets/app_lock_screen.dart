@@ -38,11 +38,17 @@ class _AppLockScreenState extends State<AppLockScreen> {
   @override
   void initState() {
     super.initState();
-    if (!widget.isSettingUp) _refreshLockout();
+    if (!widget.isSettingUp) {
+      unawaited(AppLockService.setSecureFlag(true));
+      _refreshLockout();
+    }
   }
 
   @override
   void dispose() {
+    if (!widget.isSettingUp) {
+      unawaited(AppLockService.setSecureFlag(false));
+    }
     _lockoutTimer?.cancel();
     _pinController.dispose();
     super.dispose();

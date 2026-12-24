@@ -27,6 +27,22 @@ class AppLockService {
 
   static const MethodChannel _monotonicChannel =
       MethodChannel('com.dmx.app/monotonic_clock');
+  static const MethodChannel _securityChannel =
+      MethodChannel('com.dmx.app/security');
+
+  /// Toggles Android FLAG_SECURE so app-switcher thumbnails and screenshots
+  /// cannot capture sensitive download lists or PIN input while locked.
+  static Future<void> setSecureFlag(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _securityChannel.invokeMethod<bool>(
+        'setSecureFlag',
+        {'enabled': enabled},
+      );
+    } catch (e) {
+      _log.warning('Failed to set FLAG_SECURE=$enabled: $e');
+    }
+  }
   static final _log = LoggingService.logger('AppLockService');
 
   static int? _monotonicLockoutStartMs;

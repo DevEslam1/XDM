@@ -1775,9 +1775,10 @@ class HttpTransferJob {
             !_cancelToken.isCancelled &&
             !failFast.isCompleted) {
           int? chunkIndex;
+          final maxTotalChunks = max(cmd.threadCount * 4, 64);
           if (pendingQueue.isNotEmpty) {
             chunkIndex = pendingQueue.removeAt(0);
-          } else {
+          } else if (st.chunks.length < maxTotalChunks) {
             // Check if we can split the hottest active chunk (>= 2MB remaining)
             int bestHottest = -1;
             int maxRemaining = 0;
@@ -1808,7 +1809,6 @@ class HttpTransferJob {
                   if (_chunkDurabilityBaselines.length < st.chunks.length) {
                     _chunkDurabilityBaselines.add(0);
                   }
-                  st.threadCount = st.chunks.length;
                   chunkIndex = st.chunks.length - 1;
                   debugPrint(
                     '[AdaptiveScheduler] Split hottest chunk $bestHottest -> '

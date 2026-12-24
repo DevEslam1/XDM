@@ -20,8 +20,6 @@ dependencies:
   # Networking
   dio: ^5.11.1
   connectivity_plus: ^7.3.2
-  cronet_http: ^1.10.3
-  cupertino_http: ^3.3.0
 
   # Storage / DB
   hive: ^2.2.3
@@ -30,7 +28,6 @@ dependencies:
   path_provider: ^2.1.7
   path: ^1.9.1
   drift: ^2.36.0
-  sqlite3_flutter_libs: ^0.6.0+eol
 
   # Permissions / platform
   permission_handler: ^13.1.1
@@ -74,19 +71,18 @@ dependencies:
 
   # Crash reporting
   sentry_flutter: ^10.9.0
-  flutter_highlight: ^0.7.0
   code_text_field: ^1.1.0
   highlight: ^0.7.0
-  plugin_platform_interface: ^2.1.8
-  path_provider_platform_interface: ^2.1.3
   material_ui: ^1.14.0
 
 
 
-  cupertino_ui: any
+  cupertino_ui: ^1.1.8
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  plugin_platform_interface: ^2.1.8
+  path_provider_platform_interface: ^2.1.3
   integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0

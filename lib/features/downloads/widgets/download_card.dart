@@ -295,19 +295,10 @@ class _DownloadCardState extends State<DownloadCard>
                 }
                 return false;
               } else {
-                // Completed downloads → instant soft-delete via UndoService
-                // (file is already fully written; no partial-file risk).
+                // Completed downloads → confirm immediately and commit-then-undo
+                // in onDismissed so the Dismissible leaves the tree cleanly and
+                // deletes are never lost if the app closes within the undo window.
                 if (task.status == DownloadStatus.completed) {
-                  final taskCopy = task;
-                  UndoService.instance.execute(
-                    context: context,
-                    message: '${task.fileName} deleted',
-                    action: () async =>
-                        provider.deleteTask(taskCopy.id, deleteFiles: false),
-                    undo: () async {
-                      await provider.restoreTask(taskCopy);
-                    },
-                  );
                   return true;
                 }
 
@@ -329,8 +320,24 @@ class _DownloadCardState extends State<DownloadCard>
               }
             },
             onDismissed: (direction) {
-              if (direction == DismissDirection.endToStart &&
-                  task.status != DownloadStatus.completed) {
+              if (direction != DismissDirection.endToStart) return;
+              if (task.status == DownloadStatus.completed) {
+                final taskCopy = task;
+                final isDarkMode = context.read<SettingsProvider>().isDarkMode;
+                unawaited(provider.deleteTask(taskCopy.id, deleteFiles: false));
+                unawaited(
+                  UndoService.instance.execute(
+                    context: context,
+                    message: '${taskCopy.fileName} deleted',
+                    isDarkMode: isDarkMode,
+                    alreadyCommitted: true,
+                    action: () async {},
+                    undo: () async {
+                      await provider.restoreTask(taskCopy);
+                    },
+                  ),
+                );
+              } else {
                 provider.deleteTask(
                   task.id,
                   deleteFiles: pendingDeleteFiles ?? false,

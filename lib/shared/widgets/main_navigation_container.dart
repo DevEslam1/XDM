@@ -87,7 +87,6 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
         }
       });
     }
-    _checkClipboard();
     BackgroundService.onIosBackgroundUnavailable = () {
       if (!mounted) return;
       final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -102,7 +101,9 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
     };
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _showAppLockIfNeeded();
-      if (mounted) _checkAppUpdates();
+      if (!mounted) return;
+      unawaited(_checkClipboard());
+      _checkAppUpdates();
     });
   }
 
@@ -146,8 +147,14 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _checkClipboard();
-      _showAppLockIfNeeded();
+      unawaited(_handleResumed());
+    }
+  }
+
+  Future<void> _handleResumed() async {
+    await _showAppLockIfNeeded();
+    if (mounted && !_lockScreenVisible) {
+      await _checkClipboard();
     }
   }
 
@@ -173,7 +180,9 @@ class _MainNavigationContainerState extends State<MainNavigationContainer>
   bool _isCheckingClipboard = false;
 
   Future<void> _checkClipboard() async {
-    if (_isCheckingClipboard || _isShowingClipboardDialog) return;
+    if (_lockScreenVisible || _isCheckingClipboard || _isShowingClipboardDialog) {
+      return;
+    }
     _isCheckingClipboard = true;
     try {
       final now = DateTime.now();

@@ -119,6 +119,8 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
   bool _isMetadataResolved = false;
   bool _isResolvingLink = false;
   bool _isSubmitting = false;
+  int _bulkCurrent = 0;
+  int _bulkTotal = 0;
   String? _submitError;
   String _resolvedFileName = '';
   int _resolvedFileSize = 0;
@@ -1045,7 +1047,15 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
               : chosenStream['quality'] as String?;
         }
 
+        if (mounted) {
+          setState(() {
+            _bulkCurrent = 0;
+            _bulkTotal = urls.length;
+          });
+        }
         for (final singleUrl in urls) {
+          if (!mounted) break;
+          setState(() => _bulkCurrent++);
           if (!isValidTransmissionUrl(singleUrl)) {
             invalidCount++;
             continue;
@@ -1128,8 +1138,9 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                     final retryStreams =
                         await YoutubeService.getStreamsForAnyUrl(singleUrl);
                     if (retryStreams != null && retryStreams.isNotEmpty) {
-                      // Use the first stream as best-effort
-                      final stream = retryStreams.first;
+                      final stream = bulkQualityPreset != null
+                          ? _pickBulkStream(retryStreams, bulkQualityPreset)
+                          : retryStreams.first;
                       final streamUrl =
                           (stream['src'] ?? stream['url'] ?? '') as String;
                       final title =
@@ -1146,6 +1157,11 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                             : settings.customDownloadPath ?? '',
                         threadCount: _selectedThreads,
                         downloadPageUrl: singleUrl,
+                        youtubeQualityPreset:
+                            bulkQualityPreset ?? stream['quality'] as String?,
+                        mergedAudioUrl: stream['audioSrc'] as String?,
+                        audioSize: (stream['audioSize'] as num?)?.toInt() ?? 0,
+                        thumbnailUrl: stream['thumbnailUrl'] as String?,
                         authUsername: _authUsernameOrNull,
                         authPassword: _authPasswordOrNull,
                         customHeaders: _collectCustomHeaders(),
@@ -1163,19 +1179,13 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
             await provider.addDownload(
               name: singleName,
               url: singleUrl,
-              size: _isMetadataResolved ? _resolvedFileSize : 0,
+              size: 0,
               category: _selectedCategory == 'Auto' ? '' : _selectedCategory,
               savePath: _pathController.text.trim(),
               threadCount: _selectedThreads,
               scheduledAt: _isScheduled ? _scheduledDateTime : null,
-              torrentFiles: _torrentFiles.isNotEmpty ? _torrentFiles : null,
               downloadPageUrl:
                   widget.downloadPageUrl ?? _referrerController.text.trim(),
-              youtubeQualityPreset: _resolvedYoutubeQualityPreset,
-              torrentId: _resolvedTorrentId,
-              mergedAudioUrl: _resolvedAudioUrl,
-              audioSize: _resolvedAudioSize ?? 0,
-              thumbnailUrl: _resolvedThumbnailUrl,
               authUsername: _authUsernameOrNull,
               authPassword: _authPasswordOrNull,
               customHeaders: _collectCustomHeaders(),
@@ -1889,7 +1899,11 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                 (_isResolvingLink && !_isTorrentOrMagnet)
                     ? (isRtl ? 'انتظار الاتصال...' : 'Connecting...')
                     : _isSubmitting
-                        ? (isRtl ? 'جاري الإضافة...' : 'Adding...')
+                        ? (_bulkTotal > 1
+                            ? (isRtl
+                                ? 'جاري الإضافة $_bulkCurrent / $_bulkTotal...'
+                                : 'Adding $_bulkCurrent / $_bulkTotal...')
+                            : (isRtl ? 'جاري الإضافة...' : 'Adding...'))
                         : L10n.of(context, 'add_btn'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

@@ -510,7 +510,17 @@ class MainActivity : FlutterActivity() {
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.dmx.app/security").setMethodCallHandler { call, result ->
-            if (call.method == "verifyApkSignature") {
+            if (call.method == "setSecureFlag") {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                runOnUiThread {
+                    if (enabled) {
+                        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                    result.success(true)
+                }
+            } else if (call.method == "verifyApkSignature") {
                 val path = call.argument<String>("path")
                 if (path == null) {
                     result.error("INVALID_ARGS", "path is required", null)

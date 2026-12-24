@@ -91,19 +91,6 @@ Future<void> main(List<String> args) async {
     // is not yet initialized. The authoritative init happens in PHASE 3 (after ensureInitialized).
 
     WidgetsFlutterBinding.ensureInitialized();
-
-    // Plan 07 §7.2: detect the device tier once, then size the image cache
-    // from it (continuous RAM-scaled budget) or the user's explicit override.
-    await DeviceTierService.detect();
-
-    // ── Frame performance monitoring (UI-jank diagnostics + auto-degrade) ──
-    // Plan 07 §7.1: this now runs in RELEASE too (low overhead — per-frame
-    // integer counters; verbose logging stays debug-gated inside FrameWatchdog).
-    // Sustained jank triggers a *gradual* degrade (GPU/visuals first) rather
-    // than a blunt jump to full battery-saver.
-    await FrameWatchdog.detectRefreshRate();
-    PerformanceMonitor.instance.start();
-    FrameWatchdog.start();
     int consecutiveJankWindows = 0;
     FrameWatchdog.onJankDetected = (jankRatio) {
       try {
@@ -137,8 +124,7 @@ Future<void> main(List<String> args) async {
       }
     };
 
-    await PowerMonitor.init();
-    await ProtocolCache.init();
+
 
     // Custom error widget builder for better UX & transient error retry
     ErrorWidget.builder = (FlutterErrorDetails errorDetails) {
@@ -178,13 +164,47 @@ Future<void> main(List<String> args) async {
       final isPrimary = await SingleInstanceService().initialize(args);
       if (!isPrimary) exit(0);
 
-      // ── PHASE 2: Parallel fast inits (no secure storage, no native) ──
-      final info = await PackageInfo.fromPlatform();
-      setAppVersion(info.version);
-
-      // ── PHASE 3: Settings (required for theme before runApp) ──
+      // ── PHASE 2 & 3: Parallel independent startup inits (no sequential stalls) ──
       final settingsProvider = SettingsProvider.instance;
-      await settingsProvider.load();
+      String? initialUrl = SingleInstanceService().initialUrl;
+      Future<String?> fetchShareUrl() async {
+        final existing = initialUrl;
+        if (existing != null && existing.trim().isNotEmpty) return existing;
+        try {
+          final sharedFiles = await ReceiveSharingIntent.instance
+              .getInitialMedia()
+              .timeout(const Duration(milliseconds: 150));
+          if (sharedFiles.isNotEmpty) {
+            final raw = sharedFiles.first.path.trim();
+            final extracted = extractUrlFromText(raw) ?? raw;
+            if (isHttpUrl(extracted) ||
+                isMagnetUrl(extracted) ||
+                isTorrentFileUrl(extracted)) {
+              return extracted;
+            }
+          }
+        } on TimeoutException {
+          // Fast timeout when no share intent is waiting - normal startup path.
+        } catch (e, st) {
+          Logger('main').fine('[main] share intent query error: $e', e, st);
+        }
+        return null;
+      }
+
+      late final PackageInfo info;
+      await Future.wait<void>([
+        DeviceTierService.detect(),
+        FrameWatchdog.detectRefreshRate(),
+        PowerMonitor.init(),
+        PackageInfo.fromPlatform().then((v) => info = v),
+        settingsProvider.load(),
+        fetchShareUrl().then((u) {
+          if (u != null) initialUrl = u;
+        }),
+      ]);
+      setAppVersion(info.version);
+      PerformanceMonitor.instance.start();
+      FrameWatchdog.start();
       // FIX(P3.1): Apply DioNetworkPolicy (HTTPS-only, proxy) at startup so
       // browser/metadata-probe clients enforce the policy from the first
       // request, not only after the network settings page is visited.
@@ -203,9 +223,7 @@ Future<void> main(List<String> args) async {
       settingsProvider.addListener(_applyImageCacheBudget);
       XdmBackendClient().refreshConfig();
 
-      // ── Crash reporting: initializes Sentry when SENTRY_DSN is set ──
-      // No-op otherwise; errors before this point go to the console logger.
-      await CrashReportingService.init();
+
       await configureDependencies();
       // 2.2: Register the AppLifecycleCoordinator as the sole WidgetsBinding observer.
       AppLifecycleCoordinator.init();
@@ -269,28 +287,7 @@ Future<void> main(List<String> args) async {
         dispose: (p) => p.dispose(),
       );
 
-      // Fast share-intent detection (bounded by 150ms timeout)
-      String? initialUrl = SingleInstanceService().initialUrl;
-      if (initialUrl == null || initialUrl.trim().isEmpty) {
-        try {
-          final sharedFiles = await ReceiveSharingIntent.instance
-              .getInitialMedia()
-              .timeout(const Duration(milliseconds: 150));
-          if (sharedFiles.isNotEmpty) {
-            final raw = sharedFiles.first.path.trim();
-            final extracted = extractUrlFromText(raw) ?? raw;
-            if (isHttpUrl(extracted) ||
-                isMagnetUrl(extracted) ||
-                isTorrentFileUrl(extracted)) {
-              initialUrl = extracted;
-            }
-          }
-        } on TimeoutException {
-          // Fast timeout when no share intent is waiting - normal startup path.
-        } catch (e, st) {
-          Logger('main').fine('[main] share intent query error: $e', e, st);
-        }
-      }
+
 
       if (kDebugMode) {
         runApp(
@@ -332,7 +329,11 @@ Future<void> main(List<String> args) async {
         try {
           // DB + torrent native init in parallel.
           // Torrent MUST be ready before load() pumps torrent tasks.
-          final initFutures = <Future<void>>[databaseService.init()];
+          final initFutures = <Future<void>>[
+            databaseService.init(),
+            ProtocolCache.init(),
+            CrashReportingService.init(),
+          ];
           if (TorrentService.isSupported) {
             initFutures.add(() async {
               try {

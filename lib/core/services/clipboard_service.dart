@@ -100,9 +100,13 @@ class ClipboardService {
   static const Duration _minClipboardReadInterval = Duration(seconds: 3);
   static const String dismissedHashPrefKey =
       'clipboard_last_dismissed_url_hash';
+  static const String dismissedHashesPrefKey =
+      'clipboard_dismissed_url_hashes';
+  static const int _maxDismissedUrlHashes = 10;
 
   bool _suppressedForSession = false;
-  String? _lastDismissedUrlHash;
+  final List<String> _dismissedUrlHashes = [];
+  bool _dismissedHashesLoaded = false;
 
   bool get isSuppressedForSession => _suppressedForSession;
 
@@ -124,13 +128,51 @@ class ClipboardService {
     return hash.toRadixString(16).padLeft(16, '0');
   }
 
-  /// Persists the hash of [url] so the same URL is never re-prompted after dismissal.
+  Future<void> _ensureDismissedHashesLoaded() async {
+    if (_dismissedHashesLoaded) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final storedList = prefs.getStringList(dismissedHashesPrefKey);
+      if (storedList != null) {
+        for (final item in storedList) {
+          if (item.isNotEmpty && !_dismissedUrlHashes.contains(item)) {
+            _dismissedUrlHashes.add(item);
+          }
+        }
+      }
+      final legacy = prefs.getString(dismissedHashPrefKey);
+      if (legacy != null &&
+          legacy.isNotEmpty &&
+          !_dismissedUrlHashes.contains(legacy)) {
+        _dismissedUrlHashes.insert(0, legacy);
+      }
+      if (_dismissedUrlHashes.length > _maxDismissedUrlHashes) {
+        _dismissedUrlHashes.removeRange(
+          _maxDismissedUrlHashes,
+          _dismissedUrlHashes.length,
+        );
+      }
+      _dismissedHashesLoaded = true;
+    } catch (_) {}
+  }
+
+  /// Persists the hash of [url] (up to 10 recent dismissed URLs) so dismissed
+  /// links are not immediately re-prompted when switching clipboard entries.
   Future<void> dismissUrl(String url) async {
     final h = hashUrl(url);
-    _lastDismissedUrlHash = h;
+    await _ensureDismissedHashesLoaded();
+    _dismissedUrlHashes.remove(h);
+    _dismissedUrlHashes.insert(0, h);
+    if (_dismissedUrlHashes.length > _maxDismissedUrlHashes) {
+      _dismissedUrlHashes.removeRange(
+        _maxDismissedUrlHashes,
+        _dismissedUrlHashes.length,
+      );
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(dismissedHashPrefKey, h);
+      await prefs.setStringList(dismissedHashesPrefKey, _dismissedUrlHashes);
     } catch (e) {
       LoggingService.logger('ClipboardService').info(
         '[ClipboardService] dismissed URL hash persist skipped: $e',
@@ -138,18 +180,12 @@ class ClipboardService {
     }
   }
 
-  /// Returns `true` if [url] matches the persisted last-dismissed URL hash.
+  /// Returns `true` if [url] matches any of the recently dismissed URL hashes.
   Future<bool> isUrlDismissed(String url) async {
     final h = hashUrl(url);
-    if (_lastDismissedUrlHash == h) return true;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getString(dismissedHashPrefKey);
-      _lastDismissedUrlHash = stored;
-      return stored == h;
-    } catch (_) {
-      return false;
-    }
+    if (_dismissedUrlHashes.contains(h)) return true;
+    await _ensureDismissedHashesLoaded();
+    return _dismissedUrlHashes.contains(h);
   }
 
   /// Resets in-memory dedup and rate-limit state for deterministic testing.
@@ -165,7 +201,8 @@ class ClipboardService {
     _initCompleter = null;
     _clipboardMonitoringDegraded = false;
     _suppressedForSession = false;
-    _lastDismissedUrlHash = null;
+    _dismissedUrlHashes.clear();
+    _dismissedHashesLoaded = false;
     monitoringDegradedNotifier.value = false;
   }
 

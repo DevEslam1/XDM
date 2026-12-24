@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:dmx/core/services/logging_service.dart';
@@ -9,6 +10,7 @@ import 'package:dmx/core/services/logging_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:open_filex/open_filex.dart' as open_filex;
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -317,11 +319,25 @@ class NotificationCoordinator {
           await _onExitApp();
           break;
         case 'install_apk':
+        case 'open':
         case 'tap':
           if (taskId != null) {
             final task = _findTask(taskId);
             if (task != null && task.status == DownloadStatus.completed) {
               open_filex.OpenFilex.open(task.localFilePath);
+            }
+          }
+          break;
+        case 'share':
+          if (taskId != null) {
+            final task = _findTask(taskId);
+            if (task != null &&
+                task.status == DownloadStatus.completed &&
+                task.localFilePath.isNotEmpty &&
+                await File(task.localFilePath).exists()) {
+              await SharePlus.instance.share(
+                ShareParams(files: [XFile(task.localFilePath)]),
+              );
             }
           }
           break;
@@ -342,16 +358,17 @@ class NotificationCoordinator {
   void showComplete(DownloadTask task, int notificationId) {
     if (!_settingsProvider.notificationsEnabled) return;
     final quietHours = _settingsProvider.isInQuietHoursNow();
+    final taskHandle = opaqueHandleFor(task.id);
     if (task.isAppUpdate) {
       _notificationService.showDownloadComplete(
         notificationId: notificationId,
         title: 'Update ready',
         body: 'App update ${task.fileName} downloaded. Tap to install.',
         playSound: _settingsProvider.soundNotification && !quietHours,
-        payload: opaqueHandleFor(task.id),
+        payload: taskHandle,
         actions: [
           AndroidNotificationAction(
-            'install_apk:${opaqueHandleFor(task.id)}',
+            'install_apk:$taskHandle',
             'Install',
             showsUserInterface: true,
           ),
@@ -362,7 +379,19 @@ class NotificationCoordinator {
         notificationId: notificationId,
         title: task.fileName,
         playSound: _settingsProvider.soundNotification && !quietHours,
-        payload: opaqueHandleFor(task.id),
+        payload: taskHandle,
+        actions: [
+          AndroidNotificationAction(
+            'open:$taskHandle',
+            'Open',
+            showsUserInterface: true,
+          ),
+          AndroidNotificationAction(
+            'share:$taskHandle',
+            'Share',
+            showsUserInterface: true,
+          ),
+        ],
       );
     }
     final handle = _taskToHandle[task.id];
