@@ -77,26 +77,41 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     }
   }
 
+  @override
   Future<void> _applySiteSettings(BrowserTab tab, String url) async {
     if (!mounted || tab.isDisposed || tab.controller == null) return;
     final settings = _settings;
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
     final siteSettings = await _siteSettingsStore.getForHost(host);
     if (!mounted || tab.isDisposed || tab.controller == null) return;
+    final isSensitiveAuth = RedirectGuard.isSensitiveAuthOrChallengeUrl(url);
     final isDesktop = siteSettings.desktopMode ?? settings.desktopMode;
     final isUserAllowListed = _adBlocker.isUserAllowListed(url);
-    final isAdBlock =
+    final isAdBlock = !isSensitiveAuth &&
         (siteSettings.adBlockEnabled ?? AdBlockerService.instance.isEnabled) &&
-            !isUserAllowListed;
+        !isUserAllowListed;
+    // Always present a clean standard Chrome UA (never WebView `; wv)` or iOS
+    // Safari) on Google Sign-In / OAuth pages so BotGuard allows login.
     final userAgent = isDesktop
         ? FingerprintManager.desktopUserAgent
-        : _resolveUserAgent(isIncognito: tab.isIncognito, settings: settings);
+        : (isSensitiveAuth
+            ? FingerprintManager.mobileUserAgent
+            : _resolveUserAgent(
+                isIncognito: tab.isIncognito,
+                settings: settings,
+              ));
     final pinchZoom = isDesktop || settings.pinchToZoom;
     final preferredContentMode = isDesktop
         ? UserPreferredContentMode.DESKTOP
         : UserPreferredContentMode.RECOMMENDED;
     final desiredBlockers =
         isAdBlock ? _adBlocker.contentBlockers : <ContentBlocker>[];
+    final desiredForceDark =
+        _effectiveForceDark(settings) ? ForceDark.ON : ForceDark.OFF;
+    final desiredMixedContent = settings.httpsOnly
+        ? MixedContentMode.MIXED_CONTENT_NEVER_ALLOW
+        : MixedContentMode.MIXED_CONTENT_COMPATIBILITY_MODE;
+    final desiredBlockImages = settings.blockImages;
     try {
       final currentSettings = await tab.controller?.getSettings();
       if (!mounted || tab.isDisposed || tab.controller == null) return;
@@ -104,12 +119,18 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         final hasBlockers =
             currentSettings.contentBlockers?.isNotEmpty ?? false;
         final wantsBlockers = desiredBlockers.isNotEmpty;
-        // Fast-path: Avoid disruptive mid-load setSettings() calls only when
-        // all effective settings (including ad-blocker & desktop content mode) match.
+        // Fast-path: Avoid disruptive mid-load setSettings() calls when all
+        // effective settings already match.
         if (currentSettings.userAgent == userAgent &&
             currentSettings.supportZoom == pinchZoom &&
             currentSettings.incognito == tab.isIncognito &&
             currentSettings.preferredContentMode == preferredContentMode &&
+            currentSettings.blockNetworkImage == desiredBlockImages &&
+            currentSettings.forceDark == desiredForceDark &&
+            currentSettings.mixedContentMode == desiredMixedContent &&
+            currentSettings.safeBrowsingEnabled == true &&
+            currentSettings.allowFileAccess == false &&
+            currentSettings.allowContentAccess == false &&
             hasBlockers == wantsBlockers &&
             currentSettings.useShouldInterceptRequest == true) {
           return;
@@ -123,6 +144,15 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         currentSettings.supportZoom = pinchZoom;
         currentSettings.incognito = tab.isIncognito;
         currentSettings.contentBlockers = desiredBlockers;
+        currentSettings.blockNetworkImage = desiredBlockImages;
+        currentSettings.forceDark = desiredForceDark;
+        currentSettings.mixedContentMode = desiredMixedContent;
+        currentSettings.safeBrowsingEnabled = true;
+        currentSettings.allowFileAccess = false;
+        currentSettings.allowContentAccess = false;
+        currentSettings.allowFileAccessFromFileURLs = false;
+        currentSettings.allowUniversalAccessFromFileURLs = false;
+        currentSettings.sharedCookiesEnabled = !tab.isIncognito;
         currentSettings.javaScriptEnabled = true;
         currentSettings.domStorageEnabled = true;
         currentSettings.databaseEnabled = true;
@@ -143,6 +173,15 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
             supportZoom: pinchZoom,
             incognito: tab.isIncognito,
             contentBlockers: desiredBlockers,
+            blockNetworkImage: desiredBlockImages,
+            forceDark: desiredForceDark,
+            mixedContentMode: desiredMixedContent,
+            safeBrowsingEnabled: true,
+            allowFileAccess: false,
+            allowContentAccess: false,
+            allowFileAccessFromFileURLs: false,
+            allowUniversalAccessFromFileURLs: false,
+            sharedCookiesEnabled: !tab.isIncognito,
             javaScriptEnabled: true,
             domStorageEnabled: true,
             databaseEnabled: true,
@@ -371,29 +410,6 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       },
     );
 
-    if (url.contains('accounts.google.com') ||
-        url.contains('google.com/ServiceLogin') ||
-        url.contains('google.com/accounts')) {
-      try {
-        final currentSettings = await tab.controller?.getSettings();
-        if (mounted && !tab.isDisposed && currentSettings != null) {
-          currentSettings.userAgent = FingerprintManager.mobileUserAgent;
-          currentSettings.incognito = tab.isIncognito;
-          await tab.controller?.setSettings(settings: currentSettings);
-        }
-      } catch (e, st) {
-        _log.warning('[Browser] Failed to apply Google accounts UA: $e', e, st);
-      }
-      if (!mounted || tab.isDisposed) return;
-      unawaited(_hideWebViewFingerprints(tab));
-    } else {
-      // Fix #20: Restore the correct UA when navigating away from Google login
-      // pages. Without this, the Pixel 8 UA set for accounts.google.com
-      // persisted permanently for all subsequent pages in the same tab.
-      final settings = _settings;
-      unawaited(_applyUserAgent(tab, settings));
-    }
-
     if (mounted && !tab.isDisposed) {
       final downloadProvider = context.read<DownloadProvider>();
       setState(() {
@@ -418,21 +434,28 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       return;
     }
 
-    tab.controller
-        ?.evaluateJavascript(source: AdBlockerService.intervalCleanupJs)
-        .catchError((_) {});
-    _injectTimerSpeedScript(tab);
-    _adBlocker.injectAntiDetect(tab);
-    _adBlocker.injectEarly(tab);
-    _injectLongPressScriptToTab(tab);
-    _injectCustomJsCss(tab);
-
-    final settings = _settings;
-    _injectDesktopModeScript(tab, settings);
-    // Fix #4: Re-apply per-site settings on every navigation so that
-    // site-specific desktop mode and ad-blocker overrides take effect
-    // when the user navigates to a different domain within the same tab.
+    // Apply UA (including clean Chrome UA on Google Auth), desktop mode,
+    // image blocking, force-dark, HTTPS mixed-content, and content blockers in
+    // one coalesced setSettings() call instead of racing _applyUserAgent vs
+    // _applySiteSettings.
     unawaited(_applySiteSettings(tab, url));
+
+    // Skip aggressive/duplicate JS injections on sensitive auth/challenge pages;
+    // early user scripts (long-press, antiDetect, earlyJs, media sniffer,
+    // window.open defuser) are already injected at AT_DOCUMENT_START via
+    // initialUserScripts, avoiding 5 redundant IPC calls per navigation.
+    if (!RedirectGuard.isSensitiveAuthOrChallengeUrl(url)) {
+      tab.controller
+          ?.evaluateJavascript(source: AdBlockerService.intervalCleanupJs)
+          .catchError((_) {});
+      if (_customJs.isNotEmpty || _customCss.isNotEmpty) {
+        _injectCustomJsCss(tab);
+      }
+      final settings = _settings;
+      if (settings.desktopMode) {
+        _injectDesktopModeScript(tab, settings);
+      }
+    }
 
     _updateNavState();
     _delayed(const Duration(milliseconds: 500), _updateNavState);
@@ -451,9 +474,9 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     _backForwardResetTimers.remove(tab.id);
     _navigatingBackForwardTabIds[tab.id] = false;
     final settings = _settings;
+    // _injectAllScripts already injects cosmetic adblock CSS, scriptlets,
+    // force-dark, image-blocking CSS, and anti-fingerprinting in batched groups.
     unawaited(_injectAllScripts(tab, url));
-    // 1DM Parity: Inject cosmetic CSS adblock rules into page
-    _adBlocker.injectInto(tab);
     // UX 3.6: Tab favicons — fetch after page load.
     unawaited(_fetchFavicon(tab));
     // UX 3.19: Autofill saved form data for this host.
@@ -604,16 +627,6 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     }
     _updateNavState();
     _delayed(const Duration(milliseconds: 500), _updateNavState);
-  }
-
-  Future<void> _injectTimerSpeedScript(BrowserTab tab) async {
-    if (!mounted) return;
-    await _scriptInjector.injectTimerSpeedScript(tab);
-  }
-
-  Future<void> _injectLongPressScriptToTab(BrowserTab tab) async {
-    if (!mounted) return;
-    await _scriptInjector.injectLongPressScriptToTab(tab);
   }
 
   void _scheduleMediaScan(BrowserTab tab) {

@@ -99,7 +99,14 @@ class ScriptInjector {
           _host.endsWith('funcaptcha.com') || _host.endsWith('geetest.com') ||
           _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
           _host.endsWith('friendlycaptcha.com') ||
+          _host === 'accounts.google.com' || _host.endsWith('.accounts.google.com') ||
+          _host === 'accounts.youtube.com' || _host === 'myaccount.google.com' ||
+          _host === 'apis.google.com' || _host === 'gds.google.com' || _host === 'ogs.google.com' ||
+          _host === 'login.microsoftonline.com' || _host === 'login.live.com' || _host === 'account.live.com' ||
+          _host === 'appleid.apple.com' || _host === 'idmsa.apple.com' ||
+          _host.endsWith('auth0.com') || _host.endsWith('okta.com') ||
           _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+          _path.indexOf('/o/oauth2') !== -1 || _path.indexOf('/gsi/') !== -1 ||
           _search.indexOf('__cf_chl_') !== -1) {
         return;
       }
@@ -213,7 +220,14 @@ class ScriptInjector {
           _host.endsWith('funcaptcha.com') || _host.endsWith('geetest.com') ||
           _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
           _host.endsWith('friendlycaptcha.com') ||
+          _host === 'accounts.google.com' || _host.endsWith('.accounts.google.com') ||
+          _host === 'accounts.youtube.com' || _host === 'myaccount.google.com' ||
+          _host === 'apis.google.com' || _host === 'gds.google.com' || _host === 'ogs.google.com' ||
+          _host === 'login.microsoftonline.com' || _host === 'login.live.com' || _host === 'account.live.com' ||
+          _host === 'appleid.apple.com' || _host === 'idmsa.apple.com' ||
+          _host.endsWith('auth0.com') || _host.endsWith('okta.com') ||
           _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+          _path.indexOf('/o/oauth2') !== -1 || _path.indexOf('/gsi/') !== -1 ||
           _search.indexOf('__cf_chl_') !== -1) {
         return;
       }
@@ -770,10 +784,12 @@ $customJs
     if (controller == null) return;
     final scripts = <String>[];
 
+    final isSensitiveAuthOrChallenge =
+        RedirectGuard.isSensitiveAuthOrChallengeUrl(url);
     final effectiveAdBlock =
         adBlocker.isEnabled &&
         !adBlocker.isUserAllowListed(url) &&
-        !RedirectGuard.isVerificationOrChallengeUrl(url);
+        !isSensitiveAuthOrChallenge;
 
     // Dynamic ad blocker MutationObserver + YouTube early script + CSS + scriptlets
     if (effectiveAdBlock) {
@@ -842,8 +858,8 @@ $customJs
       );
     }
 
-    // Form autofill capture (skip in incognito tabs/mode)
-    if (!tab.isIncognito && !settings.incognitoEnabled) {
+    // Form autofill capture (skip in incognito tabs/mode and sensitive auth/challenge flows)
+    if (!tab.isIncognito && !settings.incognitoEnabled && !isSensitiveAuthOrChallenge) {
       scripts.add(kAutofillCaptureScript);
     }
 
@@ -901,9 +917,8 @@ $siteCustomJs
 ''');
     }
 
-    // Fingerprint hiding (only when the user has opted in and not on a challenge page)
-    if (settings.antiFingerprinting &&
-        !RedirectGuard.isVerificationOrChallengeUrl(url)) {
+    // Fingerprint hiding (only when the user has opted in and not on an auth/challenge page)
+    if (settings.antiFingerprinting && !isSensitiveAuthOrChallenge) {
       scripts.add(FingerprintManager.fingerprintHideJs);
     }
 

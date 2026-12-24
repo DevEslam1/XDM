@@ -299,7 +299,9 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     var cleanInitialUrl = (initialUrl.isEmpty || initialUrl == 'about:blank')
         ? 'about:blank'
         : initialUrl;
-    if (settings.httpsOnly && cleanInitialUrl.startsWith('http://')) {
+    if (settings.httpsOnly &&
+        cleanInitialUrl.startsWith('http://') &&
+        !RedirectGuard.shouldSkipHttpsUpgrade(cleanInitialUrl)) {
       cleanInitialUrl = cleanInitialUrl.replaceFirst('http://', 'https://');
     }
     final tabId = id ??

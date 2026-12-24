@@ -16,7 +16,194 @@ class _BrowserTabView extends StatefulWidget {
   State<_BrowserTabView> createState() => _BrowserTabViewState();
 }
 
+/// Core web infrastructure, CDN, CAPTCHA, and OAuth domains that must never
+/// be blocked in `shouldInterceptRequest`. Stored as a `Set` for O(1) suffix lookup.
+const Set<String> _kWhitelistedInfraDomains = <String>{
+  'google.com',
+  'googleapis.com',
+  'gstatic.com',
+  'googlevideo.com',
+  'ggpht.com',
+  'youtube.com',
+  'youtu.be',
+  'ytimg.com',
+  'accounts.google.com',
+  'accounts.youtube.com',
+  'apis.google.com',
+  'gds.google.com',
+  'ogs.google.com',
+  'login.microsoftonline.com',
+  'login.live.com',
+  'appleid.apple.com',
+  'idmsa.apple.com',
+  'auth0.com',
+  'okta.com',
+  'cloudflare.com',
+  'cdnjs.cloudflare.com',
+  'challenges.cloudflare.com',
+  'static.cloudflareinsights.com',
+  'cloudflareinsights.com',
+  'cloudflarestream.com',
+  'turnstile.com',
+  'jsdelivr.net',
+  'jsdelivr.com',
+  'unpkg.com',
+  'skypack.dev',
+  'esm.sh',
+  'jspm.io',
+  'bootstrapcdn.com',
+  'maxcdn.bootstrapcdn.com',
+  'stackpath.bootstrapcdn.com',
+  'jquery.com',
+  'code.jquery.com',
+  'fontawesome.com',
+  'use.fontawesome.com',
+  'recaptcha.net',
+  'hcaptcha.com',
+  'arkoselabs.com',
+  'funcaptcha.com',
+  'geetest.com',
+  'geevisit.com',
+  'datadome.co',
+  'captcha-delivery.com',
+  'perimeterx.net',
+  'px-cdn.net',
+  'pxchk.net',
+  'friendlycaptcha.com',
+  'mtcaptcha.com',
+  'kasada.io',
+  'githubassets.com',
+  'github.com',
+  'wordpress.org',
+  'wp.com',
+  's.w.org',
+  'gravatar.com',
+  'vjs.zencdn.net',
+  'vimeo.com',
+  'player.vimeo.com',
+  'cdn.embedly.com',
+  'twemoji.maxcdn.com',
+  'akamaihd.net',
+  'fastly.net',
+  'cloudfront.net',
+};
+
+/// O(label_count) host/suffix lookup against [_kWhitelistedInfraDomains].
+@visibleForTesting
+bool isBrowserWhitelistedInfraHost(String host) {
+  if (host.isEmpty) return false;
+  final normalized = host.toLowerCase();
+  if (_kWhitelistedInfraDomains.contains(normalized)) return true;
+  var dot = normalized.indexOf('.');
+  while (dot != -1 && dot + 1 < normalized.length) {
+    final suffix = normalized.substring(dot + 1);
+    if (_kWhitelistedInfraDomains.contains(suffix)) return true;
+    dot = normalized.indexOf('.', dot + 1);
+  }
+  return false;
+}
+
 class _BrowserTabViewState extends State<_BrowserTabView> {
+  /// Opens a real linked child WebView modal (via `windowId`) for OAuth /
+  /// Google Sign-In / Cloudflare verification popups so `window.opener.postMessage`
+  /// and `window.close()` work natively.
+  Future<void> _openLinkedAuthPopup(
+    BuildContext context,
+    BrowserTab parentTab,
+    CreateWindowAction action,
+  ) async {
+    if (!mounted) return;
+    final settings = widget.state._settings;
+    final isDark = settings.isDarkMode;
+    final isRtl = L10n.isRtl(context);
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return Dialog(
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+          backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: double.maxFinite,
+            height: MediaQuery.of(dialogContext).size.height * 0.82,
+            child: Column(
+              children: [
+                Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  color: isDark ? AppTheme.surface : AppTheme.lightSurface,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: isDark
+                            ? AppTheme.neonBlue
+                            : AppTheme.lightNeonBlue,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isRtl ? 'تسجيل الدخول / التحقق' : 'Sign in / Verify',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppTheme.textPrimaryOf(isDark),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 20,
+                          color: AppTheme.textSecondaryOf(isDark),
+                        ),
+                        onPressed: () => Navigator.of(dialogContext).maybePop(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: InAppWebView(
+                    windowId: action.windowId,
+                    initialSettings: InAppWebViewSettings(
+                      javaScriptEnabled: true,
+                      domStorageEnabled: true,
+                      databaseEnabled: true,
+                      thirdPartyCookiesEnabled: true,
+                      sharedCookiesEnabled: !parentTab.isIncognito,
+                      incognito: parentTab.isIncognito,
+                      safeBrowsingEnabled: true,
+                      allowFileAccess: false,
+                      allowContentAccess: false,
+                      allowFileAccessFromFileURLs: false,
+                      allowUniversalAccessFromFileURLs: false,
+                      useHybridComposition: true,
+                      userAgent: settings.desktopMode
+                          ? FingerprintManager.desktopUserAgent
+                          : FingerprintManager.mobileUserAgent,
+                    ),
+                    onCloseWindow: (_) {
+                      if (dialogContext.mounted) {
+                        Navigator.of(dialogContext).maybePop();
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
   @override
   Widget build(BuildContext context) {
     final settings = widget.settings;
@@ -215,28 +402,31 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             injectionTime:
                                 UserScriptInjectionTime.AT_DOCUMENT_START,
                           ),
-                          UserScript(
-                            source: AdBlockerService.youtubeEarlyJs,
-                            injectionTime:
-                                UserScriptInjectionTime.AT_DOCUMENT_START,
-                          ),
-                          UserScript(
-                            source: widget.state._adBlocker.antiDetectJs,
-                            injectionTime:
-                                UserScriptInjectionTime.AT_DOCUMENT_START,
-                          ),
-                          UserScript(
-                            source:
-                                'window.__xdmDynamicAdDomains = ${widget.state._adBlocker.dynamicDomainsJson};\n${widget.state._adBlocker.earlyJs}',
-                            injectionTime:
-                                UserScriptInjectionTime.AT_DOCUMENT_START,
-                          ),
-                          UserScript(
-                            source: ScriptInjector.kMediaSnifferEarlyJs,
-                            injectionTime:
-                                UserScriptInjectionTime.AT_DOCUMENT_START,
-                            forMainFrameOnly: false,
-                          ),
+                          if (widget.state._adBlocker.isEnabled) ...[
+                            UserScript(
+                              source: AdBlockerService.youtubeEarlyJs,
+                              injectionTime:
+                                  UserScriptInjectionTime.AT_DOCUMENT_START,
+                            ),
+                            UserScript(
+                              source: widget.state._adBlocker.antiDetectJs,
+                              injectionTime:
+                                  UserScriptInjectionTime.AT_DOCUMENT_START,
+                            ),
+                            UserScript(
+                              source:
+                                  'window.__xdmDynamicAdDomains = ${widget.state._adBlocker.dynamicDomainsJson};\n${widget.state._adBlocker.earlyJs}',
+                              injectionTime:
+                                  UserScriptInjectionTime.AT_DOCUMENT_START,
+                            ),
+                          ],
+                          if (widget.state._isSnifferEnabled)
+                            UserScript(
+                              source: ScriptInjector.kMediaSnifferEarlyJs,
+                              injectionTime:
+                                  UserScriptInjectionTime.AT_DOCUMENT_START,
+                              forMainFrameOnly: false,
+                            ),
                           UserScript(
                             source: ScriptInjector.kWindowOpenDefuserJs,
                             injectionTime:
@@ -256,7 +446,18 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           domStorageEnabled: true,
                           databaseEnabled: true,
                           thirdPartyCookiesEnabled: true,
+                          sharedCookiesEnabled: !tab.isIncognito,
                           cacheEnabled: true,
+                          safeBrowsingEnabled: true,
+                          allowFileAccess: false,
+                          allowContentAccess: false,
+                          allowFileAccessFromFileURLs: false,
+                          allowUniversalAccessFromFileURLs: false,
+                          blockNetworkImage: settings.blockImages,
+                          mixedContentMode: settings.httpsOnly
+                              ? MixedContentMode.MIXED_CONTENT_NEVER_ALLOW
+                              : MixedContentMode
+                                  .MIXED_CONTENT_COMPATIBILITY_MODE,
                           userAgent: settings.desktopMode
                               ? FingerprintManager.desktopUserAgent
                               : widget.state._resolveUserAgent(
@@ -318,11 +519,32 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           );
                         },
                         onCreateWindow: (controller, createWindowAction) async {
-                          final reqUrl = createWindowAction.request.url;
-                          if (reqUrl != null) {
+                          final reqUrl =
+                              createWindowAction.request.url?.toString() ?? '';
+                          final isAuthOrChallengePopup =
+                              RedirectGuard.isSensitiveAuthOrChallengeUrl(
+                                    reqUrl,
+                                  ) ||
+                                  (createWindowAction.hasGesture == true &&
+                                      (reqUrl.isEmpty ||
+                                          reqUrl == 'about:blank') &&
+                                      RedirectGuard.isSensitiveAuthOrChallengeUrl(
+                                        tab.url,
+                                      ));
+                          if (isAuthOrChallengePopup) {
+                            unawaited(
+                              _openLinkedAuthPopup(
+                                context,
+                                tab,
+                                createWindowAction,
+                              ),
+                            );
+                            return true;
+                          }
+                          if (reqUrl.isNotEmpty) {
                             widget.state._handlePopupRequestForTab(
                               tab,
-                              reqUrl.toString(),
+                              reqUrl,
                               isUserGesture:
                                   createWindowAction.hasGesture == true,
                             );
@@ -605,72 +827,18 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return null;
                           }
 
+                          final adBlockEnabled =
+                              widget.state._adBlocker.isEnabled;
+                          final snifferEnabled = widget.state._isSnifferEnabled;
+                          if (!adBlockEnabled && !snifferEnabled) {
+                            return null;
+                          }
+
                           final requestHost = request.url.host.toLowerCase();
 
-                          // Instant fast-path: Never block core web infrastructure, CDNs, fonts, or media
-                          const whitelistedDomains = [
-                            'google.com',
-                            'googleapis.com',
-                            'gstatic.com',
-                            'googlevideo.com',
-                            'ggpht.com',
-                            'youtube.com',
-                            'youtu.be',
-                            'ytimg.com',
-                            'cloudflare.com',
-                            'cdnjs.cloudflare.com',
-                            'challenges.cloudflare.com',
-                            'static.cloudflareinsights.com',
-                            'cloudflareinsights.com',
-                            'cloudflarestream.com',
-                            'turnstile.com',
-                            'jsdelivr.net',
-                            'jsdelivr.com',
-                            'unpkg.com',
-                            'skypack.dev',
-                            'esm.sh',
-                            'jspm.io',
-                            'bootstrapcdn.com',
-                            'maxcdn.bootstrapcdn.com',
-                            'stackpath.bootstrapcdn.com',
-                            'jquery.com',
-                            'code.jquery.com',
-                            'fontawesome.com',
-                            'use.fontawesome.com',
-                            'recaptcha.net',
-                            'hcaptcha.com',
-                            'arkoselabs.com',
-                            'funcaptcha.com',
-                            'geetest.com',
-                            'geevisit.com',
-                            'datadome.co',
-                            'captcha-delivery.com',
-                            'perimeterx.net',
-                            'px-cdn.net',
-                            'pxchk.net',
-                            'friendlycaptcha.com',
-                            'mtcaptcha.com',
-                            'kasada.io',
-                            'githubassets.com',
-                            'github.com',
-                            'wordpress.org',
-                            'wp.com',
-                            's.w.org',
-                            'gravatar.com',
-                            'vjs.zencdn.net',
-                            'vimeo.com',
-                            'player.vimeo.com',
-                            'cdn.embedly.com',
-                            'twemoji.maxcdn.com',
-                            'akamaihd.net',
-                            'fastly.net',
-                            'cloudfront.net',
-                          ];
-                          for (final d in whitelistedDomains) {
-                            if (requestHost == d ||
-                                requestHost.endsWith('.$d')) {
-                              return null;
-                            }
+                          // Instant O(1) fast-path: Never block core web infrastructure, CDNs, CAPTCHA, or OAuth
+                          if (isBrowserWhitelistedInfraHost(requestHost)) {
+                            return null;
                           }
 
                           // Never block same-origin or same-site requests (e.g. static.example.com when browsing m.example.com)
@@ -683,30 +851,36 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
 
                           final url = request.url.toString();
 
-                          // Never block bot-verification / Cloudflare challenge subresources,
-                          // and record that a challenge is active on this tab.
-                          if (RedirectGuard.isVerificationOrChallengeUrl(url)) {
+                          // Never block bot-verification / Cloudflare challenge / OAuth subresources,
+                          // and record that a challenge/auth flow is active on this tab.
+                          if (RedirectGuard.isSensitiveAuthOrChallengeUrl(url)) {
                             widget.state._redirectGuard.markChallengeSeen(tab.id);
                             return null;
                           }
 
-                          // 1DM Parity: Real-time network stream sniffer
-                          final lowerUrl = url.toLowerCase();
-                          if (lowerUrl.contains('.m3u8') ||
-                              lowerUrl.contains('.mpd') ||
-                              lowerUrl.contains('.ts') ||
-                              lowerUrl.endsWith('.mp4') ||
-                              lowerUrl.endsWith('.mkv') ||
-                              lowerUrl.endsWith('.webm')) {
-                            widget.state._sniffer.recordDetectedMedia(
-                              tab.id,
-                              url: url,
-                              label: lowerUrl.contains('.m3u8')
-                                  ? 'HLS Stream'
-                                  : (lowerUrl.contains('.mpd')
-                                      ? 'DASH Stream'
-                                      : 'Network Video Stream'),
-                            );
+                          // 1DM Parity: Real-time network stream sniffer (only when enabled)
+                          if (snifferEnabled) {
+                            final lowerUrl = url.toLowerCase();
+                            if (lowerUrl.contains('.m3u8') ||
+                                lowerUrl.contains('.mpd') ||
+                                lowerUrl.contains('.ts') ||
+                                lowerUrl.endsWith('.mp4') ||
+                                lowerUrl.endsWith('.mkv') ||
+                                lowerUrl.endsWith('.webm')) {
+                              widget.state._sniffer.recordDetectedMedia(
+                                tab.id,
+                                url: url,
+                                label: lowerUrl.contains('.m3u8')
+                                    ? 'HLS Stream'
+                                    : (lowerUrl.contains('.mpd')
+                                        ? 'DASH Stream'
+                                        : 'Network Video Stream'),
+                              );
+                            }
+                          }
+
+                          if (!adBlockEnabled) {
+                            return null;
                           }
 
                           // Never block downloadable files or media
@@ -779,10 +953,10 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return NavigationActionPolicy.CANCEL;
                           }
 
-                          // Always allow Cloudflare / CAPTCHA / bot-verification
-                          // navigations (including Turnstile iframes and challenge redirects)
+                          // Always allow Cloudflare / CAPTCHA / OAuth / sign-in
+                          // navigations (including Turnstile iframes and Google Sign-In)
                           // without loop-blocking or tab-hijacking them.
-                          if (RedirectGuard.isVerificationOrChallengeUrl(url)) {
+                          if (RedirectGuard.isSensitiveAuthOrChallengeUrl(url)) {
                             widget.state._redirectGuard.markChallengeSeen(tab.id);
                             return NavigationActionPolicy.ALLOW;
                           }
@@ -825,10 +999,11 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return NavigationActionPolicy.CANCEL;
                           }
 
-                          // 2. HTTPS-only upgrade check
+                          // 2. HTTPS-only upgrade check (skip localhost / loopback / LAN)
                           if (navigationAction.isForMainFrame == true &&
                               settings.httpsOnly &&
-                              url.startsWith('http://')) {
+                              url.startsWith('http://') &&
+                              !RedirectGuard.shouldSkipHttpsUpgrade(url)) {
                             final upgraded =
                                 url.replaceFirst('http://', 'https://');
                             widget.state._log.warning(

@@ -23,6 +23,7 @@ void _stubAddDownload(_MockDownloadProvider provider, {String? id}) {
         downloadPageUrl: any(named: 'downloadPageUrl'),
         mergedAudioUrl: any(named: 'mergedAudioUrl'),
         audioSize: any(named: 'audioSize'),
+        customHeaders: any(named: 'customHeaders'),
       )).thenAnswer((_) async => id ?? 'new-id');
 }
 
@@ -434,6 +435,7 @@ void main() {
             downloadPageUrl: any(named: 'downloadPageUrl'),
             mergedAudioUrl: any(named: 'mergedAudioUrl'),
             audioSize: any(named: 'audioSize'),
+          customHeaders: any(named: 'customHeaders'),
           )).called(1);
 
       await mockInterceptor.startDirectDownload('https://a.com/a.mp3',
@@ -447,6 +449,7 @@ void main() {
             downloadPageUrl: any(named: 'downloadPageUrl'),
             mergedAudioUrl: any(named: 'mergedAudioUrl'),
             audioSize: any(named: 'audioSize'),
+          customHeaders: any(named: 'customHeaders'),
           )).called(1);
 
       await mockInterceptor.startDirectDownload('https://a.com/i.png',
@@ -460,6 +463,7 @@ void main() {
             downloadPageUrl: any(named: 'downloadPageUrl'),
             mergedAudioUrl: any(named: 'mergedAudioUrl'),
             audioSize: any(named: 'audioSize'),
+          customHeaders: any(named: 'customHeaders'),
           )).called(1);
     });
 
@@ -482,6 +486,7 @@ void main() {
             downloadPageUrl: any(named: 'downloadPageUrl'),
             mergedAudioUrl: any(named: 'mergedAudioUrl'),
             audioSize: any(named: 'audioSize'),
+          customHeaders: any(named: 'customHeaders'),
           )).called(1);
     });
 
@@ -501,6 +506,7 @@ void main() {
               downloadPageUrl: any(named: 'downloadPageUrl'),
               mergedAudioUrl: any(named: 'mergedAudioUrl'),
               audioSize: any(named: 'audioSize'),
+          customHeaders: any(named: 'customHeaders'),
             )).called(1);
       }
 
@@ -536,13 +542,23 @@ void main() {
             downloadPageUrl: 'https://ref.example.com/page',
             mergedAudioUrl: any(named: 'mergedAudioUrl'),
             audioSize: any(named: 'audioSize'),
+          customHeaders: any(named: 'customHeaders'),
           )).called(1);
     });
 
     test('interceptBatch and queueDownload delegate to the provider', () async {
-      when(() => provider.addDownloadsBatch(any())).thenAnswer((_) async => []);
       await mockInterceptor.interceptBatch(['https://a.com/x.zip']);
-      verify(() => provider.addDownloadsBatch(any())).called(1);
+      verify(() => provider.addDownload(
+            url: 'https://a.com/x.zip',
+            name: 'x.zip',
+            category: any(named: 'category'),
+            size: any(named: 'size'),
+            savePath: any(named: 'savePath'),
+            downloadPageUrl: any(named: 'downloadPageUrl'),
+            mergedAudioUrl: any(named: 'mergedAudioUrl'),
+            audioSize: any(named: 'audioSize'),
+            customHeaders: any(named: 'customHeaders'),
+          )).called(1);
 
       await mockInterceptor.queueDownload('https://a.com/y.zip', name: 'y.zip');
       await mockInterceptor.queueDownload('https://a.com/z.zip');
@@ -637,6 +653,7 @@ void main() {
             downloadPageUrl: null,
             mergedAudioUrl: any(named: 'mergedAudioUrl'),
             audioSize: any(named: 'audioSize'),
+          customHeaders: any(named: 'customHeaders'),
           )).called(1);
     });
   });

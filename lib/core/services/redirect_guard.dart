@@ -154,6 +154,22 @@ class RedirectGuard {
     'kasada.io',
   };
 
+  static const Set<String> _authHosts = <String>{
+    'accounts.google.com',
+    'accounts.youtube.com',
+    'myaccount.google.com',
+    'apis.google.com',
+    'gds.google.com',
+    'ogs.google.com',
+    'login.microsoftonline.com',
+    'login.live.com',
+    'account.live.com',
+    'appleid.apple.com',
+    'idmsa.apple.com',
+    'auth0.com',
+    'okta.com',
+  };
+
   /// Returns `true` when [url] belongs to a bot-verification, CAPTCHA, or
   /// Cloudflare challenge flow that must never be blocked or hijacked.
   static bool isVerificationOrChallengeUrl(String url) {
@@ -171,6 +187,62 @@ class RedirectGuard {
     if (host.isEmpty) return false;
     return _verificationHosts
         .any((h) => host == h || host.endsWith('.$h'));
+  }
+
+  /// Returns `true` when [url] belongs to a sensitive sign-in / OAuth flow
+  /// (e.g., Google Sign-In, Apple/Microsoft SSO, Auth0, Okta) where script
+  /// hooks, ad-blockers, or fingerprint spoofing can break login or trigger
+  /// anti-bot/BotGuard rejections.
+  static bool isAuthOrSignInUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase();
+    if (lower.contains('google.com/servicelogin') ||
+        lower.contains('google.com/accounts') ||
+        lower.contains('/o/oauth2') ||
+        lower.contains('/gsi/')) {
+      return true;
+    }
+    final uri = Uri.tryParse(lower);
+    final host = uri?.host ?? '';
+    if (host.isEmpty) return false;
+    return _authHosts.any((h) => host == h || host.endsWith('.$h'));
+  }
+
+  /// Returns `true` for either a bot-verification/CAPTCHA challenge or a
+  /// sensitive sign-in/OAuth flow.
+  static bool isSensitiveAuthOrChallengeUrl(String url) =>
+      isVerificationOrChallengeUrl(url) || isAuthOrSignInUrl(url);
+
+  /// Returns `true` when an `http://` URL targets localhost, loopback, or a
+  /// private LAN host and therefore should NOT be force-upgraded to HTTPS.
+  static bool shouldSkipHttpsUpgrade(String url) {
+    if (url.isEmpty) return true;
+    final uri = Uri.tryParse(url);
+    final host = (uri?.host ?? '').toLowerCase();
+    if (host.isEmpty) return true;
+    if (host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '::1' ||
+        host == '[::1]' ||
+        host == '0.0.0.0' ||
+        host.endsWith('.local') ||
+        host.endsWith('.localhost')) {
+      return true;
+    }
+    // RFC 1918 private LAN IPv4 ranges: 10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12
+    if (host.startsWith('10.') || host.startsWith('192.168.')) {
+      return true;
+    }
+    if (host.startsWith('172.')) {
+      final parts = host.split('.');
+      if (parts.length == 4) {
+        final second = int.tryParse(parts[1]);
+        if (second != null && second >= 16 && second <= 31) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /// Marks that a verification/challenge flow was observed on [tabId] so
@@ -202,8 +274,8 @@ class RedirectGuard {
     }
     final st = _tabs.putIfAbsent(tabId, () => _TabState());
 
-    // Never block or track Cloudflare / CAPTCHA / bot-verification URLs.
-    if (isVerificationOrChallengeUrl(navigatingTo)) {
+    // Never block or track Cloudflare / CAPTCHA / OAuth / sign-in URLs.
+    if (isSensitiveAuthOrChallengeUrl(navigatingTo)) {
       st.challengeSeen = true;
       return RedirectResult.ignored;
     }

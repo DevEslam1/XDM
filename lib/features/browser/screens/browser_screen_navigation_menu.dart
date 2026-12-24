@@ -289,9 +289,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     if (settings.httpsOnly &&
         !isExplicitLocal &&
         targetUrl.startsWith('http://') &&
-        !targetUrl.startsWith('http://localhost') &&
-        !targetUrl.startsWith('http://127.0.0.1') &&
-        !targetUrl.startsWith('http://[::1]')) {
+        !RedirectGuard.shouldSkipHttpsUpgrade(targetUrl)) {
       targetUrl = targetUrl.replaceFirst('http://', 'https://');
     }
 

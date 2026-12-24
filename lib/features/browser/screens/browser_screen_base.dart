@@ -228,6 +228,12 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   bool _lastEffectiveForceDark = false;
 
+  bool _lastDesktopMode = false;
+
+  bool _lastBlockImages = false;
+
+  bool _lastHttpsOnly = false;
+
   String? _lastLongPressSheetUrl;
 
   DateTime? _lastLongPressSheetAt;
@@ -300,6 +306,8 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
   });
 
   Future<void> _safeReloadTab(BrowserTab tab);
+
+  Future<void> _applySiteSettings(BrowserTab tab, String url);
 
   Future<void> _startElementPicker(BrowserTab activeTab);
 

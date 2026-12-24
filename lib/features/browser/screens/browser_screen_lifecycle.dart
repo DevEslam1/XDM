@@ -335,21 +335,48 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
       _downloadProvider?.addListener(_onDownloadProviderChanged);
     }
 
-    if (settings.pinchToZoom != _lastZoomEnabled) {
+    final zoomChanged = settings.pinchToZoom != _lastZoomEnabled;
+    final desktopChanged = settings.desktopMode != _lastDesktopMode;
+    final blockImagesChanged = settings.blockImages != _lastBlockImages;
+    final httpsOnlyChanged = settings.httpsOnly != _lastHttpsOnly;
+    if (zoomChanged || desktopChanged || blockImagesChanged || httpsOnlyChanged) {
       _lastZoomEnabled = settings.pinchToZoom;
+      _lastDesktopMode = settings.desktopMode;
+      _lastBlockImages = settings.blockImages;
+      _lastHttpsOnly = settings.httpsOnly;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         for (final tab in _tabs) {
           if (!tab.isDisposed && tab.controller != null) {
-            tab.controller!.getSettings().then((currentSettings) {
-              if (!mounted || tab.isDisposed) return;
-              if (currentSettings != null) {
-                currentSettings.supportZoom =
-                    settings.desktopMode || settings.pinchToZoom;
-                currentSettings.incognito = tab.isIncognito;
-                tab.controller?.setSettings(settings: currentSettings);
+            unawaited(_applySiteSettings(tab, tab.url));
+            if (blockImagesChanged && !tab.isHome) {
+              if (settings.blockImages) {
+                final css = ScriptInjector.buildBlockImagesCss();
+                tab.controller
+                    ?.evaluateJavascript(
+                      source: '''
+(function() {
+  var s = document.getElementById('xdm-block-images-css');
+  if (!s) {
+    s = document.createElement('style');
+    s.id = 'xdm-block-images-css';
+    var root = document.head || document.documentElement;
+    if (root) root.appendChild(s);
+  }
+  s.textContent = ${jsonEncode(css)};
+})();
+''',
+                    )
+                    .catchError((_) {});
+              } else {
+                tab.controller
+                    ?.evaluateJavascript(
+                      source:
+                          "(function(){var s=document.getElementById('xdm-block-images-css');if(s)s.remove();})();",
+                    )
+                    .catchError((_) {});
               }
-            }).catchError((_) {});
+            }
           }
         }
       });

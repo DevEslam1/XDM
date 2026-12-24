@@ -84,7 +84,7 @@ class AdBlockerDelegate {
   void injectAntiDetect(BrowserTab tab) {
     if (!_adBlocker.isEnabled ||
         isUserAllowListed(tab.url) ||
-        RedirectGuard.isVerificationOrChallengeUrl(tab.url)) {
+        RedirectGuard.isSensitiveAuthOrChallengeUrl(tab.url)) {
       return;
     }
     _eval(tab.controller, _adBlocker.antiDetectJs, 'antiDetect');
@@ -95,7 +95,7 @@ class AdBlockerDelegate {
   void injectEarly(BrowserTab tab) {
     if (!_adBlocker.isEnabled ||
         isUserAllowListed(tab.url) ||
-        RedirectGuard.isVerificationOrChallengeUrl(tab.url)) {
+        RedirectGuard.isSensitiveAuthOrChallengeUrl(tab.url)) {
       return;
     }
     _eval(
@@ -117,7 +117,7 @@ class AdBlockerDelegate {
 
     if (!_adBlocker.isEnabled ||
         isUserAllowListed(url) ||
-        RedirectGuard.isVerificationOrChallengeUrl(url)) {
+        RedirectGuard.isSensitiveAuthOrChallengeUrl(url)) {
       _eval(
         ctrl,
         "(function(){var s=document.getElementById('xdm-adblock-css');if(s)s.remove();})();",

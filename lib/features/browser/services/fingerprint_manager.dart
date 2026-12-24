@@ -1,5 +1,6 @@
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:logging/logging.dart';
+import '../../../core/services/redirect_guard.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../models/browser_tab.dart';
 import 'ad_blocker_service.dart';
@@ -46,7 +47,14 @@ class FingerprintManager {
       _host.endsWith('funcaptcha.com') || _host.endsWith('geetest.com') ||
       _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
       _host.endsWith('friendlycaptcha.com') ||
+      _host === 'accounts.google.com' || _host.endsWith('.accounts.google.com') ||
+      _host === 'accounts.youtube.com' || _host === 'myaccount.google.com' ||
+      _host === 'apis.google.com' || _host === 'gds.google.com' || _host === 'ogs.google.com' ||
+      _host === 'login.microsoftonline.com' || _host === 'login.live.com' || _host === 'account.live.com' ||
+      _host === 'appleid.apple.com' || _host === 'idmsa.apple.com' ||
+      _host.endsWith('auth0.com') || _host.endsWith('okta.com') ||
       _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+      _path.indexOf('/o/oauth2') !== -1 || _path.indexOf('/gsi/') !== -1 ||
       _search.indexOf('__cf_chl_') !== -1) {
     return;
   }
@@ -79,11 +87,15 @@ class FingerprintManager {
       if ('userAgentData' in navigator) {
         Object.defineProperty(navigator, 'userAgentData', { get: function() { return undefined; }, configurable: true });
       }
-    } else {
+    } else if (isWindows || isMac) {
+      // Only spoof platform / userAgentData when emulating Desktop Mode.
+      // On native Android mobile UA, Chromium already exposes genuine
+      // NavigatorUAData and platform — replacing them with a plain JS object
+      // fails instanceof NavigatorUAData and own-property checks used by
+      // Cloudflare Turnstile and Google BotGuard.
       window.chrome = Object.assign({ app: { isInstalled: false }, runtime: {} }, window.chrome || {});
-      var targetPlatform = isWindows ? 'Win32' : (isMac ? 'MacIntel' : 'Linux armv81');
-      var chPlatform = isWindows ? 'Windows' : (isMac ? 'macOS' : 'Android');
-      var chMobile = !(isWindows || isMac);
+      var targetPlatform = isWindows ? 'Win32' : 'MacIntel';
+      var chPlatform = isWindows ? 'Windows' : 'macOS';
       Object.defineProperty(navigator, 'platform', { get: function() { return targetPlatform; }, configurable: true });
 
       var brands = [
@@ -93,18 +105,18 @@ class FingerprintManager {
       ];
       var uaData = {
         brands: brands,
-        mobile: chMobile,
+        mobile: false,
         platform: chPlatform,
-        toJSON: function() { return { brands: brands, mobile: chMobile, platform: chPlatform }; },
+        toJSON: function() { return { brands: brands, mobile: false, platform: chPlatform }; },
         getHighEntropyValues: function(hints) {
           var res = {
             brands: brands,
-            mobile: chMobile,
+            mobile: false,
             platform: chPlatform,
-            architecture: chMobile ? 'arm' : 'x86',
+            architecture: 'x86',
             bitness: '64',
-            model: chMobile ? 'Pixel 8' : '',
-            platformVersion: isWindows ? '15.0.0' : (isMac ? '14.5.0' : '14.0.0'),
+            model: '',
+            platformVersion: isWindows ? '15.0.0' : '14.5.0',
             uaFullVersion: majorVer + '.0.0.0',
             fullVersionList: brands.map(function(b) {
               return { brand: b.brand, version: b.version === '24' ? '24.0.0.0' : b.version + '.0.0.0' };
@@ -239,6 +251,8 @@ class FingerprintManager {
   Future<void> hideWebViewFingerprints(BrowserTab tab,
       [SettingsProvider? settings]) async {
     if (settings == null || !settings.antiFingerprinting) return;
+    if (tab.isDisposed || tab.controller == null) return;
+    if (RedirectGuard.isSensitiveAuthOrChallengeUrl(tab.url)) return;
     try {
       await tab.controller
           ?.evaluateJavascript(source: fingerprintHideJs)
