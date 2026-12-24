@@ -14,6 +14,10 @@ class TorrentSessionSettings {
   final double shareRatioLimit;
   final int maxSeedingTimeMinutes;
   final bool enableUtp;
+  final bool enableNatPmp;
+  final bool enableLsd;
+  final bool enableAnonymousMode;
+  final int maxConnectionsPerTorrent;
   final int diskCacheSizeBytes;
 
   /// Creates a [TorrentSessionSettings] value object.
@@ -31,6 +35,10 @@ class TorrentSessionSettings {
     this.shareRatioLimit = 0.0,
     this.maxSeedingTimeMinutes = 0,
     this.enableUtp = true,
+    this.enableNatPmp = true,
+    this.enableLsd = true,
+    this.enableAnonymousMode = false,
+    this.maxConnectionsPerTorrent = 50,
     this.diskCacheSizeBytes = 64 * 1024 * 1024,
   });
 
@@ -46,6 +54,10 @@ class TorrentSessionSettings {
     double shareRatioLimit = 0.0,
     int maxSeedingTimeMinutes = 0,
     bool enableUtp = true,
+    bool enableNatPmp = true,
+    bool enableLsd = true,
+    bool enableAnonymousMode = false,
+    int maxConnectionsPerTorrent = 50,
     int diskCacheSizeBytes = 64 * 1024 * 1024,
   }) {
     if (torrentConnectionsLimit <= 0) {
@@ -101,6 +113,11 @@ class TorrentSessionSettings {
       shareRatioLimit: shareRatioLimit,
       maxSeedingTimeMinutes: maxSeedingTimeMinutes,
       enableUtp: enableUtp,
+      enableNatPmp: enableNatPmp,
+      enableLsd: enableLsd,
+      enableAnonymousMode: enableAnonymousMode,
+      maxConnectionsPerTorrent:
+          maxConnectionsPerTorrent < 1 ? 50 : maxConnectionsPerTorrent,
       diskCacheSizeBytes: diskCacheSizeBytes,
     );
   }
@@ -116,6 +133,10 @@ class TorrentSessionSettings {
     double? shareRatioLimit,
     int? maxSeedingTimeMinutes,
     bool? enableUtp,
+    bool? enableNatPmp,
+    bool? enableLsd,
+    bool? enableAnonymousMode,
+    int? maxConnectionsPerTorrent,
     int? diskCacheSizeBytes,
   }) {
     return TorrentSessionSettings.validated(
@@ -132,6 +153,11 @@ class TorrentSessionSettings {
       maxSeedingTimeMinutes:
           maxSeedingTimeMinutes ?? this.maxSeedingTimeMinutes,
       enableUtp: enableUtp ?? this.enableUtp,
+      enableNatPmp: enableNatPmp ?? this.enableNatPmp,
+      enableLsd: enableLsd ?? this.enableLsd,
+      enableAnonymousMode: enableAnonymousMode ?? this.enableAnonymousMode,
+      maxConnectionsPerTorrent:
+          maxConnectionsPerTorrent ?? this.maxConnectionsPerTorrent,
       diskCacheSizeBytes: diskCacheSizeBytes ?? this.diskCacheSizeBytes,
     );
   }
@@ -151,6 +177,10 @@ class TorrentSessionSettings {
           shareRatioLimit == other.shareRatioLimit &&
           maxSeedingTimeMinutes == other.maxSeedingTimeMinutes &&
           enableUtp == other.enableUtp &&
+          enableNatPmp == other.enableNatPmp &&
+          enableLsd == other.enableLsd &&
+          enableAnonymousMode == other.enableAnonymousMode &&
+          maxConnectionsPerTorrent == other.maxConnectionsPerTorrent &&
           diskCacheSizeBytes == other.diskCacheSizeBytes;
 
   @override
@@ -165,6 +195,10 @@ class TorrentSessionSettings {
         shareRatioLimit,
         maxSeedingTimeMinutes,
         enableUtp,
+        enableNatPmp,
+        enableLsd,
+        enableAnonymousMode,
+        maxConnectionsPerTorrent,
         diskCacheSizeBytes,
       );
 }

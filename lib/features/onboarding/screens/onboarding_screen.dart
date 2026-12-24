@@ -12,9 +12,9 @@ import '../../../shared/design/dmx_motion.dart';
 import '../../../shared/mixins/pausable_loop_animation.dart';
 import '../../../shared/widgets/dmx_backdrop_filter.dart';
 import '../../../shared/widgets/geometric_grid_background.dart';
+import '../../../shared/widgets/main_navigation_container.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
 import '../../settings/provider/settings_provider.dart';
-import '../../../shared/widgets/main_navigation_container.dart';
 import 'permission_request_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -108,8 +108,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDark =
-        context.select<SettingsProvider, bool>((s) => s.isDarkMode);
+    final isDark = context.select<SettingsProvider, bool>((s) => s.isDarkMode);
     final settings = context.read<SettingsProvider>();
     final reduceMotion = DmxMotion.shouldReduceMotion(context);
     if (reduceMotion != _reduceMotion) {
@@ -1971,8 +1970,14 @@ class _QuickSetupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final setup = context.select<SettingsProvider,
-        ({bool isDarkMode, String languageCode, String themeMode, bool classicUi})>(
+    final setup = context.select<
+        SettingsProvider,
+        ({
+          bool isDarkMode,
+          String languageCode,
+          String themeMode,
+          bool classicUi
+        })>(
       (s) => (
         isDarkMode: s.isDarkMode,
         languageCode: s.languageCode,

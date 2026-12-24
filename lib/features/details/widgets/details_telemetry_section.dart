@@ -1469,7 +1469,7 @@ class _DetailsTorrentStatsPanelState extends State<DetailsTorrentStatsPanel> {
     if (tid > 0 && TorrentService.trackersSupported) {
       for (final nativeTr in TorrentService.getTrackers(tid)) {
         if (nativeTr.url.isNotEmpty) {
-          _trackerManager.addTracker(tid, nativeTr.url, tier: nativeTr.tier);
+          _trackerManager.addTracker(tid, nativeTr.url);
         }
       }
     }

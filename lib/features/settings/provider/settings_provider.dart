@@ -1824,6 +1824,10 @@ class SettingsProvider extends ChangeNotifier
         shareRatioLimit: shareRatioLimit,
         maxSeedingTimeMinutes: maxSeedingTimeMinutes,
         enableUtp: enableUtp,
+        enableNatPmp: enableNatPmp,
+        enableLsd: enableLsd,
+        enableAnonymousMode: enableAnonymousMode,
+        maxConnectionsPerTorrent: maxPeerConnectionsPerTorrent,
         diskCacheSizeBytes: diskCacheSizeMb * 1024 * 1024,
       );
 

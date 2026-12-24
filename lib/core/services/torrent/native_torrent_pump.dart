@@ -267,16 +267,25 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
               ? lt.LibtorrentEncryptionPolicy.forced
               : lt.LibtorrentEncryptionPolicy.enabled,
           allowedEncryptionLevel: lt.LibtorrentEncryptionLevel.both,
+          anonymousMode: config.anonymousMode,
           enableIncomingTcp: !config.disableTcp,
           enableOutgoingTcp: !config.disableTcp,
           enableIncomingUtp: !config.disableUtp,
           enableOutgoingUtp: !config.disableUtp,
         ),
       );
+      session.setAnonymousModeEnabled(config.anonymousMode);
       session.setUpnpEnabled(!config.disableUpnp);
-      session.setNatPmpEnabled(!config.disableUpnp);
-      session.setLsdEnabled(true);
+      session.setNatPmpEnabled(!config.disableNatPmp);
+      session.setLsdEnabled(!config.disableLsd);
       session.setDhtEnabled(!config.disableDht);
+      if (config.maxConnectionsPerTorrent > 0) {
+        for (final handle in _handlesByExternalId.values) {
+          try {
+            handle.setMaxConnections(config.maxConnectionsPerTorrent);
+          } catch (_) {}
+        }
+      }
 
       if (!config.disableDht) {
         try {
@@ -364,6 +373,11 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
   }) {
     _handlesByExternalId[externalId] = handle;
     _nativeToExternalId[handle.id] = externalId;
+    if (_currentConfig.maxConnectionsPerTorrent > 0) {
+      try {
+        handle.setMaxConnections(_currentConfig.maxConnectionsPerTorrent);
+      } catch (_) {}
+    }
     if (name.isNotEmpty) _knownNames[externalId] = name;
     if (infoHashV1.isNotEmpty) {
       _knownInfoHashV1[externalId] = infoHashV1.toLowerCase();

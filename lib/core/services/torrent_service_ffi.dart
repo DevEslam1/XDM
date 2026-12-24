@@ -402,6 +402,10 @@ class TorrentService {
       final config = NativeBtConfig(
         disableDht: !s.enableDht,
         disableUpnp: !s.enableUpnp,
+        disableNatPmp: !s.enableNatPmp,
+        disableLsd: !s.enableLsd,
+        anonymousMode: s.enableAnonymousMode,
+        maxConnectionsPerTorrent: s.maxConnectionsPerTorrent,
         forceEncrypt: s.forceEncrypt,
         connectionsLimit: s.torrentConnectionsLimit,
         downloadRateLimit: s.downloadRateLimitKbps * 1024,

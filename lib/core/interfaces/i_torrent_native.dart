@@ -257,6 +257,10 @@ class NativeBtConfig {
   final bool disableUpload;
   final bool disableDht;
   final bool disableUpnp;
+  final bool disableNatPmp;
+  final bool disableLsd;
+  final bool anonymousMode;
+  final int maxConnectionsPerTorrent;
   final bool enableIpv6;
 
   /// Download rate limit in Bytes/s (0 = unlimited).
@@ -283,6 +287,10 @@ class NativeBtConfig {
     this.disableUpload = false,
     this.disableDht = false,
     this.disableUpnp = false,
+    this.disableNatPmp = false,
+    this.disableLsd = false,
+    this.anonymousMode = false,
+    this.maxConnectionsPerTorrent = 50,
     this.enableIpv6 = false,
     this.downloadRateLimit = 0,
     this.uploadRateLimit = 0,
