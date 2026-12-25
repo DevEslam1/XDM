@@ -12,6 +12,7 @@ import '../../../core/utils/url_utils.dart';
 import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../models/browser_tab.dart';
+import 'ad_blocker_service.dart';
 import 'browser_detector.dart';
 import 'fingerprint_manager.dart';
 import 'media_sniffer.dart';
@@ -592,17 +593,38 @@ class DownloadInterceptor {
 
     if (isHttp) {
       try {
+        final cookieMap = <String, String>{};
         final cookies = await CookieManager.instance().getCookies(
           url: WebUri(url),
         );
-        if (cookies.isNotEmpty) {
-          final cookieHeader = cookies
-              .where((c) => c.name.isNotEmpty)
-              .map((c) => '${c.name}=${c.value}')
-              .join('; ');
-          if (cookieHeader.isNotEmpty) {
-            headers['Cookie'] = cookieHeader;
+        for (final c in cookies) {
+          if (c.name.isNotEmpty) {
+            cookieMap[c.name] = '${c.value}';
           }
+        }
+        // Merge same-site referer cookies (e.g. Cloudflare cf_clearance or
+        // file-host session cookies set on root domain when downloading from a
+        // storage subdomain like s12.uploadrar.com).
+        if (referer != null && referer.isNotEmpty) {
+          final refUri = Uri.tryParse(referer);
+          if (refUri != null &&
+              (refUri.scheme == 'http' || refUri.scheme == 'https') &&
+              refUri.host.isNotEmpty &&
+              AdBlockerService.isSameSite(uri.host, refUri.host)) {
+            final refCookies = await CookieManager.instance().getCookies(
+              url: WebUri(referer),
+            );
+            for (final c in refCookies) {
+              if (c.name.isNotEmpty && !cookieMap.containsKey(c.name)) {
+                cookieMap[c.name] = '${c.value}';
+              }
+            }
+          }
+        }
+        if (cookieMap.isNotEmpty) {
+          headers['Cookie'] = cookieMap.entries
+              .map((e) => '${e.key}=${e.value}')
+              .join('; ');
         }
       } catch (e, st) {
         LoggingService.logger('DownloadInterceptor')

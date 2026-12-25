@@ -209,6 +209,11 @@ class RedirectGuard {
     final uri = Uri.tryParse(url);
     final host = (uri?.host ?? '').toLowerCase();
     if (host.isEmpty) return true;
+    // Skip HTTPS upgrade on explicit non-standard HTTP ports (e.g. file-host
+    // storage nodes like http://s12.uploadrar.com:183/...) where TLS fails.
+    if (uri != null && uri.hasPort && uri.port != 80 && uri.port != 443) {
+      return true;
+    }
     if (host == 'localhost' ||
         host == '127.0.0.1' ||
         host == '::1' ||

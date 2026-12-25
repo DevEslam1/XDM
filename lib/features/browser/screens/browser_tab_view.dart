@@ -864,12 +864,42 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               isDarkMode: isDark,
                             );
                           } else if (result.status ==
+                              InterceptDownloadStatus.resumed) {
+                            final filename =
+                                downloadStartRequest.suggestedFilename ??
+                                    fileNameFromUrl(url);
+                            ThemedSnackbar.show(
+                              context,
+                              message: 'Download resumed: $filename',
+                              icon: Icons.play_arrow_rounded,
+                              color: AppTheme.neonGreen,
+                              isDarkMode: isDark,
+                            );
+                          } else if (result.status ==
                               InterceptDownloadStatus.alreadyInProgress) {
                             ThemedSnackbar.show(
                               context,
                               message: 'Download already in progress',
                               icon: Icons.info_outline,
                               color: AppTheme.neonAmber,
+                              isDarkMode: isDark,
+                            );
+                          } else if (result.status ==
+                              InterceptDownloadStatus.alreadyCompleted) {
+                            ThemedSnackbar.show(
+                              context,
+                              message: 'File already downloaded',
+                              icon: Icons.check_circle_outline,
+                              color: AppTheme.neonGreen,
+                              isDarkMode: isDark,
+                            );
+                          } else if (result.status ==
+                              InterceptDownloadStatus.failed) {
+                            ThemedSnackbar.show(
+                              context,
+                              message: result.errorMessage ?? 'Download failed',
+                              icon: Icons.error_outline_rounded,
+                              color: AppTheme.neonRed,
                               isDarkMode: isDark,
                             );
                           }
@@ -1169,6 +1199,16 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               navigationAction.hasGesture == true &&
                               await widget.state._maybeOpenInApp(url)) {
                             return NavigationActionPolicy.CANCEL;
+                          }
+
+                          // 2c. Never intercept or rewrite main-frame POST form
+                          // submissions (e.g. XFileSharing / Uploadrar multi-step
+                          // download forms) into GET requests or new tabs — doing so
+                          // drops the POST body. If the POST responds with a file,
+                          // WebView fires onDownloadStartRequest automatically.
+                          if (navigationAction.isForMainFrame == true &&
+                              method == 'POST') {
+                            return NavigationActionPolicy.ALLOW;
                           }
 
                           // 3. Bypass check — user tapped "Continue browsing" on the
