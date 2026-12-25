@@ -43,6 +43,13 @@ class TorrentService {
   static bool get anonymousModeSupported => _capabilities.anonymousMode;
   static bool get perTorrentConnectionLimitSupported =>
       _capabilities.perTorrentConnectionLimit;
+  static bool get moveStorageSupported => _capabilities.moveStorage;
+  static Future<bool> moveStorage(
+    int torrentId,
+    String newPath, {
+    int flags = 0,
+  }) async =>
+      false;
   static bool get sequentialDownloadEnabled => false;
   static double get shareRatioLimit => 2.0;
   static int get maxSeedingTimeMinutes => 0;

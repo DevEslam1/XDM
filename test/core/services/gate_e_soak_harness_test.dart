@@ -95,6 +95,9 @@ class _SoakPumpBackend implements NativePumpSessionBackend {
   void recheckTorrent(int id) {}
 
   @override
+  bool moveStorage(int id, String newPath, {int flags = 0}) => false;
+
+  @override
   void setFilePriorities(int id, List<int> priorities) {}
 
   @override

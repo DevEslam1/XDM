@@ -24,6 +24,7 @@ import '../engines/http_download_engine.dart';
 import '../mirror/mirror_selector.dart';
 import '../positional_file_writer.dart';
 import '../power_monitor.dart';
+import '../protocol_cache.dart';
 import 'cycle_state_resolver.dart';
 import 'engine_exceptions.dart';
 import 'engine_models.dart';
@@ -1292,6 +1293,11 @@ class HttpTransferJob {
         } else {
           serverTotal = int.tryParse(
               response.headers.value(Headers.contentLengthHeader) ?? '');
+        }
+        final detectedProto =
+            ProtocolDetector.parseFromHeaders(response.headers.map);
+        if (detectedProto != ProtocolSupport.http11) {
+          unawaited(ProtocolCache.record(cmd.punyUrl, detectedProto));
         }
         final newEtag = response.headers.value('etag');
         final newLm = response.headers.value('last-modified');

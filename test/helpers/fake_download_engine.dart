@@ -86,6 +86,7 @@ class FakeIDownloadEngine implements IDownloadEngine {
     int? ytCounterpartDownloadedBytes,
     bool isRetry = false,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   }) async {
     recordedDownloadTaskIds.add(taskId);
     activeCancelTokens[taskId] = cancelToken;

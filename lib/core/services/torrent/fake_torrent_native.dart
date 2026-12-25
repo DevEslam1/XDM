@@ -397,6 +397,22 @@ class FakeTorrentNative implements ITorrentNative {
   }
 
   @override
+  Future<bool> moveStorage(int id, String newPath, {int flags = 0}) async {
+    final status = _statuses[id];
+    if (status == null || newPath.trim().isEmpty) return false;
+    _statuses[id] = status.copyWith(savePath: newPath);
+    emitStatuses({id: _statuses[id]!});
+    emitAlert(NativeAlertEvent(
+      type: TorrentAlertType.storageMoved,
+      alertCode: 0,
+      torrentId: id,
+      message: 'Storage moved to $newPath',
+      timestamp: DateTime.now(),
+    ));
+    return true;
+  }
+
+  @override
   void recheckTorrent(int id) {
     final status = _statuses[id];
     if (status == null) return;

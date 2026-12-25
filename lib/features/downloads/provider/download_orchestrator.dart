@@ -27,6 +27,7 @@ import '../../../core/services/download_metrics.dart';
 import '../../../core/services/engine/engine_utils.dart';
 import '../../../core/services/engine/hls_dash_downloader.dart';
 import '../../../core/services/error_taxonomy.dart';
+import '../../../core/services/expired_url_refresher.dart';
 import '../../../core/services/ffmpeg_mux_service.dart';
 import '../../../core/services/permission_service.dart';
 import '../../../core/services/positional_file_writer.dart';
@@ -100,6 +101,8 @@ abstract class DownloadOrchestratorHost {
     String id,
     String newUrl, {
     String? newAudioUrl,
+    Map<String, String>? customHeaders,
+    String? downloadPageUrl,
   });
   void updateTelemetryWidget();
   void providerStartWidgetTimer();
@@ -275,6 +278,7 @@ class DownloadOrchestrator {
       _sessionCachedTotalSize.remove(taskId);
       _startingTaskIds.remove(taskId);
       _ytRefreshAttempts.remove(taskId);
+      _autoRefreshAttempted.remove(taskId);
       _pushScheduled.remove(taskId);
       _lastAudioStateSaveMs.remove(taskId);
       final cleanupTask = _host.findTaskById(taskId);
@@ -580,6 +584,7 @@ class DownloadOrchestrator {
   }
 
   final Map<String, int> _ytRefreshAttempts = {};
+  final Set<String> _autoRefreshAttempted = {};
 
   /// BUG8: Retry budget for the stream-resolution phase only. Kept separate
   /// from `_host.retryCounts` (download-phase retries) so resolution retries
@@ -5018,6 +5023,34 @@ class DownloadOrchestrator {
               handlerRequeuedTask = true;
               await _host.updateTaskUrlAndResume(task.id, mirrorUrl);
               return;
+            }
+            final refreshPageUrl = current.downloadPageUrl ??
+                current.customHeaders?['Referer'] ??
+                current.customHeaders?['referer'];
+            if (ExpiredUrlRefresher.isValidRefreshPageUrl(refreshPageUrl) &&
+                _autoRefreshAttempted.add(task.id)) {
+              debugPrint(
+                  '[DMX] Attempting one-shot headless refresh for ${task.id}');
+              final refreshed = await ExpiredUrlRefresher.instance.refresh(
+                pageUrl: refreshPageUrl!,
+                expiredUrl: current.url,
+                expectedFileName: current.fileName,
+                userAgent: current.customHeaders?['User-Agent'],
+              );
+              if (refreshed != null && refreshed.url.isNotEmpty) {
+                final mergedHeaders = <String, String>{
+                  ...?current.customHeaders,
+                  ...refreshed.headers,
+                };
+                _host.notifications.cancelNotification(notificationId);
+                handlerRequeuedTask = true;
+                await _host.updateTaskUrlAndResume(
+                  task.id,
+                  refreshed.url,
+                  customHeaders: mergedHeaders.isEmpty ? null : mergedHeaders,
+                );
+                return;
+              }
             }
             expiredLinkUnresolved = true;
           }

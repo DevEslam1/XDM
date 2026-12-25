@@ -395,6 +395,21 @@ class LibtorrentNativeImpl implements ITorrentNative {
   }
 
   @override
+  Future<bool> moveStorage(int id, String newPath, {int flags = 0}) async {
+    if (id < 0 || !isInitialized || newPath.trim().isEmpty) return false;
+    try {
+      final result = await _pump.request<bool>(
+        'moveStorage',
+        id: id,
+        payload: {'newPath': newPath, 'flags': flags},
+      );
+      return result == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
   NativeTorrentStatus? getTorrentStatus(int id) {
     if (id < 0 || !isInitialized) return null;
     return _latestStatuses[id];

@@ -139,6 +139,9 @@ class _Huge10kPumpBackend implements NativePumpSessionBackend {
   void recheckTorrent(int id) {}
 
   @override
+  bool moveStorage(int id, String newPath, {int flags = 0}) => false;
+
+  @override
   void setFilePriorities(int id, List<int> priorities) {
     _priorities[id] = Int32List.fromList(priorities);
     _prioritiesSent.remove(id);

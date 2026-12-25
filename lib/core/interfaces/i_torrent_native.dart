@@ -14,6 +14,8 @@ enum TorrentAlertType {
   trackerError,
   fastresumeRejected,
   torrentError,
+  storageMoved,
+  storageMovedFailed,
   statusTick,
   other;
 
@@ -263,6 +265,7 @@ class NativeBtConfig {
   final bool disableUpnp;
   final bool disableNatPmp;
   final bool disableLsd;
+  final bool disablePex;
   final bool anonymousMode;
   final int maxConnectionsPerTorrent;
   final bool enableIpv6;
@@ -293,6 +296,7 @@ class NativeBtConfig {
     this.disableUpnp = false,
     this.disableNatPmp = false,
     this.disableLsd = false,
+    this.disablePex = false,
     this.anonymousMode = false,
     this.maxConnectionsPerTorrent = 50,
     this.enableIpv6 = false,
@@ -322,6 +326,7 @@ class NativeBtConfig {
     bool? disableUpnp,
     bool? disableNatPmp,
     bool? disableLsd,
+    bool? disablePex,
     bool? anonymousMode,
     int? maxConnectionsPerTorrent,
     bool? enableIpv6,
@@ -346,6 +351,7 @@ class NativeBtConfig {
       disableUpnp: disableUpnp ?? this.disableUpnp,
       disableNatPmp: disableNatPmp ?? this.disableNatPmp,
       disableLsd: disableLsd ?? this.disableLsd,
+      disablePex: disablePex ?? this.disablePex,
       anonymousMode: anonymousMode ?? this.anonymousMode,
       maxConnectionsPerTorrent:
           maxConnectionsPerTorrent ?? this.maxConnectionsPerTorrent,
@@ -427,6 +433,9 @@ class TorrentNativeCapabilities {
   /// 1.9.2's BtConfig exposes no per-torrent connection cap.
   final bool perTorrentConnectionLimit;
 
+  /// Live storage relocation (`torrent_move_storage`); available on 2.0.11+.
+  final bool moveStorage;
+
   const TorrentNativeCapabilities({
     this.fileProgress = false,
     this.filePriorities = false,
@@ -447,6 +456,7 @@ class TorrentNativeCapabilities {
     this.natPmp = false,
     this.anonymousMode = false,
     this.perTorrentConnectionLimit = false,
+    this.moveStorage = false,
   });
 
   /// Capabilities of the pinned `libtorrent_flutter` 1.9.2 bridge.
@@ -489,7 +499,8 @@ class TorrentNativeCapabilities {
         localPeerDiscovery = false,
         natPmp = false,
         anonymousMode = false,
-        perTorrentConnectionLimit = false;
+        perTorrentConnectionLimit = false,
+        moveStorage = false;
 
   const TorrentNativeCapabilities._v2011()
       : fileProgress = true,
@@ -506,11 +517,12 @@ class TorrentNativeCapabilities {
         webSeeds = true,
         proxy = true,
         ssl = false,
-        peerExchange = false,
+        peerExchange = true,
         localPeerDiscovery = true,
         natPmp = true,
         anonymousMode = true,
-        perTorrentConnectionLimit = true;
+        perTorrentConnectionLimit = true,
+        moveStorage = true;
 
   const TorrentNativeCapabilities._all()
       : fileProgress = true,
@@ -531,7 +543,8 @@ class TorrentNativeCapabilities {
         localPeerDiscovery = true,
         natPmp = true,
         anonymousMode = true,
-        perTorrentConnectionLimit = true;
+        perTorrentConnectionLimit = true,
+        moveStorage = true;
 }
 
 /// Abstract contract for typed native BitTorrent engine interactions.
@@ -582,6 +595,10 @@ abstract class ITorrentNative {
   Future<void> pauseTorrent(int id, {bool graceful = true});
   Future<void> resumeTorrent(int id);
   void recheckTorrent(int id);
+
+  /// Relocate torrent files on disk without removing the handle.
+  Future<bool> moveStorage(int id, String newPath, {int flags = 0}) async =>
+      false;
 
   NativeTorrentStatus? getTorrentStatus(int id);
   Map<int, NativeTorrentStatus> getAllTorrentStatuses();

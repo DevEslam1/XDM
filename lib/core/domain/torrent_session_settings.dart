@@ -16,6 +16,7 @@ class TorrentSessionSettings {
   final bool enableUtp;
   final bool enableNatPmp;
   final bool enableLsd;
+  final bool enablePex;
   final bool enableAnonymousMode;
   final int maxConnectionsPerTorrent;
   final int diskCacheSizeBytes;
@@ -37,6 +38,7 @@ class TorrentSessionSettings {
     this.enableUtp = true,
     this.enableNatPmp = true,
     this.enableLsd = true,
+    this.enablePex = true,
     this.enableAnonymousMode = false,
     this.maxConnectionsPerTorrent = 50,
     this.diskCacheSizeBytes = 64 * 1024 * 1024,
@@ -56,6 +58,7 @@ class TorrentSessionSettings {
     bool enableUtp = true,
     bool enableNatPmp = true,
     bool enableLsd = true,
+    bool enablePex = true,
     bool enableAnonymousMode = false,
     int maxConnectionsPerTorrent = 50,
     int diskCacheSizeBytes = 64 * 1024 * 1024,
@@ -115,6 +118,7 @@ class TorrentSessionSettings {
       enableUtp: enableUtp,
       enableNatPmp: enableNatPmp,
       enableLsd: enableLsd,
+      enablePex: enablePex,
       enableAnonymousMode: enableAnonymousMode,
       maxConnectionsPerTorrent:
           maxConnectionsPerTorrent < 1 ? 50 : maxConnectionsPerTorrent,
@@ -135,6 +139,7 @@ class TorrentSessionSettings {
     bool? enableUtp,
     bool? enableNatPmp,
     bool? enableLsd,
+    bool? enablePex,
     bool? enableAnonymousMode,
     int? maxConnectionsPerTorrent,
     int? diskCacheSizeBytes,
@@ -155,6 +160,7 @@ class TorrentSessionSettings {
       enableUtp: enableUtp ?? this.enableUtp,
       enableNatPmp: enableNatPmp ?? this.enableNatPmp,
       enableLsd: enableLsd ?? this.enableLsd,
+      enablePex: enablePex ?? this.enablePex,
       enableAnonymousMode: enableAnonymousMode ?? this.enableAnonymousMode,
       maxConnectionsPerTorrent:
           maxConnectionsPerTorrent ?? this.maxConnectionsPerTorrent,
@@ -179,6 +185,7 @@ class TorrentSessionSettings {
           enableUtp == other.enableUtp &&
           enableNatPmp == other.enableNatPmp &&
           enableLsd == other.enableLsd &&
+          enablePex == other.enablePex &&
           enableAnonymousMode == other.enableAnonymousMode &&
           maxConnectionsPerTorrent == other.maxConnectionsPerTorrent &&
           diskCacheSizeBytes == other.diskCacheSizeBytes;
@@ -197,6 +204,7 @@ class TorrentSessionSettings {
         enableUtp,
         enableNatPmp,
         enableLsd,
+        enablePex,
         enableAnonymousMode,
         maxConnectionsPerTorrent,
         diskCacheSizeBytes,

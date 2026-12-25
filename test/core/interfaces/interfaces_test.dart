@@ -397,7 +397,8 @@ void main() {
       expect(caps.perTorrentConnectionLimit, isTrue);
       expect(caps.ipFilter, isFalse);
       expect(caps.ssl, isFalse);
-      expect(caps.peerExchange, isFalse);
+      expect(caps.peerExchange, isTrue);
+      expect(caps.moveStorage, isTrue);
     });
 
     test('all advertises every capability', () {

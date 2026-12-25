@@ -126,6 +126,7 @@ class TorrentService {
   static bool get anonymousModeSupported => _native.capabilities.anonymousMode;
   static bool get perTorrentConnectionLimitSupported =>
       _native.capabilities.perTorrentConnectionLimit;
+  static bool get moveStorageSupported => _native.capabilities.moveStorage;
 
   static Future<void> forceStopTorrent(int id) async {
     await _torrentLock.synchronized(() async {
@@ -424,6 +425,7 @@ class TorrentService {
         disableUpnp: !s.enableUpnp,
         disableNatPmp: !s.enableNatPmp,
         disableLsd: !s.enableLsd,
+        disablePex: !s.enablePex,
         anonymousMode: s.enableAnonymousMode,
         maxConnectionsPerTorrent: s.maxConnectionsPerTorrent,
         forceEncrypt: s.forceEncrypt,
@@ -773,6 +775,36 @@ class TorrentService {
   }
 
   static Uint8List? fetchResumeBytes(int torrentId) => resumeBlobFor(torrentId);
+
+  /// Relocate an active or paused torrent's files on disk to [newPath]
+  /// without removing the handle, and persist updated resume data on success.
+  static Future<bool> moveStorage(
+    int torrentId,
+    String newPath, {
+    int flags = 0,
+  }) async {
+    if (!isInitialized || torrentId < 0 || newPath.trim().isEmpty) {
+      return false;
+    }
+    if (!moveStorageSupported) {
+      _log.warning('moveStorage is not supported by the loaded native bridge');
+      return false;
+    }
+    try {
+      final moved = await _native.moveStorage(
+        torrentId,
+        newPath,
+        flags: flags,
+      );
+      if (moved) {
+        await saveResumeData(torrentId);
+      }
+      return moved;
+    } catch (e) {
+      _log.warning('moveStorage failed for torrentId=$torrentId: $e');
+      return false;
+    }
+  }
 
   static Future<void> saveResumeData(int torrentId) async {
     if (_state == TorrentSessionLifecycleState.uninitialized ||

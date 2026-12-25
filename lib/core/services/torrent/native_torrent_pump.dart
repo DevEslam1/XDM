@@ -138,6 +138,7 @@ abstract class NativePumpSessionBackend {
   void pauseTorrent(int id, {required bool graceful});
   void resumeTorrent(int id);
   void recheckTorrent(int id);
+  bool moveStorage(int id, String newPath, {int flags = 0}) => false;
 
   void setFilePriorities(int id, List<int> priorities);
   void addTracker(int id, String trackerUrl, int tier);
@@ -389,12 +390,19 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
           true,
         );
       } catch (_) {}
-      if (config.maxConnectionsPerTorrent > 0) {
-        for (final handle in _handlesByExternalId.values) {
+      for (final handle in _handlesByExternalId.values) {
+        if (config.maxConnectionsPerTorrent > 0) {
           try {
             handle.setMaxConnections(config.maxConnectionsPerTorrent);
           } catch (_) {}
         }
+        try {
+          if (config.disablePex) {
+            handle.setFlags(lt.LibtorrentTorrentFlags.disablePex);
+          } else {
+            handle.unsetFlags(lt.LibtorrentTorrentFlags.disablePex);
+          }
+        } catch (_) {}
       }
 
       if (!config.disableDht) {
@@ -488,6 +496,13 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         handle.setMaxConnections(_currentConfig.maxConnectionsPerTorrent);
       } catch (_) {}
     }
+    try {
+      if (_currentConfig.disablePex) {
+        handle.setFlags(lt.LibtorrentTorrentFlags.disablePex);
+      } else {
+        handle.unsetFlags(lt.LibtorrentTorrentFlags.disablePex);
+      }
+    } catch (_) {}
     if (name.isNotEmpty) _knownNames[externalId] = name;
     if (infoHashV1.isNotEmpty) {
       _knownInfoHashV1[externalId] = infoHashV1.toLowerCase();
@@ -739,6 +754,19 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     try {
       handle.forceRecheck();
     } catch (_) {}
+  }
+
+  @override
+  bool moveStorage(int id, String newPath, {int flags = 0}) {
+    final handle = _handlesByExternalId[id];
+    if (handle == null || newPath.trim().isEmpty) return false;
+    try {
+      handle.moveStorage(newPath, flags: flags);
+      _cachedSavePaths.remove(id);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
@@ -1036,6 +1064,10 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         return TorrentAlertType.fastresumeRejected;
       case 'torrent_error':
         return TorrentAlertType.torrentError;
+      case 'storage_moved':
+        return TorrentAlertType.storageMoved;
+      case 'storage_moved_failed':
+        return TorrentAlertType.storageMovedFailed;
       default:
         return TorrentAlertType.fromNativeType(alert.type);
     }
@@ -1471,6 +1503,19 @@ void _nativePumpIsolateMain(_NativePumpInitArgs args) {
         break;
       case 'recheckTorrent':
         backend.recheckTorrent(raw.id!);
+        break;
+      case 'moveStorage':
+        final moved = backend.moveStorage(
+          raw.id!,
+          raw.payload['newPath'] as String,
+          flags: (raw.payload['flags'] as int?) ?? 0,
+        );
+        emitSnapshot();
+        if (raw.requestId != null) {
+          args.mainPort.send(
+            _NativePumpReply(requestId: raw.requestId!, value: moved),
+          );
+        }
         break;
       case 'setFilePriorities':
         backend.setFilePriorities(

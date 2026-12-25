@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:dmx/core/interfaces/i_torrent_native.dart';
 import 'package:dmx/core/services/dio_client_pool.dart';
 import 'package:dmx/core/services/download_engine.dart';
 import 'package:dmx/core/services/logging_service.dart';
+import 'package:dmx/core/services/torrent_metadata_cache.dart';
 import 'package:dmx/core/services/torrent_resume_store.dart';
 import 'package:dmx/core/services/torrent_service.dart';
 import 'package:dmx/core/utils/bencode_decoder.dart';
@@ -342,6 +344,21 @@ class MetadataProbeService {
         );
       }
 
+      // Check bounded LRU TorrentMetadataCache first for instant magnet previews
+      final lruCached = await TorrentMetadataCache.get(url);
+      if (lruCached != null && lruCached.files.isNotEmpty) {
+        final cachedTitle =
+            lruCached.name.isNotEmpty ? lruCached.name : resolvedName;
+        return DownloadMetadata(
+          fileName: cachedTitle,
+          category: categoryFromFileName(cachedTitle),
+          fileSize: lruCached.totalSize,
+          supportsResume: true,
+          torrentFiles: lruCached.toMetadataFileMaps(),
+          torrentId: null,
+        );
+      }
+
       // FIX: [Audit] Prevent double metadata fetch by checking TorrentResumeStore cache first
       final cachedFiles = await TorrentResumeStore.loadFilesForSource(url);
       if (cachedFiles != null && cachedFiles.isNotEmpty) {
@@ -409,6 +426,20 @@ class MetadataProbeService {
         // A snapshot with no usable lengths is not metadata — persisting it
         // would later overwrite real lengths with zeros, so skip the cache.
         if (totalSize > 0) {
+          await TorrentMetadataCache.put(
+            infoHashOrMagnet: url,
+            name: resolvedTitle,
+            files: files
+                .map((f) => NativeFileInfo(
+                      index: f.index,
+                      name: f.name,
+                      path: f.name,
+                      size: f.size,
+                      isStreamable: false,
+                    ))
+                .toList(),
+            totalSize: totalSize,
+          );
           await TorrentResumeStore.saveMetadataSnapshot(
             sourceUrl: url,
             files: resolvedFiles,
@@ -499,6 +530,20 @@ class MetadataProbeService {
           // FIX: [Audit] Cache resolved metadata before cleanup. Skip the cache
           // when no length could be resolved (see above).
           if (totalSize > 0) {
+            unawaited(TorrentMetadataCache.put(
+              infoHashOrMagnet: url,
+              name: torrent.name,
+              files: files
+                .map((f) => NativeFileInfo(
+                      index: f.index,
+                      name: f.name,
+                      path: f.name,
+                      size: f.size,
+                      isStreamable: false,
+                    ))
+                .toList(),
+              totalSize: totalSize,
+            ));
             TorrentResumeStore.saveMetadataSnapshot(
               sourceUrl: url,
               files: resolvedFiles,

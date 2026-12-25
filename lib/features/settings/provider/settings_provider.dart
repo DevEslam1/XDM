@@ -1799,6 +1799,7 @@ class SettingsProvider extends ChangeNotifier
         enableUtp: enableUtp,
         enableNatPmp: enableNatPmp,
         enableLsd: enableLsd,
+        enablePex: enablePex,
         enableAnonymousMode: enableAnonymousMode,
         maxConnectionsPerTorrent: maxPeerConnectionsPerTorrent,
         diskCacheSizeBytes: diskCacheSizeMb * 1024 * 1024,
