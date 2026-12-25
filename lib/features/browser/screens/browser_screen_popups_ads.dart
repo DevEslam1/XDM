@@ -712,16 +712,24 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
         activeTab != null &&
         !activeTab.isHome &&
         !_isFullscreenVideo;
+    // Ignore synthetic WebView viewport-resize scroll events right after
+    // toggling toolbar visibility so the bar never jitters/bounces.
+    if (now - _lastBarToggleTimeMs < 250) {
+      _lastScrollY = y;
+      return;
+    }
+
     final delta = y - _lastScrollY;
     bool shouldShow = _showBarsNotifier.value;
     if (!allowAutoHide || y <= 16) {
       shouldShow = true;
     } else if (delta > 28 && y > 56) {
       shouldShow = false;
-    } else if (delta < -14) {
+    } else if (delta < -18) {
       shouldShow = true;
     }
     if (_showBarsNotifier.value != shouldShow) {
+      _lastBarToggleTimeMs = now;
       _showBarsNotifier.value = shouldShow;
     }
 

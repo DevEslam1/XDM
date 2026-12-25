@@ -310,4 +310,87 @@ video/720p.m3u8
       expect(variants.last.height, 480);
     });
   });
+
+  group('HLS BYTERANGE, SUBTITLES & DASH SegmentBase', () {
+    test('parses #EXT-X-MAP BYTERANGE and explicit/implicit #EXT-X-BYTERANGE', () {
+      const media = '''
+#EXTM3U
+#EXT-X-VERSION:4
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="combined.mp4",BYTERANGE="500@0"
+#EXTINF:4.0,
+#EXT-X-BYTERANGE:1000@500
+combined.mp4
+#EXTINF:4.0,
+#EXT-X-BYTERANGE:1200
+combined.mp4
+#EXT-X-ENDLIST
+''';
+      final base = Uri.parse('https://cdn.example.com/hls/media.m3u8');
+      final pl = HlsDashDownloader.parseHlsMediaPlaylist(media, base);
+      expect(pl.initSegmentUri.toString(), 'https://cdn.example.com/hls/combined.mp4');
+      expect(pl.initByteRangeStart, 0);
+      expect(pl.initByteRangeEnd, 499);
+      expect(pl.segments.length, 2);
+      expect(pl.segments[0].byteRangeStart, 500);
+      expect(pl.segments[0].byteRangeEnd, 1499);
+      // Implicit offset continues at previous end (500 + 1000 = 1500)
+      expect(pl.segments[1].byteRangeStart, 1500);
+      expect(pl.segments[1].byteRangeEnd, 2699);
+    });
+
+    test('parses #EXT-X-MEDIA:TYPE=SUBTITLES renditions in master playlist', () {
+      const master = '''
+#EXTM3U
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Arabic",LANGUAGE="ar",DEFAULT=YES,AUTOSELECT=YES,URI="subs/ar.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=NO,URI="subs/en.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=3500000,RESOLUTION=1920x1080,SUBTITLES="subs"
+video/1080p.m3u8
+''';
+      final base = Uri.parse('https://cdn.example.com/hls/master.m3u8');
+      final parsed = HlsDashDownloader.parseHlsMaster(master, base);
+      expect(parsed.subtitleRenditions.length, 2);
+      final subs = parsed.resolveSubtitlesFor(parsed.variants.first);
+      expect(subs.length, 2);
+      expect(subs.first.language, 'ar');
+      expect(subs.first.uri.toString(), 'https://cdn.example.com/hls/subs/ar.m3u8');
+      expect(subs.first.isDefault, isTrue);
+    });
+
+    test('parses DASH SegmentBase single-file representation', () {
+      const mpd = '''
+<?xml version="1.0"?>
+<MPD mediaPresentationDuration="PT30S">
+  <Period>
+    <AdaptationSet mimeType="video/mp4">
+      <Representation id="v720" bandwidth="2500000" width="1280" height="720">
+        <BaseURL>video_720p.mp4</BaseURL>
+        <SegmentBase indexRange="800-1500">
+          <Initialization range="0-799"/>
+        </SegmentBase>
+      </Representation>
+    </AdaptationSet>
+    <AdaptationSet mimeType="audio/mp4">
+      <Representation id="a128" bandwidth="128000">
+        <BaseURL>audio_128k.m4a</BaseURL>
+        <SegmentBase indexRange="500-900">
+          <Initialization range="0-499"/>
+        </SegmentBase>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
+''';
+      final base = Uri.parse('https://cdn.example.com/dash/sbase.mpd');
+      final manifest = HlsDashDownloader.parseDashMpd(mpd, base);
+      expect(manifest.video?.id, 'v720');
+      expect(manifest.video?.segmentUris.map((u) => u.toString()).toList(), [
+        'https://cdn.example.com/dash/video_720p.mp4',
+      ]);
+      expect(manifest.audio?.id, 'a128');
+      expect(manifest.audio?.segmentUris.map((u) => u.toString()).toList(), [
+        'https://cdn.example.com/dash/audio_128k.m4a',
+      ]);
+    });
+  });
 }

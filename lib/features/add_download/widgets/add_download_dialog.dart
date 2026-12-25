@@ -26,6 +26,7 @@ import '../../../core/utils/url_utils.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/mixins/pausable_loop_animation.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
+import '../../../shared/widgets/stream_variant_selector.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
@@ -113,6 +114,8 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
   bool _userEditedName = false;
   String? _resolvedYoutubeQualityPreset;
   String? _resolvedAudioUrl;
+  String? _selectedStreamUrl;
+  String? _selectedStreamAudioUrl;
   int? _resolvedAudioSize;
   String? _resolvedThumbnailUrl;
   bool _isMetadataResolved = false;
@@ -214,6 +217,8 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
     final url = _urlController.text.trim();
     if (url == _lastCheckedUrl) return;
     _lastCheckedUrl = url;
+    _selectedStreamUrl = null;
+    _selectedStreamAudioUrl = null;
     _ytDebounceTimer?.cancel();
     _analysisDebounceTimer?.cancel();
     if (url.isNotEmpty) {
@@ -1478,7 +1483,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                     try {
                       await provider.addDownload(
                         name: numberedName,
-                        url: singleUrl,
+                        url: _selectedStreamUrl ?? singleUrl,
                         size: finalSize,
                         category: _selectedCategory == 'Auto'
                             ? ''
@@ -1492,7 +1497,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                             _referrerController.text.trim(),
                         youtubeQualityPreset: _resolvedYoutubeQualityPreset,
                         torrentId: _resolvedTorrentId,
-                        mergedAudioUrl: _resolvedAudioUrl,
+                        mergedAudioUrl: _selectedStreamAudioUrl ?? _resolvedAudioUrl,
                         audioSize: _resolvedAudioSize ?? 0,
                         thumbnailUrl: _resolvedThumbnailUrl,
                         authUsername: _authUsernameOrNull,
@@ -1549,7 +1554,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
         try {
           await provider.addDownload(
             name: finalFileName,
-            url: singleUrl,
+            url: _selectedStreamUrl ?? singleUrl,
             size: finalSize,
             category: _selectedCategory == 'Auto' ? '' : _selectedCategory,
             savePath: _pathController.text.trim(),
@@ -1560,7 +1565,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                 widget.downloadPageUrl ?? _referrerController.text.trim(),
             youtubeQualityPreset: _resolvedYoutubeQualityPreset,
             torrentId: _resolvedTorrentId,
-            mergedAudioUrl: _resolvedAudioUrl,
+            mergedAudioUrl: _selectedStreamAudioUrl ?? _resolvedAudioUrl,
             audioSize: _resolvedAudioSize ?? 0,
             thumbnailUrl: _resolvedThumbnailUrl,
             authUsername: _authUsernameOrNull,
@@ -2051,6 +2056,21 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                     analysis: _urlAnalysis!,
                     isDark: isDark,
                   ),
+                ),
+              if (_urlController.text.trim().isNotEmpty &&
+                  !_urlController.text.contains('\n'))
+                StreamVariantSelector(
+                  url: _urlController.text.trim(),
+                  isDarkMode: isDark,
+                  referer: widget.downloadPageUrl ??
+                      (_referrerController.text.trim().isNotEmpty
+                          ? _referrerController.text.trim()
+                          : null),
+                  headers: _collectCustomHeaders(),
+                  onSelected: (sel) {
+                    _selectedStreamUrl = sel.url;
+                    _selectedStreamAudioUrl = sel.audioUrl;
+                  },
                 ),
               AnimatedBuilder(
                 animation: _urlController,

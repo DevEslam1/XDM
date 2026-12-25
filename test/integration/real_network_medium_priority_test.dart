@@ -487,5 +487,134 @@ video/v.m3u8
         expect(await File(localFilePath).exists(), isTrue);
       },
     );
+
+    test(
+      'HLS #EXT-X-BYTERANGE fetches Range (206) and falls back to slicing HTTP 200',
+      () async {
+        final fullBlob = Uint8List.fromList(utf8.encode('INIT__SEG_ONE__SEG_TWO__'));
+        final seenRanges = <String>[];
+        var forceHttp200OnSecond = false;
+
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        server.listen((req) async {
+          final path = req.uri.path;
+          if (path == '/byterange.m3u8') {
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
+              ..write('''#EXTM3U
+#EXT-X-VERSION:4
+#EXT-X-MAP:URI="media.mp4",BYTERANGE="6@0"
+#EXTINF:4.0,
+#EXT-X-BYTERANGE:9@6
+media.mp4
+#EXTINF:4.0,
+#EXT-X-BYTERANGE:9
+media.mp4
+#EXT-X-ENDLIST
+''');
+          } else if (path == '/media.mp4') {
+            final rangeHdr = req.headers.value(HttpHeaders.rangeHeader);
+            if (rangeHdr != null) seenRanges.add(rangeHdr);
+            if (rangeHdr != null && !forceHttp200OnSecond) {
+              final m = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(rangeHdr);
+              final start = int.parse(m!.group(1)!);
+              final end = int.parse(m.group(2)!);
+              if (start == 15) forceHttp200OnSecond = true;
+              req.response
+                ..statusCode = HttpStatus.partialContent
+                ..headers.set(HttpHeaders.contentRangeHeader, 'bytes \$start-\$end/\${fullBlob.length}')
+                ..add(fullBlob.sublist(start, end + 1));
+            } else {
+              // Simulate origin ignoring Range and returning HTTP 200 full body
+              req.response
+                ..statusCode = HttpStatus.ok
+                ..add(fullBlob);
+            }
+          } else {
+            req.response.statusCode = HttpStatus.notFound;
+          }
+          await req.response.close();
+        });
+
+        final baseUrl = 'http://127.0.0.1:${server.port}';
+        final tempFilePath = p.join(tempDir.path, 'br.part');
+        final localFilePath = p.join(tempDir.path, 'br.mp4');
+
+        // Run once with 206, then run again forcing HTTP 200 fallback
+        await HlsDashDownloader(concurrency: 1, enableFfmpegRemux: false).download(
+          url: '$baseUrl/byterange.m3u8',
+          tempFilePath: tempFilePath,
+          localFilePath: localFilePath,
+          cancelToken: CancelToken(),
+          onProgress: (_) {},
+        );
+        expect(await File(localFilePath).readAsString(), 'INIT__SEG_ONE__SEG_TWO__');
+        expect(seenRanges, containsAll(['bytes=0-5', 'bytes=6-14', 'bytes=15-23']));
+
+        // Now force HTTP 200 full-body responses for all ranges
+        forceHttp200OnSecond = true;
+        final localFilePath2 = p.join(tempDir.path, 'br_200.mp4');
+        await HlsDashDownloader(concurrency: 1, enableFfmpegRemux: false).download(
+          url: '$baseUrl/byterange.m3u8',
+          tempFilePath: p.join(tempDir.path, 'br_200.part'),
+          localFilePath: localFilePath2,
+          cancelToken: CancelToken(),
+          onProgress: (_) {},
+        );
+        expect(await File(localFilePath2).readAsString(), 'INIT__SEG_ONE__SEG_TWO__');
+      },
+    );
+
+    test(
+      'HLS master with #EXT-X-MEDIA:TYPE=SUBTITLES downloads sidecar .vtt file',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        server.listen((req) async {
+          final path = req.uri.path;
+          if (path == '/master.m3u8') {
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
+              ..write('''#EXTM3U
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Arabic",LANGUAGE="ar",DEFAULT=YES,URI="subs/ar.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,SUBTITLES="subs"
+video/v.m3u8
+''');
+          } else if (path == '/video/v.m3u8') {
+            req.response.write('#EXTM3U\n#EXTINF:4.0,\nv0.ts\n#EXT-X-ENDLIST\n');
+          } else if (path == '/video/v0.ts') {
+            req.response.add(utf8.encode('VIDEO_BYTES'));
+          } else if (path == '/subs/ar.m3u8') {
+            req.response.write('#EXTM3U\n#EXTINF:4.0,\ns0.vtt\n#EXT-X-ENDLIST\n');
+          } else if (path == '/subs/s0.vtt') {
+            req.response.write('WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nمرحبا بالعالم\n');
+          } else {
+            req.response.statusCode = HttpStatus.notFound;
+          }
+          await req.response.close();
+        });
+
+        final baseUrl = 'http://127.0.0.1:${server.port}';
+        final localFilePath = p.join(tempDir.path, 'movie.mp4');
+
+        await HlsDashDownloader(concurrency: 2, enableFfmpegRemux: false).download(
+          url: '$baseUrl/master.m3u8',
+          tempFilePath: p.join(tempDir.path, 'movie.mp4.part'),
+          localFilePath: localFilePath,
+          cancelToken: CancelToken(),
+          onProgress: (_) {},
+        );
+
+        expect(await File(localFilePath).readAsString(), 'VIDEO_BYTES');
+        final subFile = File(p.join(tempDir.path, 'movie.ar.vtt'));
+        expect(await subFile.exists(), isTrue);
+        expect(await subFile.readAsString(), contains('مرحبا بالعالم'));
+      },
+    );
   });
 }

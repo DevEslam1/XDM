@@ -37,6 +37,7 @@ abstract class IDownloadEngine {
     int? ytCounterpartDownloadedBytes,
     bool isRetry = false,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   });
 
   Future<DownloadMetadata> resolveMetadata({

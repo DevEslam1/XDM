@@ -113,16 +113,18 @@ flutter:
     - family: Space Grotesk
       fonts:
         - asset: assets/fonts/SpaceGrotesk-Regular.ttf
-        - asset: assets/fonts/SpaceGrotesk-Medium.ttf
+          weight: 400
+        - asset: assets/fonts/SpaceGrotesk-Regular.ttf
           weight: 500
-        - asset: assets/fonts/SpaceGrotesk-Bold.ttf
+        - asset: assets/fonts/SpaceGrotesk-Regular.ttf
           weight: 700
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-Regular.ttf
-        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Regular.ttf
           weight: 500
-        - asset: assets/fonts/Inter-Bold.ttf
+        - asset: assets/fonts/Inter-Regular.ttf
           weight: 700
 
 dependency_overrides:

@@ -1,20 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/engine/hls_dash_downloader.dart';
 import '../../../core/utils/file_utils.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
+import '../../../shared/widgets/stream_variant_selector.dart';
 
 /// User-confirmed download parameters from [DownloadConfirmSheet].
 class DownloadConfirmResult {
   final String fileName;
   final String category;
   final String? savePath;
+  final String? selectedUrl;
+  final String? mergedAudioUrl;
 
   const DownloadConfirmResult({
     required this.fileName,
     required this.category,
     this.savePath,
+    this.selectedUrl,
+    this.mergedAudioUrl,
   });
 }
 
@@ -78,6 +84,8 @@ class DownloadConfirmSheet extends StatefulWidget {
 class _DownloadConfirmSheetState extends State<DownloadConfirmSheet> {
   late final TextEditingController _nameController;
   late String _selectedCategory;
+  String? _selectedStreamUrl;
+  String? _selectedStreamAudioUrl;
 
   @override
   void initState() {
@@ -229,6 +237,15 @@ class _DownloadConfirmSheetState extends State<DownloadConfirmSheet> {
                 );
               }).toList(),
             ),
+            if (HlsDashDownloader.isHlsOrDashUrl(widget.url))
+              StreamVariantSelector(
+                url: widget.url,
+                isDarkMode: isDark,
+                onSelected: (sel) {
+                  _selectedStreamUrl = sel.url;
+                  _selectedStreamAudioUrl = sel.audioUrl;
+                },
+              ),
             if (widget.defaultSavePath != null &&
                 widget.defaultSavePath!.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -275,6 +292,8 @@ class _DownloadConfirmSheetState extends State<DownloadConfirmSheet> {
                           fileName: finalName,
                           category: _selectedCategory,
                           savePath: widget.defaultSavePath,
+                          selectedUrl: _selectedStreamUrl,
+                          mergedAudioUrl: _selectedStreamAudioUrl,
                         ),
                       );
                     },

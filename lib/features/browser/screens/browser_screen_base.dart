@@ -614,6 +614,7 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
   }
 
   int _lastScrollTimeMs = 0;
+  int _lastBarToggleTimeMs = 0;
 
   bool? _lastNavbarVisible;
 

@@ -60,6 +60,7 @@ class HttpDownloadOrchestrator {
     int? ytCounterpartSize,
     int? ytCounterpartDownloadedBytes,
     bool isRetry = false,
+    String? mergedAudioUrl,
   }) async {
     final int defaultCount = _settings.effectiveDefaultThreadCount;
     final int effectiveThreadCount =
@@ -98,6 +99,7 @@ class HttpDownloadOrchestrator {
             _settings.proxyType == 'http' ? _settings.proxyUsername : null,
         proxyPassword:
             _settings.proxyType == 'http' ? _settings.proxyPassword : null,
+        mergedAudioUrl: mergedAudioUrl,
       );
       return;
     }

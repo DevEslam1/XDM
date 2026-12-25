@@ -25,6 +25,7 @@ import '../../../core/services/download_engine.dart';
 import '../../../core/services/download_journal.dart';
 import '../../../core/services/download_metrics.dart';
 import '../../../core/services/engine/engine_utils.dart';
+import '../../../core/services/engine/hls_dash_downloader.dart';
 import '../../../core/services/error_taxonomy.dart';
 import '../../../core/services/ffmpeg_mux_service.dart';
 import '../../../core/services/permission_service.dart';
@@ -2492,6 +2493,7 @@ class DownloadOrchestrator {
             final liveAudioTask = _host.findTaskById(task.id);
             if (liveAudioTask == null) return;
             final liveHasAudio = !liveAudioTask.isTorrent &&
+                !HlsDashDownloader.isHlsOrDashUrl(liveAudioTask.url) &&
                 liveAudioTask.mergedAudioUrl != null &&
                 liveAudioTask.mergedAudioUrl!.isNotEmpty;
             if (!liveHasAudio) return;
@@ -2948,7 +2950,12 @@ class DownloadOrchestrator {
                 mirrorUrls: liveVideoTask?.mirrorUrls ?? task.mirrorUrls,
                 adaptiveThreads: _host.providerSettingsProvider.adaptiveThreads,
                 speedLimitKbps: task.speedLimitKbps,
-                ytStreamKind: liveHasAudio ? YtStreamKind.video : null,
+                ytStreamKind: (liveHasAudio && !HlsDashDownloader.isHlsOrDashUrl(task.url))
+                    ? YtStreamKind.video
+                    : null,
+                mergedAudioUrl: HlsDashDownloader.isHlsOrDashUrl(task.url)
+                    ? task.mergedAudioUrl
+                    : null,
                 ytCounterpartSize: liveAudioSize,
                 ytCounterpartDownloadedBytes: audioBytesSoFar,
                 metadataTimeoutSeconds: _host

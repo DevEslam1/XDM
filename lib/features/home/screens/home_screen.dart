@@ -222,8 +222,9 @@ class _HomeScreenState extends State<HomeScreen>
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1600),
                   child: RepaintBoundary(
-                    child: CustomScrollView(
-                      slivers: [
+                    child: NestedScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      headerSliverBuilder: (context, innerBoxIsScrolled) => [
                         SliverToBoxAdapter(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,18 +332,15 @@ class _HomeScreenState extends State<HomeScreen>
                             ],
                           ),
                         ),
-                        SliverFillRemaining(
-                          hasScrollBody: true,
-                          child: HomeTaskList(
-                            selectedTab: _selectedTab,
-                            isDark: isDark,
-                            isRtl: isRtl,
-                            onClearSearch: _clearSearch,
-                            onAddDownload: _openAddDownloadDialog,
-                            stagger: _stagger,
-                          ),
-                        ),
                       ],
+                      body: HomeTaskList(
+                        selectedTab: _selectedTab,
+                        isDark: isDark,
+                        isRtl: isRtl,
+                        onClearSearch: _clearSearch,
+                        onAddDownload: _openAddDownloadDialog,
+                        stagger: _stagger,
+                      ),
                     ),
                   ),
                 ),

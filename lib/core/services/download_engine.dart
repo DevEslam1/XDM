@@ -501,6 +501,7 @@ class DownloadEngine implements IDownloadEngine {
     int? ytCounterpartDownloadedBytes,
     bool isRetry = false,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   }) async {
     final permService = PermissionService();
     if (!await permService.isStoragePermissionValid()) {
@@ -618,6 +619,7 @@ class DownloadEngine implements IDownloadEngine {
         ytCounterpartSize: ytCounterpartSize,
         ytCounterpartDownloadedBytes: ytCounterpartDownloadedBytes,
         isRetry: isRetry,
+        mergedAudioUrl: mergedAudioUrl,
       );
     } finally {
       if (_activeDownloadsCount > 0) {

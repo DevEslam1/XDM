@@ -105,9 +105,19 @@ android {
 
     packaging {
         jniLibs {
-            // Keep native libraries uncompressed and let the linker-provided
-            // 16 KB PT_LOAD alignment remain intact in the APK.
-            useLegacyPackaging = false
+            // Pass -PcompressJniLibs=true for ~50% smaller sideloaded GitHub Release APKs;
+            // keep false (default) for Play Store AABs / uncompressed 16 KB mmap loading.
+            val compressJniLibs = (project.findProperty("compressJniLibs") as? String) == "true"
+            useLegacyPackaging = compressJniLibs
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/*.version",
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/jsoup/LICENSE",
+                "google/protobuf/*.proto",
+                "core/java_features_proto-descriptor-set.proto.bin",
+            )
         }
     }
 }

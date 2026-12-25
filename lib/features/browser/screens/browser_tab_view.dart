@@ -964,6 +964,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               downloadStartRequest.suggestedFilename;
                           String? confirmedCategory;
                           String? confirmedSavePath;
+                          String? confirmedStreamUrl;
+                          String? confirmedAudioUrl;
                           if (currentSettings.askBeforeDownloading &&
                               context.mounted) {
                             var initialName = (confirmedName != null &&
@@ -1027,6 +1029,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             confirmedName = confirm.fileName;
                             confirmedCategory = confirm.category;
                             confirmedSavePath = confirm.savePath;
+                            confirmedStreamUrl = confirm.selectedUrl;
+                            confirmedAudioUrl = confirm.mergedAudioUrl;
                           }
 
                           if (!tab.isDisposed) {
@@ -1036,8 +1040,9 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           try {
                             result = await widget.state._interceptor
                                 .startDirectDownload(
-                              url,
+                              confirmedStreamUrl ?? url,
                               suggestedName: confirmedName,
+                              audioUrl: confirmedAudioUrl,
                               downloadPageUrl:
                                   tab.isHome ? null : tab.url,
                               userAgent: downloadStartRequest.userAgent,
