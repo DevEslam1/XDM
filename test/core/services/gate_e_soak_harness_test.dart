@@ -119,6 +119,12 @@ class _SoakPumpBackend implements NativePumpSessionBackend {
   void setPieceDeadline(int id, int pieceIndex, int deadlineMs) {}
 
   @override
+  void setPeerPollingEnabled(int id, bool enabled) {}
+
+  @override
+  List<PeerConnectionQuality> getPeersNow(int id) => const [];
+
+  @override
   void addWebSeed(int id, String url) {}
 
   @override

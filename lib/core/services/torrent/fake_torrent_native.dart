@@ -529,6 +529,19 @@ class FakeTorrentNative implements ITorrentNative {
   @override
   NativeBtConfig getDefaultConfig() => const NativeBtConfig();
 
+  Duration? lastPollInterval;
+  final Map<int, bool> peerPollingStates = {};
+
+  @override
+  void setPollInterval(Duration interval) {
+    lastPollInterval = interval;
+  }
+
+  @override
+  void setPeerPollingEnabled(int torrentId, bool enabled) {
+    peerPollingStates[torrentId] = enabled;
+  }
+
   @override
   List<NativeTrackerInfo> getTrackers(int id) =>
       List.unmodifiable(_trackers[id] ?? const []);

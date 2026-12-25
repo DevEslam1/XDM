@@ -226,6 +226,25 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
         final tabId = parentTab.id;
         _blockedPopupsPerTab[tabId] = (_blockedPopupsPerTab[tabId] ?? 0) + 1;
       });
+      if (isUserGesture && mounted) {
+        final now = DateTime.now();
+        final lastPrompt = _lastAutoPopupTimePerTab[parentTab.id];
+        if (lastPrompt == null ||
+            now.difference(lastPrompt) >= const Duration(seconds: 3)) {
+          _lastAutoPopupTimePerTab[parentTab.id] = now;
+          final isDark = _settings.isDarkMode;
+          final isRtl = L10n.isRtl(context);
+          ThemedSnackbar.show(
+            context,
+            message: isRtl
+                ? 'تم حظر رابط إعلاني وهمي — استخدم زر التحميل الأصلي في الصفحة'
+                : 'Blocked fake ad redirect — use the real download button',
+            color: isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+            icon: Icons.shield_outlined,
+            isDarkMode: isDark,
+          );
+        }
+      }
       _followAndInterceptAdRedirect(url, parentTab);
       return;
     }

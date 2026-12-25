@@ -13,6 +13,13 @@ class TrackerManager extends ChangeNotifier {
     'udp://tracker.dler.org:6969/announce',
     'udp://open.demonii.com:1337/announce',
     'udp://tracker.openbittorrent.com:80/announce',
+    // Reliable HTTP/HTTPS trackers for restrictive cellular/carrier NATs
+    // where UDP trackers are blocked or rate-limited.
+    'https://tracker.tamersunion.org:443/announce',
+    'https://tracker.gbitt.info:443/announce',
+    'https://tr.burnabyhighstar.com:443/announce',
+    'http://tracker.opentrackr.org:1337/announce',
+    'http://tracker.openbittorrent.com:80/announce',
   ];
 
   final Map<int, List<TorrentTrackerInfo>> _trackersByTorrent = {};

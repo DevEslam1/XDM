@@ -20,6 +20,7 @@ class TorrentSeedingManager {
   Timer? _seedingCheckTimer;
   final Map<int, DateTime> _seedStartTimes = {};
   bool _isChecking = false;
+  int? _lastAppliedUploadLimitBps;
 
   /// Starts the periodic seeding policy enforcement loop.
   void startSeedingCheck() {
@@ -79,6 +80,18 @@ class TorrentSeedingManager {
       }
       final activeIds = TorrentService.activeTorrentIds;
       final statsMap = TorrentService.latestStats;
+
+      if (s != null && activeIds.isNotEmpty) {
+        final targetUploadBps = computeAdaptiveUploadLimit(
+          settings: s,
+          batteryMode: PowerMonitor.batterySaverMode,
+          thermalStatus: PowerMonitor.thermal,
+        );
+        if (_lastAppliedUploadLimitBps != targetUploadBps) {
+          _lastAppliedUploadLimitBps = targetUploadBps;
+          TorrentService.setUploadLimit(targetUploadBps);
+        }
+      }
 
       // Prune stale tracked IDs that are no longer active
       _seedStartTimes.removeWhere((id, _) => !activeIds.contains(id));
@@ -155,6 +168,7 @@ class TorrentSeedingManager {
   void dispose() {
     stopSeedingCheck();
     _seedStartTimes.clear();
+    _lastAppliedUploadLimitBps = null;
   }
 
   /// Checks whether seeding should stop for a specific task.

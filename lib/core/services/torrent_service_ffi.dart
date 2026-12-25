@@ -168,11 +168,16 @@ class TorrentService {
       _torrentSources.remove(id);
       _cachedPrioritiesSnapshot.remove(id);
       _latestResumeBlobs.remove(id);
+      _lastSavedDownloadedBytes.remove(id);
+      _lastResumeSaveAt.remove(id);
     });
   }
 
   static final Map<int, double> _latestProgress = {};
   static final Map<int, String> _torrentSources = {};
+  static final Map<int, int> _lastSavedDownloadedBytes = {};
+  static final Map<int, DateTime> _lastResumeSaveAt = {};
+  static StreamSubscription<bool>? _screenStateSub;
   static final Map<int, List<int>> _cachedPrioritiesSnapshot = {};
   static final Map<int, TorrentUpdateInfo> _latestStats = {};
   // getFiles() is synchronous FFI; throttle compatibility metadata probes so
@@ -479,6 +484,21 @@ class TorrentService {
       }
       return;
     }
+    if (_screenStateSub == null) {
+      _native.setPollInterval(
+        PowerMonitor.screenOff
+            ? const Duration(milliseconds: 2500)
+            : const Duration(milliseconds: 600),
+      );
+      _screenStateSub = PowerMonitor.screenStateStream.listen((screenOn) {
+        if (!isInitialized) return;
+        _native.setPollInterval(
+          screenOn
+              ? const Duration(milliseconds: 600)
+              : const Duration(milliseconds: 2500),
+        );
+      });
+    }
     if (_updatesSub != null) return;
     StreamController<Map<int, TorrentUpdateInfo>>? controller;
     StreamSubscription? sub;
@@ -756,6 +776,10 @@ class TorrentService {
             piecesDone: stats?.piecesHave,
             infoHash: stats?.infoHashV1,
           );
+          _lastResumeSaveAt[torrentId] = DateTime.now();
+          if (stats != null) {
+            _lastSavedDownloadedBytes[torrentId] = stats.totalDone;
+          }
         }
       }
     } catch (e) {
@@ -763,10 +787,27 @@ class TorrentService {
     }
   }
 
-  static Future<void> saveAllResumeData() async {
+  static Future<void> saveAllResumeData({bool force = false}) async {
     final activeIds = Set<int>.from(_activeTorrentIds);
     for (final id in activeIds) {
       try {
+        if (!force) {
+          final stats = _latestStats[id];
+          if (stats != null) {
+            final label = stats.stateLabel.toLowerCase();
+            final lastBytes = _lastSavedDownloadedBytes[id];
+            if ((stats.isPaused ||
+                    label.contains('paused') ||
+                    label.contains('seeding')) &&
+                lastBytes != null &&
+                lastBytes == stats.totalDone) {
+              continue;
+            }
+            if (lastBytes != null && lastBytes == stats.totalDone) {
+              continue;
+            }
+          }
+        }
         await saveResumeData(id);
       } catch (e) {
         _log.warning('saveResumeData failed during batch save for $id: $e');
@@ -813,13 +854,15 @@ class TorrentService {
     _state = TorrentSessionLifecycleState.pausing;
 
     try {
-      await saveAllResumeData();
+      await saveAllResumeData(force: true);
     } catch (e) {
       _log.warning('Error saving resume data during dispose: $e');
     }
 
     _state = TorrentSessionLifecycleState.disposing;
     _stopPeriodicResumeSave();
+    await _screenStateSub?.cancel();
+    _screenStateSub = null;
     await _updatesSub?.cancel();
     _updatesSub = null;
     await _alertsSub?.cancel();
@@ -839,6 +882,8 @@ class TorrentService {
     _cachedPrioritiesSnapshot.clear();
     _filesCache.clear();
     _latestResumeBlobs.clear();
+    _lastSavedDownloadedBytes.clear();
+    _lastResumeSaveAt.clear();
     _webSeeds.clear();
 
     try {
@@ -857,12 +902,34 @@ class TorrentService {
   // or behind NAT without bootstrap nodes.  See tracker_manager defaultTrackers.
   static String _enrichMagnetWithTrackersIfNeeded(String magnetUri) {
     if (!magnetUri.toLowerCase().startsWith('magnet:')) return magnetUri;
-    if (magnetUri.contains('&tr=') || magnetUri.contains('?tr=')) {
-      return magnetUri;
-    }
+    final parsed = Uri.tryParse(magnetUri);
+    final existingRaw = parsed?.queryParametersAll['tr'] ?? const <String>[];
+    if (existingRaw.length >= 5) return magnetUri;
+    final existingNorm =
+        existingRaw.map((t) => t.trim().toLowerCase()).toSet();
     final buffer = StringBuffer(magnetUri);
-    for (final tr in TrackerManager.defaultTrackers.take(5)) {
+    var added = 0;
+    // Mix reliable UDP + HTTP/HTTPS trackers up to 8 total so magnets with
+    // only 1-4 dead UDP trackers still resolve behind restrictive NATs.
+    final udpTrackers = TrackerManager.defaultTrackers
+        .where((t) => t.startsWith('udp://'))
+        .toList();
+    final httpTrackers = TrackerManager.defaultTrackers
+        .where((t) => t.startsWith('http://') || t.startsWith('https://'))
+        .toList();
+    final interleaved = <String>[];
+    final maxLen = udpTrackers.length > httpTrackers.length
+        ? udpTrackers.length
+        : httpTrackers.length;
+    for (var i = 0; i < maxLen; i++) {
+      if (i < httpTrackers.length) interleaved.add(httpTrackers[i]);
+      if (i < udpTrackers.length) interleaved.add(udpTrackers[i]);
+    }
+    for (final tr in interleaved) {
+      if (existingNorm.length + added >= 8) break;
+      if (existingNorm.contains(tr.toLowerCase())) continue;
       buffer.write('&tr=${Uri.encodeComponent(tr)}');
+      added++;
     }
     return buffer.toString();
   }
@@ -912,8 +979,6 @@ class TorrentService {
           _torrentSources[id] = magnetUri;
           if (resumeData != null && resumeData.isNotEmpty) {
             _latestResumeBlobs[id] = Uint8List.fromList(resumeData);
-          } else {
-            unawaited(_tryLoadFastResumeForSource(id, magnetUri));
           }
         });
       }
@@ -1067,8 +1132,6 @@ class TorrentService {
           _torrentSources[id] = source;
           if (resumeData != null && resumeData.isNotEmpty) {
             _latestResumeBlobs[id] = Uint8List.fromList(resumeData);
-          } else {
-            unawaited(_tryLoadFastResumeForSource(id, source));
           }
         });
       }
@@ -1076,29 +1139,6 @@ class TorrentService {
     } catch (e) {
       _log.warning('addTorrentFile failed: $e');
       return -1;
-    }
-  }
-
-  static Future<void> _tryLoadFastResumeForSource(
-    int id,
-    String source,
-  ) async {
-    if (_latestResumeBlobs.containsKey(id)) return;
-    try {
-      final resumeBytes =
-          await TorrentResumeStore.loadResumeDataForSource(source);
-      if (resumeBytes != null && resumeBytes.isNotEmpty) {
-        if (_latestResumeBlobs.containsKey(id)) return;
-        final loaded = _native.loadResumeData(id, resumeBytes);
-        if (loaded) {
-          _latestResumeBlobs[id] = Uint8List.fromList(resumeBytes);
-          _log.fine(
-            'Fast-resume data loaded successfully for torrent $id ($source)',
-          );
-        }
-      }
-    } catch (e) {
-      _log.warning('Failed to load fast-resume for $id: $e');
     }
   }
 
@@ -1151,6 +1191,12 @@ class TorrentService {
   }
 
   static Future<void> _saveResumeDataAfterPause(int id) async {
+    final lastSaved = _lastResumeSaveAt[id];
+    if (lastSaved != null &&
+        DateTime.now().difference(lastSaved) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastResumeSaveAt[id] = DateTime.now();
     List<Map<String, dynamic>>? torrentFiles;
     try {
       final items = getFiles(id);
@@ -1901,6 +1947,18 @@ class TorrentService {
   static void boostMagnetDiscovery(int torrentId) {
     if (!isInitialized || torrentId < 0) return;
     try {
+      final existingUrls = _native
+          .getTrackers(torrentId)
+          .map((t) => t.url.trim().toLowerCase())
+          .toSet();
+      var added = 0;
+      for (final tr in TrackerManager.defaultTrackers) {
+        if (added >= 6) break;
+        if (!existingUrls.contains(tr.toLowerCase())) {
+          _native.addTracker(torrentId, tr, tier: 1);
+          added++;
+        }
+      }
       _native.announceNow(torrentId);
     } catch (e, st) {
       _log.warning('boostMagnetDiscovery failed for $torrentId: $e', e, st);
@@ -1911,16 +1969,26 @@ class TorrentService {
     if (!isInitialized || torrentId < 0 || !sequentialDownloadSupported) return;
     try {
       final nativeFiles = _native.getFiles(torrentId);
-      final hasVideo = nativeFiles.any((f) =>
-          f.size > 50 * 1024 * 1024 &&
-          (f.name.endsWith('.mp4') ||
-              f.name.endsWith('.mkv') ||
-              f.name.endsWith('.avi') ||
-              f.name.endsWith('.webm') ||
-              f.name.endsWith('.mov') ||
-              f.name.endsWith('.ts')));
+      final hasVideo = nativeFiles.any((f) {
+        final lower = f.name.toLowerCase();
+        return f.size > 50 * 1024 * 1024 &&
+            (lower.endsWith('.mp4') ||
+                lower.endsWith('.mkv') ||
+                lower.endsWith('.avi') ||
+                lower.endsWith('.webm') ||
+                lower.endsWith('.mov') ||
+                lower.endsWith('.m4v') ||
+                lower.endsWith('.ts'));
+      });
       if (hasVideo) {
         enableSequentialDownload(torrentId, true);
+        final totalPieces = _latestStats[torrentId]?.piecesTotal ?? 0;
+        if (totalPieces > 0) {
+          setPieceDeadline(torrentId, 0, 100);
+          if (totalPieces > 1) {
+            setPieceDeadline(torrentId, totalPieces - 1, 200);
+          }
+        }
       }
     } catch (_) {}
   }

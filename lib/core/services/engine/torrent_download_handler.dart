@@ -272,6 +272,7 @@ class TorrentRuntime {
   Completer<void>? pauseCompleter;
   int lastPiecesHave = -1;
   int lastSnapshotHash = 0;
+  List<int>? lastAppliedPriorities;
   bool corruptSizeLogged = false;
 
   /// Last byte count the engine reported outside a checking phase. While
@@ -1938,6 +1939,7 @@ class TorrentDownloadHandler {
     rt.lastStateLabel = '';
     rt.lastPiecesHave = -1;
     rt.lastSnapshotHash = 0;
+    rt.lastAppliedPriorities = null;
     rt.corruptSizeLogged = false;
 
     try {
@@ -2125,6 +2127,8 @@ class TorrentDownloadHandler {
     rt.watchdogManager = watchdog;
 
     int aliveMisses = 0;
+    bool softReannounceDone = false;
+    bool boostDiscoveryDone = false;
     watchdog.start(
       onStallCheck: () {
         if (cancelToken.isCancelled) return;
@@ -2169,6 +2173,11 @@ class TorrentDownloadHandler {
             rt.lastStateLabel.contains('downloading metadata') ||
             rt.lastStateLabel.contains('allocating');
         if (isNonDownloadPhase) return;
+        if (elapsed < const Duration(seconds: 45)) {
+          softReannounceDone = false;
+          boostDiscoveryDone = false;
+          return;
+        }
         if (elapsed >= const Duration(minutes: 5)) {
           if (rt.lastStateLabel == 'downloading' &&
               tracker.lastTorrentPeerCount == 0) {
@@ -2189,36 +2198,54 @@ class TorrentDownloadHandler {
             ));
             return;
           }
-        } else if (elapsed >= const Duration(seconds: 60) &&
+        } else if (elapsed >= const Duration(seconds: 150) &&
             tracker.lastTorrentSpeed == 0) {
+          if (!boostDiscoveryDone) {
+            boostDiscoveryDone = true;
+            _log.warning(
+                'Torrent $id stalled for 150s — boosting trackers & reannouncing');
+            try {
+              TorrentService.boostMagnetDiscovery(id);
+            } catch (e, st) {
+              _log.warning('boostMagnetDiscovery failed for $id', e, st);
+            }
+          }
           emitProgress(DownloadProgress(
             downloadedBytes: tracker.lastTorrentDownloadedBytes,
             fileSize: tracker.currentTotalSize,
             speed: 0,
             eta: null,
             torrentFiles: rt.cachedAccurateFiles,
-            cycleState: CycleState.stalled,
-            statusMessage: 'Looking for peers…',
+            cycleState: CycleState.retrying,
+            statusMessage: tracker.lastTorrentPeerCount == 0
+                ? 'Looking for peers…'
+                : 'Retrying connection…',
             torrentId: id,
           ));
-        }
-        if (elapsed >= const Duration(minutes: 10)) {
-          _log.warning('Torrent $id stalled for 10min — forcing reannounce');
-          try {
-            // FIX(C4): Injected service
-            _torrentService.announceNow(id);
+        } else if (elapsed >= const Duration(seconds: 45) &&
+            tracker.lastTorrentSpeed == 0) {
+          if (!softReannounceDone) {
+            softReannounceDone = true;
+            _log.info('Torrent $id stalled for 45s — forcing reannounce');
+            try {
+              _torrentService.announceNow(id);
+            } catch (e, st) {
+              _log.warning('Soft reannounce failed for $id', e, st);
+            }
+          }
+          if (elapsed >= const Duration(seconds: 60)) {
             emitProgress(DownloadProgress(
               downloadedBytes: tracker.lastTorrentDownloadedBytes,
               fileSize: tracker.currentTotalSize,
               speed: 0,
               eta: null,
               torrentFiles: rt.cachedAccurateFiles,
-              cycleState: CycleState.retrying,
-              statusMessage: 'Retrying connection…',
+              cycleState: CycleState.stalled,
+              statusMessage: tracker.lastTorrentPeerCount == 0
+                  ? 'Looking for peers…'
+                  : 'Waiting for peers…',
               torrentId: id,
             ));
-          } catch (e, st) {
-            _log.warning('Force reannounce failed for $id', e, st);
           }
         }
       },
@@ -2410,7 +2437,20 @@ class TorrentDownloadHandler {
                 if (!selected) return 0;
                 return (f['priority'] as int?) ?? 4;
               }).toList();
-              _torrentService.setFilePriorities(id, priorities);
+              final prev = rt.lastAppliedPriorities;
+              bool changed = prev == null || prev.length != priorities.length;
+              if (!changed) {
+                for (var i = 0; i < priorities.length; i++) {
+                  if (prev[i] != priorities[i]) {
+                    changed = true;
+                    break;
+                  }
+                }
+              }
+              if (changed) {
+                rt.lastAppliedPriorities = List<int>.from(priorities);
+                _torrentService.setFilePriorities(id, priorities);
+              }
             } catch (e, st) {
               _log.fine('Ensuring file priorities failed: $e', e, st);
             }

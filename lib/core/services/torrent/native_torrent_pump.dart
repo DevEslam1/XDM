@@ -22,6 +22,7 @@ class NativePumpSnapshot {
   final Map<int, List<PeerConnectionQuality>> peers;
   final List<NativeAlertEvent> alerts;
   final Set<int> unchangedPrioritiesIds;
+  final Set<int> unchangedPiecesIds;
   final int sequence;
   final int pollDurationUs;
 
@@ -31,6 +32,7 @@ class NativePumpSnapshot {
     required this.peers,
     required this.alerts,
     this.unchangedPrioritiesIds = const {},
+    this.unchangedPiecesIds = const {},
     required this.sequence,
     required this.pollDurationUs,
   });
@@ -145,6 +147,8 @@ abstract class NativePumpSessionBackend {
   void setSequentialDownload(int id, bool enabled);
   void setSuperSeeding(int id, bool enabled);
   void setPieceDeadline(int id, int pieceIndex, int deadlineMs);
+  void setPeerPollingEnabled(int id, bool enabled) {}
+  List<PeerConnectionQuality> getPeersNow(int id) => const [];
   void addWebSeed(int id, String url);
   void removeWebSeed(int id, String url);
   List<String> getWebSeeds(int id);
@@ -258,6 +262,9 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
   final Set<int> _filesDispatched = {};
   final Map<int, List<int>> _cachedPriorities = {};
   final Map<int, List<int>> _lastSentPriorities = {};
+  final Map<int, String> _cachedSavePaths = {};
+  final Map<int, int> _lastPiecesDone = {};
+  final Set<int> _peerPollingIds = {};
   final TorrentFileSpeedTracker _fileSpeedTracker = TorrentFileSpeedTracker();
 
   static const Set<String> _streamableExtensions = {
@@ -291,7 +298,11 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     try {
       session.setIntSetting(
         lt.LibtorrentSettingsTag.alertMask,
-        lt.LibtorrentAlertCategory.all,
+        lt.LibtorrentAlertCategory.error |
+            lt.LibtorrentAlertCategory.storage |
+            lt.LibtorrentAlertCategory.tracker |
+            lt.LibtorrentAlertCategory.status |
+            lt.LibtorrentAlertCategory.progress,
       );
     } catch (_) {}
 
@@ -326,6 +337,9 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     _filesDispatched.clear();
     _cachedPriorities.clear();
     _lastSentPriorities.clear();
+    _cachedSavePaths.clear();
+    _lastPiecesDone.clear();
+    _peerPollingIds.clear();
     _fileSpeedTracker.clear();
   }
 
@@ -367,6 +381,12 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
       session.setNatPmpEnabled(!config.disableNatPmp);
       session.setLsdEnabled(!config.disableLsd);
       session.setDhtEnabled(!config.disableDht);
+      try {
+        session.setBoolSetting(
+          lt.LibtorrentSettingsTag.closeRedundantConnections,
+          true,
+        );
+      } catch (_) {}
       if (config.maxConnectionsPerTorrent > 0) {
         for (final handle in _handlesByExternalId.values) {
           try {
@@ -652,6 +672,9 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     _filesDispatched.remove(id);
     _cachedPriorities.remove(id);
     _lastSentPriorities.remove(id);
+    _cachedSavePaths.remove(id);
+    _lastPiecesDone.remove(id);
+    _peerPollingIds.remove(id);
     _fileSpeedTracker.remove(id);
     if (handle == null) return;
     _nativeToExternalId.remove(handle.id);
@@ -813,6 +836,52 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
   }
 
   @override
+  void setPeerPollingEnabled(int id, bool enabled) {
+    if (enabled) {
+      _peerPollingIds.add(id);
+    } else {
+      _peerPollingIds.remove(id);
+    }
+  }
+
+  @override
+  List<PeerConnectionQuality> getPeersNow(int id) {
+    final handle = _handlesByExternalId[id];
+    if (handle == null) return const [];
+    return _readPeersFromHandle(handle) ?? const [];
+  }
+
+  List<PeerConnectionQuality>? _readPeersFromHandle(lt.TorrentHandle handle) {
+    try {
+      final rawPeers = handle.getPeerInfo();
+      return rawPeers
+          .map(
+            (p) => PeerConnectionQuality(
+              ip: p.ip,
+              port: p.port,
+              client: p.client,
+              downloadSpeed:
+                  (p.payloadDownSpeed > 0 ? p.payloadDownSpeed : p.downSpeed)
+                      .toDouble(),
+              uploadSpeed:
+                  (p.payloadUpSpeed > 0 ? p.payloadUpSpeed : p.upSpeed)
+                      .toDouble(),
+              progress: 0.0,
+              // libtorrent 2.0.11 peer_info flags:
+              // local_connection = 1<<5 (0x20), seed = 1<<10 (0x400),
+              // rc4_encrypted = 1<<16 (0x10000), plaintext_encrypted = 1<<17 (0x20000).
+              isSeed: (p.flags & 0x400) != 0,
+              isEncrypted: (p.flags & 0x30000) != 0,
+              isOutgoing: (p.flags & 0x20) != 0,
+            ),
+          )
+          .toList(growable: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
   void addWebSeed(int id, String url) {
     final handle = _handlesByExternalId[id];
     if (handle == null || url.trim().isEmpty) return;
@@ -861,6 +930,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     final filesOut = <int, List<NativeFileInfo>>{};
     final peersOut = <int, List<PeerConnectionQuality>>{};
     final unchangedPriorities = <int>{};
+    final unchangedPieces = <int>{};
 
     for (final id in List<int>.from(_handlesByExternalId.keys)) {
       final handle = _handlesByExternalId[id];
@@ -877,6 +947,9 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         if (polled.prioritiesUnchanged) {
           unchangedPriorities.add(id);
         }
+        if (polled.piecesUnchanged) {
+          unchangedPieces.add(id);
+        }
       }
     }
     sw.stop();
@@ -887,6 +960,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
       peers: peersOut,
       alerts: alerts,
       unchangedPrioritiesIds: unchangedPriorities,
+      unchangedPiecesIds: unchangedPieces,
       sequence: sequence,
       pollDurationUs: sw.elapsedMicroseconds,
     );
@@ -961,6 +1035,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     List<NativeFileInfo>? files,
     List<PeerConnectionQuality>? peers,
     bool prioritiesUnchanged,
+    bool piecesUnchanged,
   })? _pollHandle(int id, lt.TorrentHandle handle) {
     try {
       final st = handle.getStatus();
@@ -1008,6 +1083,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
       List<double> fileSpeeds = const [];
       List<int> filePriorities = const [];
       var prioritiesUnchanged = false;
+      var piecesUnchanged = false;
       List<bool> pieces = const [];
       var piecesDone = 0;
       var numPieces = st.numPieces;
@@ -1040,46 +1116,30 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
             prioritiesUnchanged = true;
           }
         }
-        try {
-          final pieceBytes = handle.getPieces();
-          if (pieceBytes.isNotEmpty) {
-            final decoded = LibtorrentNativeImpl.decodePiecesAvailability(
-              pieceBytes,
-              expectedNumPieces: numPieces,
-            );
-            pieces = decoded.pieces;
-            piecesDone = decoded.piecesDone;
-            if (numPieces <= 0) numPieces = decoded.numPieces;
-          }
-        } catch (_) {}
+        final prevPiecesDone = _lastPiecesDone[id];
+        if (prevPiecesDone != null && prevPiecesDone == piecesDone) {
+          piecesUnchanged = true;
+        } else {
+          try {
+            final pieceBytes = handle.getPieces();
+            if (pieceBytes.isNotEmpty) {
+              final decoded = LibtorrentNativeImpl.decodePiecesAvailability(
+                pieceBytes,
+                expectedNumPieces: numPieces,
+              );
+              pieces = decoded.pieces;
+              piecesDone = decoded.piecesDone;
+              if (numPieces <= 0) numPieces = decoded.numPieces;
+              _lastPiecesDone[id] = piecesDone;
+            }
+          } catch (_) {}
+        }
       }
 
       List<PeerConnectionQuality>? peers;
-      try {
-        final rawPeers = handle.getPeerInfo();
-        peers = rawPeers
-            .map(
-              (p) => PeerConnectionQuality(
-                ip: p.ip,
-                port: p.port,
-                client: p.client,
-                downloadSpeed:
-                    (p.payloadDownSpeed > 0 ? p.payloadDownSpeed : p.downSpeed)
-                        .toDouble(),
-                uploadSpeed:
-                    (p.payloadUpSpeed > 0 ? p.payloadUpSpeed : p.upSpeed)
-                        .toDouble(),
-                progress: 0.0,
-                // libtorrent 2.0.11 peer_info flags:
-                // local_connection = 1<<5 (0x20), seed = 1<<10 (0x400),
-                // rc4_encrypted = 1<<16 (0x10000), plaintext_encrypted = 1<<17 (0x20000).
-                isSeed: (p.flags & 0x400) != 0,
-                isEncrypted: (p.flags & 0x30000) != 0,
-                isOutgoing: (p.flags & 0x20) != 0,
-              ),
-            )
-            .toList(growable: false);
-      } catch (_) {}
+      if (_peerPollingIds.contains(id)) {
+        peers = _readPeersFromHandle(handle);
+      }
 
       var name = _knownNames[id] ?? '';
       if (files != null && files.isNotEmpty) {
@@ -1094,10 +1154,13 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         if (name.isNotEmpty) _knownNames[id] = name;
       }
 
-      var savePath = '';
-      try {
-        savePath = handle.savePath;
-      } catch (_) {}
+      var savePath = _cachedSavePaths[id] ?? '';
+      if (savePath.isEmpty) {
+        try {
+          savePath = handle.savePath;
+          if (savePath.isNotEmpty) _cachedSavePaths[id] = savePath;
+        } catch (_) {}
+      }
 
       final hasError = st.error.isNotEmpty;
       final isFinished = st.state == lt.LibtorrentTorrentState.finished ||
@@ -1181,6 +1244,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         files: newFiles,
         peers: peers,
         prioritiesUnchanged: prioritiesUnchanged,
+        piecesUnchanged: piecesUnchanged,
       );
     } catch (_) {
       return null;
@@ -1281,14 +1345,42 @@ void _nativePumpIsolateMain(_NativePumpInitArgs args) {
     args.mainPort.send(snapshot);
   }
 
-  final pollTimer = Timer.periodic(
+  Timer? pollTimer = Timer.periodic(
     Duration(microseconds: args.pollIntervalUs),
     (_) => emitSnapshot(),
   );
 
+  void updatePollInterval(int intervalMs) {
+    pollTimer?.cancel();
+    pollTimer = Timer.periodic(
+      Duration(milliseconds: intervalMs.clamp(250, 10000)),
+      (_) => emitSnapshot(),
+    );
+  }
+
   commandPort.listen((raw) {
     if (raw is! _NativePumpCommand) return;
     switch (raw.type) {
+      case 'setPollInterval':
+        final intervalMs = raw.payload['intervalMs'] as int?;
+        if (intervalMs != null && intervalMs > 0) {
+          updatePollInterval(intervalMs);
+        }
+        break;
+      case 'setPeerPollingEnabled':
+        backend.setPeerPollingEnabled(
+          raw.id!,
+          raw.payload['enabled'] as bool,
+        );
+        break;
+      case 'getPeers':
+        final peers = backend.getPeersNow(raw.id!);
+        if (raw.requestId != null) {
+          args.mainPort.send(
+            _NativePumpReply(requestId: raw.requestId!, value: peers),
+          );
+        }
+        break;
       case 'configureSession':
         backend.configureSession(raw.payload['config'] as NativeBtConfig);
         break;
@@ -1444,7 +1536,7 @@ void _nativePumpIsolateMain(_NativePumpInitArgs args) {
         break;
       case 'dispose':
         closed = true;
-        pollTimer.cancel();
+        pollTimer?.cancel();
         backend.close();
         commandPort.close();
         if (raw.requestId != null) {

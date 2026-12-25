@@ -813,16 +813,6 @@ class StateStoreInstance {
           }
           if (isDurable) {
             await tmp.writeAsString(payload, flush: true);
-            if (!kIsWeb) {
-              try {
-                final raf = await tmp.open(mode: FileMode.writeOnlyAppend);
-                try {
-                  await raf.flush();
-                } finally {
-                  await raf.close();
-                }
-              } catch (_) {}
-            }
           } else {
             await tmp.writeAsString(payload, flush: false);
           }

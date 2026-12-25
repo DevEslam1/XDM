@@ -209,7 +209,7 @@ class PositionalFileWriter
     }
   }
 
-  static const int _maxHandles = 8;
+  static const int _maxHandles = 16;
 
   Future<RandomAccessFile> _getHandle(int threadIndex) async {
     if (_closed) throw const PositionalFileWriterException('writer is closed');

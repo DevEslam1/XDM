@@ -2073,8 +2073,21 @@ class AdBlockerService {
     try {
       final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
       if (host.isEmpty) return base;
+      final hostSpecificCss =
+          (host == 'uploadrar.com' || host.endsWith('.uploadrar.com'))
+              ? '''
+a[target="_blank"][href^="http"]:not([href*="uploadrar.com"])[class*="btn" i],
+a[target="_blank"][href^="http"]:not([href*="uploadrar.com"])[class*="download" i] {
+  display: none !important;
+}
+'''
+              : '';
       final extra = AdBlockFilterUpdater().cosmeticRulesForHost(host);
-      if (extra.isEmpty) return base;
+      if (extra.isEmpty) {
+        return hostSpecificCss.isEmpty
+            ? base
+            : '$base\n$hostSpecificCss$downloadProtectionCss\n';
+      }
 
       final safeSelectors = extra.where((s) {
         if (!FilterLineParser.isValidCssSelector(s)) return false;
@@ -2098,9 +2111,13 @@ class AdBlockerService {
         return true;
       }).take(500);
 
-      if (safeSelectors.isEmpty) return base;
+      if (safeSelectors.isEmpty) {
+        return hostSpecificCss.isEmpty
+            ? base
+            : '$base\n$hostSpecificCss$downloadProtectionCss\n';
+      }
       final chunkedExtra = _chunkedCssBlocks(safeSelectors);
-      return '$base\n$chunkedExtra$downloadProtectionCss\n';
+      return '$base\n$chunkedExtra$hostSpecificCss$downloadProtectionCss\n';
     } catch (e, st) {
       LoggingService.logger('AdBlockerService')
           .warning('Operation failed with fallback', e, st);

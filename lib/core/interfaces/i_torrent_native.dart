@@ -307,6 +307,56 @@ class NativeBtConfig {
       'dht.libtorrent.org:25401',
     ],
   });
+
+  NativeBtConfig copyWith({
+    int? cacheSize,
+    int? readerReadAhead,
+    int? preloadCache,
+    int? connectionsLimit,
+    int? torrentDisconnectTimeout,
+    bool? forceEncrypt,
+    bool? disableTcp,
+    bool? disableUtp,
+    bool? disableUpload,
+    bool? disableDht,
+    bool? disableUpnp,
+    bool? disableNatPmp,
+    bool? disableLsd,
+    bool? anonymousMode,
+    int? maxConnectionsPerTorrent,
+    bool? enableIpv6,
+    int? downloadRateLimit,
+    int? uploadRateLimit,
+    int? peersListenPort,
+    bool? responsiveMode,
+    List<String>? dhtBootstrapNodes,
+  }) {
+    return NativeBtConfig(
+      cacheSize: cacheSize ?? this.cacheSize,
+      readerReadAhead: readerReadAhead ?? this.readerReadAhead,
+      preloadCache: preloadCache ?? this.preloadCache,
+      connectionsLimit: connectionsLimit ?? this.connectionsLimit,
+      torrentDisconnectTimeout:
+          torrentDisconnectTimeout ?? this.torrentDisconnectTimeout,
+      forceEncrypt: forceEncrypt ?? this.forceEncrypt,
+      disableTcp: disableTcp ?? this.disableTcp,
+      disableUtp: disableUtp ?? this.disableUtp,
+      disableUpload: disableUpload ?? this.disableUpload,
+      disableDht: disableDht ?? this.disableDht,
+      disableUpnp: disableUpnp ?? this.disableUpnp,
+      disableNatPmp: disableNatPmp ?? this.disableNatPmp,
+      disableLsd: disableLsd ?? this.disableLsd,
+      anonymousMode: anonymousMode ?? this.anonymousMode,
+      maxConnectionsPerTorrent:
+          maxConnectionsPerTorrent ?? this.maxConnectionsPerTorrent,
+      enableIpv6: enableIpv6 ?? this.enableIpv6,
+      downloadRateLimit: downloadRateLimit ?? this.downloadRateLimit,
+      uploadRateLimit: uploadRateLimit ?? this.uploadRateLimit,
+      peersListenPort: peersListenPort ?? this.peersListenPort,
+      responsiveMode: responsiveMode ?? this.responsiveMode,
+      dhtBootstrapNodes: dhtBootstrapNodes ?? this.dhtBootstrapNodes,
+    );
+  }
 }
 
 /// Capability flags for the loaded native BitTorrent bridge.
@@ -555,6 +605,13 @@ abstract class ITorrentNative {
 
   void configureSession(NativeBtConfig config);
   NativeBtConfig getDefaultConfig();
+
+  /// Adjusts background native isolate polling cadence (e.g. 600ms foreground,
+  /// 2500ms background/screen-off) to reduce battery & FFI overhead.
+  void setPollInterval(Duration interval) {}
+
+  /// Opts a torrent in or out of periodic peer-list polling in the native pump.
+  void setPeerPollingEnabled(int torrentId, bool enabled) {}
 
   List<NativeTrackerInfo> getTrackers(int id);
   void addTracker(int id, String trackerUrl, {int tier = 0});

@@ -207,6 +207,13 @@ class LibtorrentNativeImpl implements ITorrentNative {
         _latestPriorities[id] = status.filePriorities;
       }
 
+      if (snapshot.unchangedPiecesIds.contains(id)) {
+        final prevPieces = _latestStatuses[id]?.pieces;
+        if (prevPieces != null && prevPieces.isNotEmpty) {
+          status = status.copyWith(pieces: prevPieces);
+        }
+      }
+
       if (status.name.isNotEmpty) {
         _knownNames[id] = status.name;
       } else if ((_knownNames[id] ?? '').isNotEmpty) {
@@ -507,7 +514,20 @@ class LibtorrentNativeImpl implements ITorrentNative {
   @override
   Future<List<PeerConnectionQuality>> getPeers(int torrentId) async {
     if (torrentId < 0 || !isInitialized) return const [];
-    return _latestPeers[torrentId] ?? const [];
+    final cached = _latestPeers[torrentId];
+    if (cached != null) return cached;
+    try {
+      final peers = await _pump.request<List<PeerConnectionQuality>>(
+        'getPeers',
+        id: torrentId,
+        timeout: const Duration(seconds: 2),
+      );
+      if (peers != null) {
+        _latestPeers[torrentId] = peers;
+        return peers;
+      }
+    } catch (_) {}
+    return const [];
   }
 
   @override
@@ -538,25 +558,7 @@ class LibtorrentNativeImpl implements ITorrentNative {
   @override
   void setDownloadLimit(int bps) {
     final safeBps = bps < 0 ? 0 : bps;
-    _currentConfig = NativeBtConfig(
-      cacheSize: _currentConfig.cacheSize,
-      readerReadAhead: _currentConfig.readerReadAhead,
-      preloadCache: _currentConfig.preloadCache,
-      connectionsLimit: _currentConfig.connectionsLimit,
-      torrentDisconnectTimeout: _currentConfig.torrentDisconnectTimeout,
-      forceEncrypt: _currentConfig.forceEncrypt,
-      disableTcp: _currentConfig.disableTcp,
-      disableUtp: _currentConfig.disableUtp,
-      disableUpload: _currentConfig.disableUpload,
-      disableDht: _currentConfig.disableDht,
-      disableUpnp: _currentConfig.disableUpnp,
-      enableIpv6: _currentConfig.enableIpv6,
-      downloadRateLimit: safeBps,
-      uploadRateLimit: _currentConfig.uploadRateLimit,
-      peersListenPort: _currentConfig.peersListenPort,
-      responsiveMode: _currentConfig.responsiveMode,
-      dhtBootstrapNodes: _currentConfig.dhtBootstrapNodes,
-    );
+    _currentConfig = _currentConfig.copyWith(downloadRateLimit: safeBps);
     if (!isInitialized) return;
     _pump.send('setDownloadLimit', payload: {'bps': safeBps});
   }
@@ -564,25 +566,7 @@ class LibtorrentNativeImpl implements ITorrentNative {
   @override
   void setUploadLimit(int bps) {
     final safeBps = bps < 0 ? 0 : bps;
-    _currentConfig = NativeBtConfig(
-      cacheSize: _currentConfig.cacheSize,
-      readerReadAhead: _currentConfig.readerReadAhead,
-      preloadCache: _currentConfig.preloadCache,
-      connectionsLimit: _currentConfig.connectionsLimit,
-      torrentDisconnectTimeout: _currentConfig.torrentDisconnectTimeout,
-      forceEncrypt: _currentConfig.forceEncrypt,
-      disableTcp: _currentConfig.disableTcp,
-      disableUtp: _currentConfig.disableUtp,
-      disableUpload: _currentConfig.disableUpload,
-      disableDht: _currentConfig.disableDht,
-      disableUpnp: _currentConfig.disableUpnp,
-      enableIpv6: _currentConfig.enableIpv6,
-      downloadRateLimit: _currentConfig.downloadRateLimit,
-      uploadRateLimit: safeBps,
-      peersListenPort: _currentConfig.peersListenPort,
-      responsiveMode: _currentConfig.responsiveMode,
-      dhtBootstrapNodes: _currentConfig.dhtBootstrapNodes,
-    );
+    _currentConfig = _currentConfig.copyWith(uploadRateLimit: safeBps);
     if (!isInitialized) return;
     _pump.send('setUploadLimit', payload: {'bps': safeBps});
   }
@@ -593,6 +577,29 @@ class LibtorrentNativeImpl implements ITorrentNative {
     if (!isInitialized) return;
     _pump.send('configureSession', payload: {'config': config});
   }
+
+  @override
+  void setPollInterval(Duration interval) {
+    if (!isInitialized) return;
+    final clampedMs = interval.inMilliseconds.clamp(250, 10000);
+    _pump.send('setPollInterval', payload: {'intervalMs': clampedMs});
+  }
+
+  @override
+  void setPeerPollingEnabled(int torrentId, bool enabled) {
+    if (!isInitialized || torrentId < 0) return;
+    if (!enabled) {
+      _latestPeers.remove(torrentId);
+    }
+    _pump.send(
+      'setPeerPollingEnabled',
+      id: torrentId,
+      payload: {'enabled': enabled},
+    );
+  }
+
+  @visibleForTesting
+  NativeBtConfig get currentConfigForTesting => _currentConfig;
 
   @override
   NativeBtConfig getDefaultConfig() => const NativeBtConfig();

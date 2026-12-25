@@ -559,8 +559,6 @@ class TorrentResumeStore {
         'savedAt': DateTime.now().millisecondsSinceEpoch,
         'bytes': shouldWriteBlob ? actualBlob.length : effectiveBlob.length,
         'hasNativeResumeData': hasNativeResumeData && shouldWriteBlob,
-        if (hasNativeResumeData && shouldWriteBlob)
-          'nativeResumeBlob': base64Encode(actualBlob),
         if (normalizedFiles != null) 'files': normalizedFiles,
         if (pieceBitfield != null)
           'piecesBitfield': pieceBitfield.map((b) => b ? 1 : 0).toList(),
@@ -1228,7 +1226,7 @@ class TorrentResumeStore {
     try {
       if (sourceUrl.isEmpty || filePriorities.isEmpty) return false;
       final dir = await _dir();
-      final key = _stableKey(sourceUrl, infoHash: infoHash);
+      final key = await _primaryKey(dir, sourceUrl, infoHash: infoHash);
       final metaFile = File('${dir.path}/$key.meta.json');
       Map<String, dynamic> meta = <String, dynamic>{};
       if (await metaFile.exists()) {
@@ -1246,7 +1244,7 @@ class TorrentResumeStore {
       meta['updatedAt'] = DateTime.now().toUtc().toIso8601String();
       final tmp = File('${metaFile.path}.tmp');
       await tmp.writeAsString(jsonEncode(meta), flush: true);
-      await tmp.rename(metaFile.path);
+      await _safeRenameFile(tmp, metaFile.path);
       return true;
     } catch (_) {
       return false;

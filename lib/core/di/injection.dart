@@ -33,6 +33,7 @@ import '../services/download_journal.dart';
 import '../services/engine/server_identity_cache.dart';
 import '../services/engine/torrent_download_handler.dart';
 import '../services/engines/connection_warmer.dart';
+import '../services/engines/http_download_engine.dart';
 import '../services/logging_service.dart';
 import '../services/metadata_probe_service.dart';
 import '../services/mirror/mirror_registry.dart';
@@ -91,11 +92,16 @@ Future<void> configureDependencies() async {
     getIt.registerLazySingleton<MetadataProbeService>(
       () => MetadataProbeService(getIt<DioClientPool>()),
     );
+    getIt.registerLazySingleton<HttpDownloadEngine>(
+      () => HttpDownloadEngine(),
+      dispose: (e) => e.stopAdaptiveThreadMonitor(),
+    );
     getIt.registerLazySingleton<HttpDownloadOrchestrator>(
       () => HttpDownloadOrchestrator(
         getIt<MetadataProbeService>(),
         getIt<YtCounterpartCoordinator>(),
         getIt<SettingsProvider>(),
+        httpEngine: getIt<HttpDownloadEngine>(),
       ),
     );
     getIt.registerLazySingleton<ITorrentService>(

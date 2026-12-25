@@ -8,6 +8,7 @@ import 'package:dmx/core/services/download_engine.dart';
 import 'package:dmx/core/services/download_journal.dart';
 import 'package:dmx/core/services/engine/download_progress_handler.dart';
 import 'package:dmx/core/services/engine/hls_dash_downloader.dart';
+import 'package:dmx/core/services/engines/http_download_engine.dart';
 import 'package:dmx/core/services/logging_service.dart';
 import 'package:dmx/core/services/metadata_probe_service.dart';
 import 'package:dmx/core/services/power_monitor.dart';
@@ -27,12 +28,14 @@ class HttpDownloadOrchestrator {
   final MetadataProbeService _metadataService;
   final YtCounterpartCoordinator _ytCoordinator;
   final SettingsProvider _settings;
+  final HttpDownloadEngine? _httpEngine;
 
   HttpDownloadOrchestrator(
     this._metadataService,
     this._ytCoordinator,
-    this._settings,
-  );
+    this._settings, {
+    HttpDownloadEngine? httpEngine,
+  }) : _httpEngine = httpEngine;
 
   Future<void> download({
     required String taskId,
@@ -158,69 +161,81 @@ class HttpDownloadOrchestrator {
             activeDownloadUrl = url;
           } else {
             final candidateMirrors = [url, ...?mirrorUrls];
+            final probeResults = await Future.wait(
+              candidateMirrors.map((candidate) async {
+                try {
+                  final headMeta = await _metadataService.resolveMetadata(
+                    url: candidate,
+                    customUserAgent: customUserAgent,
+                    referer: referer,
+                    cookies: cookies,
+                    oauthToken: oauthToken,
+                    customHeaders: customHeaders,
+                    authUsername: authUsername,
+                    authPassword: authPassword,
+                    cancelToken: cancelToken,
+                  );
+                  return (candidate: candidate, meta: headMeta);
+                } catch (e) {
+                  _log.fine('Candidate mirror probe failed for $candidate: $e');
+                  return null;
+                }
+              }),
+            );
+
             bool identityMatched = false;
             bool explicitExpiryOrMismatch = false;
             String? matchingUrl;
             final validMirrors = <String>[];
 
-            for (final candidate in candidateMirrors) {
-              try {
-                final headMeta = await _metadataService.resolveMetadata(
-                  url: candidate,
-                  customUserAgent: customUserAgent,
-                  referer: referer,
-                  cookies: cookies,
-                  oauthToken: oauthToken,
-                  customHeaders: customHeaders,
-                  authUsername: authUsername,
-                  authPassword: authPassword,
-                  cancelToken: cancelToken,
-                );
-                final status = headMeta.httpStatus;
-                if (status == 401 || status == 403 || status == 410) {
-                  explicitExpiryOrMismatch = true;
-                  _log.warning(
-                      'Resume probe returned HTTP $status (expired/forbidden) for $candidate');
-                  continue;
-                }
-                // Transient server/rate-limit/network failures should not falsely
-                // mark the URL as expired; let HttpTransferJob retry with backoff.
-                if (headMeta.fileSize == 0 &&
-                    (status == null ||
-                        status == 429 ||
-                        status >= 500)) {
-                  _log.fine(
-                      'Resume probe transient failure (HTTP $status) for $candidate');
-                  continue;
-                }
-                final candidateIdentity = ResumeIdentity(
-                  normalizedUrl: ResumeIdentity.normalizeUrl(candidate),
-                  etag: headMeta.etag,
-                  lastModified: headMeta.lastModified,
-                  contentLength:
-                      headMeta.fileSize > 0 ? headMeta.fileSize : null,
-                  supportsRanges: headMeta.supportsResume,
-                );
-                final valResult =
-                    storedIdentity.validateAgainst(candidateIdentity);
-                final sameSizeRangeMatch = headMeta.fileSize > 0 &&
-                    storedIdentity.contentLength != null &&
-                    headMeta.fileSize == storedIdentity.contentLength &&
-                    headMeta.supportsResume;
-                if (valResult.isValid || sameSizeRangeMatch) {
-                  if (!identityMatched) {
-                    identityMatched = true;
-                    matchingUrl = candidate;
-                  } else {
-                    validMirrors.add(candidate);
-                  }
+            for (final entry in probeResults) {
+              if (entry == null) continue;
+              final candidate = entry.candidate;
+              final headMeta = entry.meta;
+              final status = headMeta.httpStatus;
+              if (status == 401 || status == 403 || status == 410) {
+                explicitExpiryOrMismatch = true;
+                _log.warning(
+                    'Resume probe returned HTTP $status (expired/forbidden) for $candidate');
+                continue;
+              }
+              // Transient server/rate-limit/network failures should not falsely
+              // mark the URL as expired; let HttpTransferJob retry with backoff.
+              if (headMeta.fileSize == 0 &&
+                  (status == null || status == 429 || status >= 500)) {
+                _log.fine(
+                    'Resume probe transient failure (HTTP $status) for $candidate');
+                continue;
+              }
+              final candidateIdentity = ResumeIdentity(
+                normalizedUrl: ResumeIdentity.normalizeUrl(candidate),
+                etag: headMeta.etag,
+                lastModified: headMeta.lastModified,
+                contentLength:
+                    headMeta.fileSize > 0 ? headMeta.fileSize : null,
+                supportsRanges: headMeta.supportsResume,
+              );
+              final valResult =
+                  storedIdentity.validateAgainst(candidateIdentity);
+              final hasConflictingEtag = storedIdentity.etag != null &&
+                  candidateIdentity.etag != null &&
+                  storedIdentity.etag != candidateIdentity.etag;
+              final sameSizeRangeMatch = !hasConflictingEtag &&
+                  headMeta.fileSize > 0 &&
+                  storedIdentity.contentLength != null &&
+                  headMeta.fileSize == storedIdentity.contentLength &&
+                  headMeta.supportsResume;
+              if (valResult.isValid || sameSizeRangeMatch) {
+                if (!identityMatched) {
+                  identityMatched = true;
+                  matchingUrl = candidate;
                 } else {
-                  explicitExpiryOrMismatch = true;
-                  _log.warning(
-                      'Resume identity mismatch on $candidate: ${valResult.mismatchReason}');
+                  validMirrors.add(candidate);
                 }
-              } catch (e) {
-                _log.fine('Candidate mirror probe failed for $candidate: $e');
+              } else {
+                explicitExpiryOrMismatch = true;
+                _log.warning(
+                    'Resume identity mismatch on $candidate: ${valResult.mismatchReason}');
               }
             }
 
@@ -326,6 +341,9 @@ class HttpDownloadOrchestrator {
       lastFileSize: resolvedFileSize,
     );
 
+    if (adaptiveThreads) {
+      _httpEngine?.startAdaptiveMonitorForTask(taskId, effectiveThreadCount);
+    }
     final job = pool.submit(command);
     final completer = Completer<void>();
 
@@ -393,6 +411,9 @@ class HttpDownloadOrchestrator {
             await progressHandler.handleWorkerProgress(
               data,
               ytCounterpartDownloadedOverride: ytCpOverride,
+              adaptiveThreads: adaptiveThreads,
+              effectiveThreadCount: effectiveThreadCount,
+              httpEngine: _httpEngine,
             );
           } catch (e, st) {
             if (!completer.isCompleted) {
@@ -452,6 +473,7 @@ class HttpDownloadOrchestrator {
       cancelFallbackTimer?.cancel();
       progressHandler.dispose();
       await sub.cancel();
+      _httpEngine?.stopFor(taskId);
       job.dispose();
     }
   }

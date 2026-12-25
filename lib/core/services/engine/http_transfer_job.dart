@@ -2142,6 +2142,7 @@ class HttpTransferJob {
             maxAttempts;
     var activeUrl = failover.activeUrl;
     var skipIfRangeThisChunk = false;
+    var range200Retries = 0;
     final chunkStartWallClock = DateTime.now();
 
     while (!chunk.isComplete) {
@@ -2240,6 +2241,30 @@ class HttpTransferJob {
             'taskId': cmd.taskId,
             'url': cmd.url,
           });
+          // Protect multi-chunk progress against transient HTTP 200 responses
+          // from overloaded CDNs/proxies by retrying or failing over mirrors
+          // up to 2 times before wiping transfer state.
+          if (_state!.chunks.length > 1 && range200Retries < 2) {
+            range200Retries++;
+            _log.warning(
+              'Transient HTTP 200 on chunk $chunkIndex (retry $range200Retries/2) — '
+              'preserving multi-chunk state.',
+            );
+            final next = await _advanceChunkMirror(
+              dio: dio,
+              failover: failover,
+              currentUrl: activeUrl,
+              chunk: chunk,
+            );
+            if (next != null && next != activeUrl) {
+              activeUrl = next;
+              attempts = 0;
+              totalMirrorAttempts = 0;
+            } else {
+              await _retryDelay(Duration(seconds: range200Retries * 2));
+            }
+            continue;
+          }
           if (resumeFrom > 0) {
             chunk.downloaded = 0;
             chunk.hash = null;
@@ -2375,11 +2400,36 @@ class HttpTransferJob {
         // so pausing the consumer (BandwidthGovernor / disk flush) pauses the
         // underlying HTTP socket subscription instead of buffering unbounded RAM,
         // and early exits cancel the source subscription deterministically.
+        var lastChunkByteMs = _stopwatch.elapsedMilliseconds;
+        const chunkIdleTimeoutMs = 25000;
+        var chunkStalled = false;
         StreamSubscription<Uint8List>? sourceSub;
         final pieceController = StreamController<Uint8List>(
           onPause: () => sourceSub?.pause(),
           onResume: () => sourceSub?.resume(),
         );
+        final idleTimer = Timer.periodic(const Duration(seconds: 5), (t) {
+          if (_disposed || _cancelRequested) {
+            t.cancel();
+            return;
+          }
+          final idleMs = _stopwatch.elapsedMilliseconds - lastChunkByteMs;
+          if (idleMs >= chunkIdleTimeoutMs) {
+            chunkStalled = true;
+            t.cancel();
+            unawaited(sourceSub?.cancel());
+            if (!pieceController.isClosed) {
+              pieceController.addError(
+                DioException(
+                  requestOptions: response.requestOptions,
+                  type: DioExceptionType.receiveTimeout,
+                  message:
+                      'Chunk $chunkIndex stalled (${idleMs}ms without data)',
+                ),
+              );
+            }
+          }
+        });
         sourceSub = stream.listen(
           pieceController.add,
           onError: pieceController.addError,
@@ -2387,6 +2437,7 @@ class HttpTransferJob {
         );
         try {
           await for (final piece in pieceController.stream) {
+            lastChunkByteMs = _stopwatch.elapsedMilliseconds;
             _throwIfCancelled();
             _throwIfPersistenceFailed();
             await _throttlePiece(governor, piece.length);
@@ -2419,11 +2470,14 @@ class HttpTransferJob {
             }
           }
         } finally {
+          idleTimer.cancel();
           // F24: release the response connection deterministically. The
           // controller itself is intentionally left unclosed to avoid
           // add-after-close races with in-flight source events; it is
           // garbage-collected together with its buffered events.
-          await sourceSub.cancel();
+          if (!chunkStalled) {
+            await sourceSub.cancel();
+          }
         }
 
         failover.reportSuccess();
@@ -2432,9 +2486,14 @@ class HttpTransferJob {
             cycleStateOverride: CycleState.downloading);
         attempts = 0;
         if (chunk.isComplete) {
+          final isFinalChunk = _state!.chunks.every((c) => c.isComplete);
           try {
             await _stateSaveLock.synchronized(() async {
-              await writer.flushAll();
+              if (isFinalChunk) {
+                await writer.flushAll();
+              } else {
+                await writer.flushPaced();
+              }
               if (chunk.downloaded > 0 &&
                   (_chunkHashers[chunkIndex]?.totalBytes ?? 0) !=
                       chunk.downloaded) {
@@ -2448,7 +2507,7 @@ class HttpTransferJob {
               // FIX(C-2): durability-clamped snapshot (other workers keep
               // mutating the live state while we flush).
               await StateStore.save(cmd.tempFilePath, snap,
-                  durable: true, taskId: cmd.taskId);
+                  durable: isFinalChunk, taskId: cmd.taskId);
               final journal = DownloadJournal(StateStore.journalPathFor(
                   cmd.tempFilePath,
                   taskId: cmd.taskId));
@@ -3110,7 +3169,17 @@ class HttpTransferJob {
             );
           }
           final writeBuf = BytesBuilder(copy: false);
-          const kSingleStreamFlushBytes = 256 * 1024;
+          var singleStreamFlushBytes = 256 * 1024;
+          int adaptiveFlushThreshold() {
+            if (singleStreamFlushBytes == 256 * 1024 &&
+                _lastSpeed > 60 * 1024 * 1024) {
+              singleStreamFlushBytes = 512 * 1024;
+            } else if (singleStreamFlushBytes == 512 * 1024 &&
+                _lastSpeed < 30 * 1024 * 1024) {
+              singleStreamFlushBytes = 256 * 1024;
+            }
+            return singleStreamFlushBytes;
+          }
           Future<void> flushWriteBuf() async {
             if (writeBuf.isEmpty) return;
             final streamRaf = raf;
@@ -3131,13 +3200,23 @@ class HttpTransferJob {
             }
           }
 
+          StreamSubscription<Uint8List>? sourceSub;
+          final pieceController = StreamController<Uint8List>(
+            onPause: () => sourceSub?.pause(),
+            onResume: () => sourceSub?.resume(),
+          );
+          sourceSub = stream.listen(
+            pieceController.add,
+            onError: pieceController.addError,
+            onDone: pieceController.close,
+          );
           try {
-            await for (final piece in stream) {
+            await for (final piece in pieceController.stream) {
               _throwIfCancelled();
               _throwIfPersistenceFailed();
               await _throttlePiece(governor, piece.length);
               writeBuf.add(piece);
-              if (writeBuf.length >= kSingleStreamFlushBytes) {
+              if (writeBuf.length >= adaptiveFlushThreshold()) {
                 await flushWriteBuf();
               }
               chunk.downloaded += piece.length;
@@ -3161,6 +3240,7 @@ class HttpTransferJob {
             }
             rethrow;
           } finally {
+            await sourceSub.cancel();
             if (!rafFaulted && writeBuf.isNotEmpty) {
               await flushWriteBuf();
             }
@@ -3728,11 +3808,11 @@ class HttpTransferJob {
           if (_disposed) return;
           if (preSaveFlush != null) await preSaveFlush();
           if (_disposed) return;
-          // C-1: fsync buffered data to disk before persisting progress, so the
-          // saved state can never claim more bytes than are durably on disk.
-          // flushAll() issues a real fsync barrier (handle.flush()); flushBuffers()
-          // only drains to the OS page cache and is lost on power failure.
-          if (writer != null && !writer.isClosed) await writer.flushAll();
+          // Use paced OS page-cache flush for periodic progress checkpoints so
+          // active chunks are not stalled by synchronous fsync barriers every
+          // 500ms-2s; full fsync barriers still run on pause, cancel, error,
+          // and final completion.
+          if (writer != null && !writer.isClosed) await writer.flushPaced();
           if (_disposed) return;
           // FIX(C-2): serialize a durability-clamped clone. The live state
           // keeps mutating during the flush awaits; saving it directly could
@@ -3740,7 +3820,7 @@ class HttpTransferJob {
           await StateStore.save(
             cmd.tempFilePath,
             _durableStateSnapshot(st, writer),
-            durable: true,
+            durable: false,
             screenOff: PowerMonitor.screenOff,
             taskId: cmd.taskId,
           );
