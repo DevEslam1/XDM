@@ -202,12 +202,9 @@ class AdBlockerService {
     }
 
     final host = extractHostAndPath(url).$1;
-    if (host == 'itorrents.org' ||
-        host.endsWith('.itorrents.org') ||
-        host == 'torrage.info' ||
-        host.endsWith('.torrage.info') ||
-        host == 'btcache.me' ||
-        host.endsWith('.btcache.me')) {
+    if (isTorrentCacheHost(host) ||
+        host == 'dw.uptodown.net' ||
+        host.endsWith('.uptodown.net')) {
       return true;
     }
 
@@ -215,9 +212,13 @@ class AdBlockerService {
         lowerPath.contains('/downloads') ||
         lowerPath.contains('/dl/') ||
         lowerPath.contains('/dload/') ||
+        lowerPath.contains('/dwn/') ||
+        lowerPath.contains('/b/apk/') ||
+        lowerPath.contains('/b/xapk/') ||
         lowerPath.contains('/getfile') ||
         lowerPath.contains('/files/') ||
         lowerPath.contains('/torrent.php') ||
+        lowerPath.contains('/torrent/download/') ||
         lower.contains('download_file') ||
         lower.contains('?download') ||
         lower.contains('&download') ||
@@ -227,6 +228,27 @@ class AdBlockerService {
       return true;
     }
 
+    return false;
+  }
+
+  /// Official torrent cache mirrors used by 1337x, TorrentGalaxy, LimeTorrents,
+  /// Ext.to, and Knaben that often serve extensionless or `.php` `.torrent` files.
+  static const Set<String> torrentCacheHosts = {
+    'itorrents.org',
+    'torrage.info',
+    'btcache.me',
+    'watercache.nanobytes.org',
+    'zoink.ch',
+    'torcache.net',
+  };
+
+  /// Returns `true` when [host] matches or is a subdomain of a known torrent cache mirror.
+  static bool isTorrentCacheHost(String host) {
+    final clean = host.toLowerCase().trim();
+    if (clean.isEmpty) return false;
+    for (final mirror in torrentCacheHosts) {
+      if (clean == mirror || clean.endsWith('.$mirror')) return true;
+    }
     return false;
   }
 
@@ -477,7 +499,7 @@ class AdBlockerService {
                 '[class*="download" i], [id*="download" i], [class*="btn-download" i], ' +
                 '[class*="download-btn" i], [class*="download-button" i], [class*="dl-btn" i], ' +
                 '[class*="dl-button" i], [class*="btn-dl" i], [id*="dl-btn" i], [id*="btn-download" i], ' +
-                '[id*="download-btn" i], [data-download], [data-dl]';
+                '[id*="download-btn" i], [data-download], [data-dl], [data-url]';
       if (el.matches && el.matches(sel)) return true;
       var text = (el.innerText || el.textContent || '').trim().toLowerCase();
       if (text === 'download' || text === 'direct download' || text === 'download now' ||
@@ -498,8 +520,8 @@ class AdBlockerService {
       var vw = window.innerWidth || 0;
       var vh = window.innerHeight || 0;
       if (vw < 100 || vh < 100) return;
-      var candidates = root.querySelectorAll('a[style], div[style], section[style]');
-      for (var i = 0; i < candidates.length && i < 120; i++) {
+      var candidates = root.querySelectorAll('a[style], div[style], section[style], ins[style], span[style], body > a, body > div, body > section, body > ins, body > span');
+      for (var i = 0; i < candidates.length && i < 150; i++) {
         var el = candidates[i];
         if (!el || el.nodeType !== 1 || isDownloadElement(el)) continue;
         if (el.querySelector && el.querySelector('input, form, video, audio, iframe[src*="challenges.cloudflare"], button')) continue;
@@ -507,7 +529,7 @@ class AdBlockerService {
         if (!st) continue;
         if (st.position !== 'fixed' && st.position !== 'absolute') continue;
         var z = parseInt(st.zIndex, 10);
-        if (isNaN(z) || z < 9999) continue;
+        if (isNaN(z) || z < 1000) continue;
         var rect = el.getBoundingClientRect();
         if (rect.width < vw * 0.75 || rect.height < vh * 0.75) continue;
         var opacity = parseFloat(st.opacity);
@@ -647,7 +669,7 @@ class AdBlockerService {
     }
     final custom = CustomAdBlockStore.instance.hosts;
     final filterDomains = AdBlockFilterUpdater().allBlockedDomains.take(2000);
-    final all = <String>{...custom, ...filterDomains}.toList();
+    final all = <String>{..._adHostnames, ...custom, ...filterDomains}.toList();
     _cachedDynamicDomainsJson = jsonEncode(all);
     _lastDomainsGen = _contentBlockerGen;
     return _cachedDynamicDomainsJson!;
@@ -740,6 +762,17 @@ class AdBlockerService {
     'popcash.net',
     'propellerads.com',
     'exoclick.com',
+    'exosrv.com',
+    'admaven.com',
+    'ad-maven.com',
+    'galaksion.com',
+    'evadav.com',
+    'monetag.com',
+    'trafficstars.com',
+    'profitablecpmrate.com',
+    'effectivegatecpm.com',
+    'highcpmgate.com',
+    'highrevenuegate.com',
     'realsrv.com',
     'magsrv.com',
     'tsyndicate.com',
@@ -1111,7 +1144,8 @@ class AdBlockerService {
   [id*="btn-download" i],
   [id*="download-btn" i],
   [data-download],
-  [data-dl]
+  [data-dl],
+  [data-url]
 ) {
   visibility: visible !important;
   opacity: 1 !important;
@@ -1189,27 +1223,7 @@ class AdBlockerService {
   }
   window.__xdmAntiDetect = true;
 
-  var _adDomains = [
-    'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
-    'adnxs.com', 'adsrvr.org', 'criteo.com', 'criteo.net',
-    'taboola.com', 'outbrain.com', 'revcontent.com', 'mgid.com',
-    'popads.net', 'popcash.net', 'exoclick.com', 'exosrv.com',
-    'llvpn.com', '5gvci.com', 'escaladochyometerparabrake.com',
-    'juicyads.com', 'trafficjunky.com', 'hilltopads.net',
-    'clickadu.com', 'adsterra.com', 'propellerads.com',
-    'onclickads.net', 'onclickmax.com', 'onclickmega.com',
-    'pushails.com', 'onesignal.com', 'pushengage.com',
-    'adform.net', 'adcolony.com', 'admob.com',
-    'bidswitch.net', 'buysellads.com', 'carbonads.com',
-    'casalemedia.com', 'chartbeat.com', 'dianomi.com',
-    'directrev.com', 'dotomi.com', 'hotjar.com', 'infolinks.com',
-    'leadzu.com', 'media.net', 'mediavine.com', 'moatads.com',
-    'mookie1.com', 'openx.net', 'pubmatic.com', 'quantserve.com',
-    'revenuehits.com', 'revive-adserver.com', 'rubiconproject.com',
-    'serving-sys.com', 'sharethis.com', 'smartadserver.com',
-    'tapad.com', 'trckswrm.com', 'tribalfusion.com', 'turn.com',
-    'undertone.com', 'viglink.com', 'xad.com', 'yieldmo.com', 'zedo.com'
-  ];
+  var _adDomains = ${jsonEncode(_adHostnames.toList())};
 
   function _isAdUrl(url) {
     if (!url || typeof url !== 'string') return false;

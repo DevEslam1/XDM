@@ -55,6 +55,7 @@ class BrowserDetector {
   static const Set<String> _webPageExtensions = {
     '.html',
     '.htm',
+    '.shtml',
     '.xhtml',
     '.php',
     '.jsp',
@@ -138,6 +139,7 @@ class BrowserDetector {
     '.xz': DetectedMediaKind.archive,
     '.bz2': DetectedMediaKind.archive,
     '.zst': DetectedMediaKind.archive,
+    '.dlc': DetectedMediaKind.archive,
     '.apk': DetectedMediaKind.executable,
     '.xapk': DetectedMediaKind.executable,
     '.apks': DetectedMediaKind.executable,
@@ -355,8 +357,38 @@ class BrowserDetector {
 
     if (uri == null) return null;
 
+    final host = uri.host.toLowerCase();
     final path = uri.path.toLowerCase();
     final cleanPath = path.split('?').first.split('#').first.trim();
+
+    // Known torrent cache mirrors (e.g. torrage.info/torrent.php?h=...,
+    // btcache.me/torrent/<HASH>, watercache.nanobytes.org/get/<HASH>) and
+    // extensionless portal torrent routes (e.g. yts.mx/torrent/download/<HASH>)
+    // serve `.torrent` files directly even when ending in `.php` or no extension.
+    final isTorrentCacheUrl = (host == 'itorrents.org' ||
+            host.endsWith('.itorrents.org') ||
+            host == 'torrage.info' ||
+            host.endsWith('.torrage.info') ||
+            host == 'btcache.me' ||
+            host.endsWith('.btcache.me') ||
+            host == 'watercache.nanobytes.org' ||
+            host == 'zoink.ch' ||
+            host.endsWith('.zoink.ch') ||
+            host == 'torcache.net' ||
+            host.endsWith('.torcache.net')) &&
+        (cleanPath.contains('/torrent') ||
+            cleanPath.contains('/get/') ||
+            uri.queryParameters.containsKey('h'));
+    if (isTorrentCacheUrl ||
+        cleanPath.contains('/torrent/download/') ||
+        cleanPath.endsWith('/torrent.php')) {
+      return DetectedMedia(
+        kind: DetectedMediaKind.torrent,
+        url: trimmedUrl,
+        suggestedFileName: _suggestName(trimmedUrl, '.torrent'),
+        confidence: DetectionConfidence.high,
+      );
+    }
 
     // Known web page / static web asset extensions are never direct downloads.
     if (_webPageExtensions.any(cleanPath.endsWith)) {

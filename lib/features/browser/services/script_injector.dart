@@ -236,6 +236,22 @@ class ScriptInjector {
       try {
         var originalOpen = window.open;
         window.open = function(url, target, features) {
+          if (url && typeof url === 'string' && url.trim() !== '' && url !== 'about:blank') {
+            try {
+              var u = new URL(url, window.location.href);
+              var host = u.hostname.toLowerCase();
+              var dyn = window.__xdmDynamicAdDomains || [];
+              for (var i = 0; i < dyn.length; i++) {
+                var d = dyn[i];
+                if (host === d || host.endsWith('.' + d)) {
+                  if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
+                    window.flutter_inappwebview.callHandler('XDM_Popups', url);
+                  }
+                  return null;
+                }
+              }
+            } catch(e) {}
+          }
           if (!navigator.userActivation || navigator.userActivation.isActive) {
             return originalOpen.apply(this, arguments);
           }

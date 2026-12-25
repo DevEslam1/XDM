@@ -317,6 +317,7 @@ int _punycodeDigit(int d) {
 /// Production URL validator for input validation and security screening.
 class UrlValidator {
   static const int maxUrlLength = 2048;
+  static const int maxMagnetLength = 8192;
   static const Set<String> _blockedSchemes = {
     'javascript',
     'data',
@@ -331,15 +332,16 @@ class UrlValidator {
       {bool allowMagnet = true, bool allowFtp = true}) {
     if (url == null) return false;
     final trimmed = url.trim();
-    if (trimmed.isEmpty || trimmed.length > maxUrlLength) return false;
+    if (trimmed.isEmpty) return false;
 
     // Reject unescaped control characters
     if (trimmed.contains(RegExp(r'[\x00-\x1f\x7f]'))) return false;
 
     final lower = trimmed.toLowerCase();
     if (allowMagnet && lower.startsWith('magnet:')) {
-      return isMagnetUrl(trimmed);
+      return trimmed.length <= maxMagnetLength && isMagnetUrl(trimmed);
     }
+    if (trimmed.length > maxUrlLength) return false;
 
     final uri = Uri.tryParse(trimmed);
     if (uri == null || !uri.hasScheme) return false;

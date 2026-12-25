@@ -952,13 +952,31 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                 .first
                                 .trim()
                                 .toLowerCase();
-                            if (cleanMime == 'application/x-bittorrent' &&
-                                !initialName.toLowerCase().endsWith('.torrent')) {
-                              initialName = initialName
-                                      .toLowerCase()
-                                      .endsWith('.bin')
+                            final isTorrentMime =
+                                cleanMime == 'application/x-bittorrent' ||
+                                    cleanMime == 'application/x-torrent' ||
+                                    cleanMime == 'application/bittorrent';
+                            final lowerInitial = initialName.toLowerCase();
+                            if (isTorrentMime &&
+                                !lowerInitial.endsWith('.torrent')) {
+                              initialName = (lowerInitial.endsWith('.bin') ||
+                                      lowerInitial.endsWith('.php'))
                                   ? '${initialName.substring(0, initialName.length - 4)}.torrent'
                                   : '$initialName.torrent';
+                            } else if (cleanMime ==
+                                    'application/vnd.android.package-archive' &&
+                                !RegExp(r'\.(apk|xapk|apks|apkm)$',
+                                        caseSensitive: false)
+                                    .hasMatch(initialName)) {
+                              initialName = (lowerInitial.endsWith('.php') ||
+                                      lowerInitial.endsWith('.bin'))
+                                  ? '${initialName.substring(0, initialName.length - 4)}.apk'
+                                  : '$initialName.apk';
+                            } else if (url.toLowerCase().contains('/b/xapk/') &&
+                                !RegExp(r'\.(xapk|apk|zip)$',
+                                        caseSensitive: false)
+                                    .hasMatch(initialName)) {
+                              initialName = '$initialName.xapk';
                             }
                             final initialCat = resolveCategorySmart(
                               url: url,
@@ -1018,22 +1036,24 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           if (!context.mounted) {
                             return;
                           }
+                          final displayFilename = confirmedName ??
+                              widget.state._interceptor
+                                  .parseFilenameFromContentDispositionString(
+                                      downloadStartRequest.contentDisposition ??
+                                          '') ??
+                              downloadStartRequest.suggestedFilename ??
+                              fileNameFromUrl(url);
                           if (result.status == InterceptDownloadStatus.queued) {
-                            final filename =
-                                downloadStartRequest.suggestedFilename ??
-                                    fileNameFromUrl(url);
                             ThemedSnackbar.show(
                               context,
-                              message: 'Download started: $filename',
+                              message: 'Download started: $displayFilename',
                               icon: Icons.download_done_rounded,
                               color: AppTheme.neonGreen,
                               isDarkMode: isDark,
                             );
                           } else if (result.status ==
                               InterceptDownloadStatus.resumed) {
-                            final filename =
-                                downloadStartRequest.suggestedFilename ??
-                                    fileNameFromUrl(url);
+                            final filename = displayFilename;
                             ThemedSnackbar.show(
                               context,
                               message: 'Download resumed: $filename',

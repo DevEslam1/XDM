@@ -131,8 +131,13 @@ class FilterLineParser {
     'onedrive.live.com',
     'pixeldrain.com',
     'gofile.io',
+    'buzzheavier.com',
+    '1fichier.com',
     'apkmirror.com',
     'apkpure.com',
+    'apkpure.net',
+    'uptodown.com',
+    'uptodown.net',
     'f-droid.org',
   };
 

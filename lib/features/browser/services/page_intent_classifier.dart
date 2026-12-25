@@ -402,9 +402,15 @@ class PageIntentClassifier {
             lowerTarget.contains('mega.nz') ||
             lowerTarget.contains('github.com') ||
             lowerTarget.contains('sourceforge.net') ||
+            lowerTarget.contains('buzzheavier') ||
+            lowerTarget.contains('1fichier') ||
             lowerTarget.contains('apkpure.com') ||
+            lowerTarget.contains('apkpure.net') ||
             lowerTarget.contains('apkmirror.com') ||
             lowerTarget.contains('uptodown.com') ||
+            lowerTarget.contains('uptodown.net') ||
+            lowerTarget.contains('softpedia.com') ||
+            lowerTarget.contains('filecr.com') ||
             lowerTarget.contains('a2zapk.') ||
             lowerTarget.contains('liteapks.') ||
             lowerTarget.contains('uploadrar.') ||
@@ -415,6 +421,16 @@ class PageIntentClassifier {
             lowerTarget.contains('itorrents.org') ||
             lowerTarget.contains('torrage.info') ||
             lowerTarget.contains('btcache.me') ||
+            lowerTarget.contains('watercache.nanobytes.org') ||
+            lowerTarget.contains('zoink.ch') ||
+            lowerTarget.contains('torcache.net') ||
+            lowerTarget.contains('fuckingfast.co') ||
+            lowerTarget.contains('datanodes.to') ||
+            lowerTarget.contains('multiup.io') ||
+            lowerTarget.contains('paste.fitgirl-repacks.site') ||
+            lowerTarget.contains('sendfile.su') ||
+            lowerTarget.contains('rutor.info') ||
+            lowerTarget.contains('tapochek.net') ||
             lowerTarget.contains('drive.google.com') ||
             lowerTarget.contains('dropbox.com') ||
             lowerTarget.contains('archive.org');

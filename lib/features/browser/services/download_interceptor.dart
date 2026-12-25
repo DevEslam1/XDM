@@ -77,32 +77,10 @@ class ContentCheckResult {
 
   /// Extracts the filename from `Content-Disposition` (`filename*=` or `filename=`),
   /// or returns `null` if none is present.
-  String? get suggestedFileName {
-    if (contentDisposition.isEmpty) return null;
-    final starMatch = RegExp(
-      r"filename\*\s*=\s*(?:UTF-8''|utf-8''|[^']*')([^;\r\n]+)",
-      caseSensitive: false,
-    ).firstMatch(contentDisposition);
-    if (starMatch != null) {
-      final raw = starMatch.group(1)?.trim();
-      if (raw != null && raw.isNotEmpty) {
-        try {
-          return Uri.decodeComponent(raw).trim();
-        } catch (_) {
-          return raw;
-        }
-      }
-    }
-    final plainMatch = RegExp(
-      r'filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\r\n]+)',
-      caseSensitive: false,
-    ).firstMatch(contentDisposition);
-    final raw = (plainMatch?.group(1) ?? plainMatch?.group(2))?.trim();
-    if (raw != null && raw.isNotEmpty) {
-      return raw.replaceAll('"', '').trim();
-    }
-    return null;
-  }
+  String? get suggestedFileName =>
+      DownloadInterceptor.parseFilenameFromContentDisposition(
+        contentDisposition,
+      );
 
   /// True when the server response is clearly a web page rather than a file.
   bool get isHtmlPage {
@@ -663,6 +641,21 @@ class DownloadInterceptor {
             }
           }
         }
+        // Gofile storage nodes (store*.gofile.io) require the `accountToken`
+        // cookie set on https://gofile.io/ even if the download was triggered
+        // from a different tab/redirect origin.
+        final lowerHost = uri.host.toLowerCase();
+        if ((lowerHost == 'gofile.io' || lowerHost.endsWith('.gofile.io')) &&
+            !cookieMap.containsKey('accountToken')) {
+          final rootCookies = await CookieManager.instance().getCookies(
+            url: WebUri('https://gofile.io/'),
+          );
+          for (final c in rootCookies) {
+            if (c.name.isNotEmpty && !cookieMap.containsKey(c.name)) {
+              cookieMap[c.name] = '${c.value}';
+            }
+          }
+        }
         if (cookieMap.isNotEmpty) {
           headers['Cookie'] = cookieMap.entries
               .map((e) => '${e.key}=${e.value}')
@@ -728,7 +721,12 @@ class DownloadInterceptor {
   /// Parses `filename*` (RFC 5987 / RFC 6266, including optional language tags
   /// and UTF-8 / ISO-8859-1 charsets) and `filename` parameters from a
   /// `Content-Disposition` header string.
-  String? parseFilenameFromContentDispositionString(String value) {
+  String? parseFilenameFromContentDispositionString(String value) =>
+      parseFilenameFromContentDisposition(value);
+
+  /// Static RFC 5987 / RFC 6266 `Content-Disposition` filename parser shared by
+  /// [ContentCheckResult] and [DownloadInterceptor].
+  static String? parseFilenameFromContentDisposition(String value) {
     if (value.trim().isEmpty) return null;
 
     // 1. RFC 5987 / RFC 6266 extended parameter:
@@ -870,13 +868,28 @@ class DownloadInterceptor {
 
     final cleanMimeType =
         (mimeType ?? '').split(';').first.trim().toLowerCase();
-    final isTorrentMime = cleanMimeType == 'application/x-bittorrent';
+    final lowerUrlForExt = trimmedUrl.toLowerCase();
+    final isTorrentMime = cleanMimeType == 'application/x-bittorrent' ||
+        cleanMimeType == 'application/x-torrent' ||
+        cleanMimeType == 'application/bittorrent';
     if (isTorrentMime &&
-        !trimmedUrl.toLowerCase().startsWith('magnet:') &&
+        !lowerUrlForExt.startsWith('magnet:') &&
         !finalFileName.toLowerCase().endsWith('.torrent')) {
-      finalFileName = finalFileName.toLowerCase().endsWith('.bin')
+      final lowerFn = finalFileName.toLowerCase();
+      finalFileName = (lowerFn.endsWith('.bin') || lowerFn.endsWith('.php'))
           ? '${finalFileName.substring(0, finalFileName.length - 4)}.torrent'
           : '$finalFileName.torrent';
+    } else if (cleanMimeType == 'application/vnd.android.package-archive' &&
+        !RegExp(r'\.(apk|xapk|apks|apkm)$', caseSensitive: false)
+            .hasMatch(finalFileName)) {
+      final lowerFn = finalFileName.toLowerCase();
+      finalFileName = (lowerFn.endsWith('.php') || lowerFn.endsWith('.bin'))
+          ? '${finalFileName.substring(0, finalFileName.length - 4)}.apk'
+          : '$finalFileName.apk';
+    } else if (lowerUrlForExt.contains('/b/xapk/') &&
+        !RegExp(r'\.(xapk|apk|zip)$', caseSensitive: false)
+            .hasMatch(finalFileName)) {
+      finalFileName = '$finalFileName.xapk';
     }
 
     String numberedName = finalFileName;

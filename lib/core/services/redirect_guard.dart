@@ -309,8 +309,16 @@ class RedirectGuard {
     st.isAdBridge = _looksLikeAdBridge(navigatingTo);
 
     // 1) Loop guard: circular reference in chain (A -> B -> A) or rapid re-fire (<800ms) (N-02).
-    if (st.chain.contains(navigatingTo) ||
-        (st.chain.isNotEmpty && st.chain.last == navigatingTo) ||
+    // Allow a single mirror-failover retry on known download mirrors (e.g. SourceForge).
+    final navHostLower = Uri.tryParse(navigatingTo)?.host.toLowerCase() ?? '';
+    final isDownloadMirrorFailover = navHostLower.endsWith('.sourceforge.net') ||
+        navHostLower == 'sourceforge.net';
+    final repeatCount = st.chain.where((u) => u == navigatingTo).length;
+    final exceedsRepeat = isDownloadMirrorFailover
+        ? repeatCount >= 2
+        : (repeatCount >= 1 ||
+            (st.chain.isNotEmpty && st.chain.last == navigatingTo));
+    if (exceedsRepeat ||
         (st.lastAutoFollow != null &&
             DateTime.now().difference(st.lastAutoFollow!) <
                 const Duration(milliseconds: 800))) {
@@ -585,6 +593,12 @@ class RedirectGuard {
   ) async {
     const js = r'''
 (function() {
+  // Never hijack interactive POST-form or CAPTCHA/countdown gate pages
+  // (e.g. ouo.io, ouo.press, 1fichier) with a premature GET auto-follow.
+  if (document.querySelector('form[method="post" i], .g-recaptcha, .h-captcha, .cf-turnstile, iframe[src*="recaptcha"], iframe[src*="challenges.cloudflare"], iframe[src*="hcaptcha"]')) {
+    return JSON.stringify([]);
+  }
+
   var out = [];
   function push(u) { if (u && out.indexOf(u) < 0) out.push(u); }
 

@@ -363,9 +363,19 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
           lowerFinal.contains('drive.google.com') ||
           lowerFinal.contains('dropbox.com') ||
           lowerFinal.contains('sourceforge.net') ||
+          lowerFinal.contains('buzzheavier') ||
           lowerFinal.contains('apkpure.com') ||
+          lowerFinal.contains('apkpure.net') ||
           lowerFinal.contains('apkmirror.com') ||
+          lowerFinal.contains('uptodown.com') ||
+          lowerFinal.contains('uptodown.net') ||
           lowerFinal.contains('softpedia.com') ||
+          lowerFinal.contains('filecr.com') ||
+          lowerFinal.contains('fuckingfast.co') ||
+          lowerFinal.contains('datanodes.to') ||
+          lowerFinal.contains('multiup.io') ||
+          lowerFinal.contains('sendfile.su') ||
+          lowerFinal.contains('rutor.info') ||
           lowerFinal.contains('archive.org') ||
           lowerFinal.contains('uploadhaven') ||
           lowerFinal.contains('turbobit') ||

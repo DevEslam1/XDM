@@ -86,6 +86,8 @@ class SiteRegistry {
       domain: '1fichier.com',
       type: SiteType.fileHosting,
       displayName: '1fichier',
+      requiresCookies: true,
+      supportsRangeRequests: true,
       strategy: DownloadStrategy.browserRequired,
     ),
     'uploaded.net': const SiteProfile(
@@ -264,6 +266,21 @@ class SiteRegistry {
       contentHint: ContentHint.softwarePackage,
       strategy: DownloadStrategy.browserRequired,
     ),
+    'apkpure.net': const SiteProfile(
+      domain: 'apkpure.net',
+      type: SiteType.softwareRepo,
+      displayName: 'APKPure',
+      contentHint: ContentHint.softwarePackage,
+      strategy: DownloadStrategy.browserRequired,
+    ),
+    'softpedia.com': const SiteProfile(
+      domain: 'softpedia.com',
+      type: SiteType.softwareRepo,
+      displayName: 'Softpedia',
+      supportsRangeRequests: true,
+      contentHint: ContentHint.softwarePackage,
+      strategy: DownloadStrategy.redirectFollow,
+    ),
     'uptodown.com': const SiteProfile(
       domain: 'uptodown.com',
       type: SiteType.softwareRepo,
@@ -295,8 +312,20 @@ class SiteRegistry {
       displayName: 'Nyaa',
       contentHint: ContentHint.unknown,
     ),
+    'nyaa.land': const SiteProfile(
+      domain: 'nyaa.land',
+      type: SiteType.torrentSite,
+      displayName: 'Nyaa',
+      contentHint: ContentHint.unknown,
+    ),
     'yts.mx': const SiteProfile(
       domain: 'yts.mx',
+      type: SiteType.torrentSite,
+      displayName: 'YTS',
+      contentHint: ContentHint.videoFile,
+    ),
+    'yts.lt': const SiteProfile(
+      domain: 'yts.lt',
       type: SiteType.torrentSite,
       displayName: 'YTS',
       contentHint: ContentHint.videoFile,
@@ -386,7 +415,49 @@ class SiteRegistry {
         type: SiteType.fileHosting,
         displayName: 'AnonFiles'),
     'gofile.io': const SiteProfile(
-        domain: 'gofile.io', type: SiteType.fileHosting, displayName: 'GoFile'),
+      domain: 'gofile.io',
+      type: SiteType.fileHosting,
+      displayName: 'GoFile',
+      requiresCookies: true,
+      requiresReferer: true,
+      refererValue: 'https://gofile.io/',
+      supportsRangeRequests: true,
+      strategy: DownloadStrategy.browserRequired,
+    ),
+    'pixeldrain.com': const SiteProfile(
+      domain: 'pixeldrain.com',
+      type: SiteType.fileHosting,
+      displayName: 'Pixeldrain',
+      supportsRangeRequests: true,
+      strategy: DownloadStrategy.directHttp,
+    ),
+    'buzzheavier.com': const SiteProfile(
+      domain: 'buzzheavier.com',
+      type: SiteType.fileHosting,
+      displayName: 'Buzzheavier',
+      supportsRangeRequests: true,
+      strategy: DownloadStrategy.redirectFollow,
+    ),
+    'fuckingfast.co': const SiteProfile(
+      domain: 'fuckingfast.co',
+      type: SiteType.fileHosting,
+      displayName: 'FuckingFast',
+      supportsRangeRequests: true,
+      strategy: DownloadStrategy.redirectFollow,
+    ),
+    'datanodes.to': const SiteProfile(
+      domain: 'datanodes.to',
+      type: SiteType.fileHosting,
+      displayName: 'DataNodes',
+      requiresCookies: true,
+      strategy: DownloadStrategy.browserRequired,
+    ),
+    'multiup.io': const SiteProfile(
+      domain: 'multiup.io',
+      type: SiteType.fileHosting,
+      displayName: 'MultiUp',
+      strategy: DownloadStrategy.browserRequired,
+    ),
     'filebit.net': const SiteProfile(
         domain: 'filebit.net',
         type: SiteType.fileHosting,
@@ -473,6 +544,34 @@ class SiteRegistry {
         domain: 'thepiratebay.org',
         type: SiteType.torrentSite,
         displayName: 'The Pirate Bay'),
+    'apibay.org': const SiteProfile(
+        domain: 'apibay.org',
+        type: SiteType.torrentSite,
+        displayName: 'The Pirate Bay API'),
+    'ext.to': const SiteProfile(
+        domain: 'ext.to',
+        type: SiteType.torrentSite,
+        displayName: 'EXT Torrents'),
+    'knaben.org': const SiteProfile(
+        domain: 'knaben.org',
+        type: SiteType.torrentSite,
+        displayName: 'Knaben'),
+    'knaben.eu': const SiteProfile(
+        domain: 'knaben.eu',
+        type: SiteType.torrentSite,
+        displayName: 'Knaben'),
+    'sendfile.su': const SiteProfile(
+        domain: 'sendfile.su',
+        type: SiteType.torrentSite,
+        displayName: 'Sendfile'),
+    'rutor.info': const SiteProfile(
+        domain: 'rutor.info',
+        type: SiteType.torrentSite,
+        displayName: 'Rutor'),
+    'tapochek.net': const SiteProfile(
+        domain: 'tapochek.net',
+        type: SiteType.torrentSite,
+        displayName: 'Tapochek'),
     'limetorrents.info': const SiteProfile(
         domain: 'limetorrents.info',
         type: SiteType.torrentSite,
