@@ -975,8 +975,9 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                     );
                                                   }
 
-                                                  final isLive = _lruTabIds
-                                                      .contains(tab.id);
+                                                  final isLive = isActiveTab ||
+                                                      _lruTabIds
+                                                          .contains(tab.id);
                                                   if (!isLive ||
                                                       tab.isSuspended) {
                                                     if (!isActiveTab) {
@@ -987,85 +988,121 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                             .shrink(),
                                                       );
                                                     }
+                                                    // Active tab was suspended (e.g. after closing
+                                                    // another tab or session restore): auto-wake
+                                                    // immediately so it never stays frozen.
+                                                    WidgetsBinding.instance
+                                                        .addPostFrameCallback(
+                                                            (_) {
+                                                      if (mounted &&
+                                                          !tab.isDisposed &&
+                                                          tab.isSuspended) {
+                                                        _resumeTab(tab);
+                                                      }
+                                                    });
                                                     return KeyedSubtree(
                                                       key: ValueKey(
                                                           'tab_suspended_slot_${tab.id}'),
-                                                      child: SizedBox(
-                                                        width: double.infinity,
-                                                        height: double.infinity,
-                                                        child: Container(
-                                                          color: isDark
-                                                              ? AppTheme.surface
-                                                              : AppTheme
-                                                                  .lightSurface,
-                                                          child: Center(
-                                                            child: Column(
-                                                              mainAxisAlignment:
-                                                                  MainAxisAlignment
-                                                                      .center,
-                                                              children: [
-                                                                Icon(Icons.web,
-                                                                    size: 48,
-                                                                    color: (isDark
-                                                                            ? AppTheme
-                                                                                .neonBlue
-                                                                            : AppTheme
-                                                                                .lightNeonBlue)
-                                                                        .withValues(
-                                                                            alpha:
-                                                                                0.6)),
-                                                                const SizedBox(
-                                                                    height: 12),
-                                                                Text(
-                                                                  tab.title
-                                                                          .isNotEmpty
-                                                                      ? tab
-                                                                          .title
-                                                                      : 'Web Page',
-                                                                  style: TextStyle(
-                                                                      fontSize:
-                                                                          16,
-                                                                      fontWeight:
-                                                                          FontWeight
-                                                                              .w600,
-                                                                      color: AppTheme
-                                                                          .textPrimaryOf(
-                                                                              isDark)),
-                                                                  textAlign:
-                                                                      TextAlign
-                                                                          .center,
-                                                                ),
-                                                                if (tab.url
-                                                                    .isNotEmpty) ...[
+                                                      child: GestureDetector(
+                                                        behavior: HitTestBehavior
+                                                            .opaque,
+                                                        onTap: () =>
+                                                            _resumeTab(tab),
+                                                        child: SizedBox(
+                                                          width:
+                                                              double.infinity,
+                                                          height:
+                                                              double.infinity,
+                                                          child: Container(
+                                                            color: isDark
+                                                                ? AppTheme
+                                                                    .surface
+                                                                : AppTheme
+                                                                    .lightSurface,
+                                                            child: Center(
+                                                              child: Column(
+                                                                mainAxisAlignment:
+                                                                    MainAxisAlignment
+                                                                        .center,
+                                                                children: [
+                                                                  Icon(
+                                                                      Icons.web,
+                                                                      size: 48,
+                                                                      color: (isDark
+                                                                              ? AppTheme.neonBlue
+                                                                              : AppTheme.lightNeonBlue)
+                                                                          .withValues(
+                                                                              alpha: 0.6)),
                                                                   const SizedBox(
                                                                       height:
-                                                                          4),
+                                                                          12),
                                                                   Padding(
                                                                     padding: const EdgeInsets
                                                                         .symmetric(
                                                                         horizontal:
                                                                             24),
                                                                     child: Text(
-                                                                      tab.domain
+                                                                      tab.title
                                                                               .isNotEmpty
                                                                           ? tab
-                                                                              .domain
-                                                                          : tab
-                                                                              .url,
+                                                                              .title
+                                                                          : 'Web Page',
                                                                       style: TextStyle(
                                                                           fontSize:
-                                                                              12,
+                                                                              16,
+                                                                          fontWeight:
+                                                                              FontWeight.w600,
                                                                           color:
-                                                                              AppTheme.textSecondaryOf(isDark)),
-                                                                      maxLines:
-                                                                          1,
-                                                                      overflow:
-                                                                          TextOverflow
-                                                                              .ellipsis,
+                                                                              AppTheme.textPrimaryOf(isDark)),
+                                                                      textAlign:
+                                                                          TextAlign
+                                                                              .center,
+                                                                    ),
+                                                                  ),
+                                                                  if (tab.url
+                                                                      .isNotEmpty) ...[
+                                                                    const SizedBox(
+                                                                        height:
+                                                                            4),
+                                                                    Padding(
+                                                                      padding: const EdgeInsets
+                                                                          .symmetric(
+                                                                          horizontal:
+                                                                              24),
+                                                                      child:
+                                                                          Text(
+                                                                        tab.domain.isNotEmpty
+                                                                            ? tab.domain
+                                                                            : tab.url,
+                                                                        style: TextStyle(
+                                                                            fontSize: 12,
+                                                                            color: AppTheme.textSecondaryOf(isDark)),
+                                                                        maxLines:
+                                                                            1,
+                                                                        overflow:
+                                                                            TextOverflow.ellipsis,
+                                                                      ),
+                                                                    ),
+                                                                  ],
+                                                                  const SizedBox(
+                                                                      height:
+                                                                          16),
+                                                                  SizedBox(
+                                                                    width: 22,
+                                                                    height: 22,
+                                                                    child:
+                                                                        CircularProgressIndicator(
+                                                                      strokeWidth:
+                                                                          2.2,
+                                                                      color: isDark
+                                                                          ? AppTheme
+                                                                              .neonBlue
+                                                                          : AppTheme
+                                                                              .lightNeonBlue,
                                                                     ),
                                                                   ),
                                                                 ],
-                                                              ],
+                                                              ),
                                                             ),
                                                           ),
                                                         ),

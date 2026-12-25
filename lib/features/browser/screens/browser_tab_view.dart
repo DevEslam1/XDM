@@ -816,7 +816,6 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           }
                           widget.state._log
                               .info('[Browser] onDownloadStartRequest: $url');
-                          widget.state._markUrlAsDownloaded(url);
                           if (!tab.isDisposed) {
                             tab.isDownloading = true;
                           }
@@ -829,11 +828,22 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               url,
                               suggestedName:
                                   downloadStartRequest.suggestedFilename,
+                              downloadPageUrl:
+                                  tab.isHome ? null : tab.url,
+                              userAgent: downloadStartRequest.userAgent,
                               mimeType: downloadStartRequest.mimeType,
                               contentLength: downloadStartRequest.contentLength,
                               contentDisposition:
                                   downloadStartRequest.contentDisposition,
                             );
+                            if (result.status ==
+                                    InterceptDownloadStatus.queued ||
+                                result.status ==
+                                    InterceptDownloadStatus.resumed ||
+                                result.status ==
+                                    InterceptDownloadStatus.alreadyInProgress) {
+                              widget.state._markUrlAsDownloaded(url);
+                            }
                           } finally {
                             if (!tab.isDisposed) {
                               tab.isDownloading = false;

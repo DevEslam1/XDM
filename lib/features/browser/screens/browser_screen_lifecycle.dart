@@ -120,9 +120,15 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
   }
 
   void _onTabManagerChanged() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    _updateLruOrder();
+    if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
+      final active = _tabs[_currentTabIndex];
+      if (!active.isHome && !active.isDisposed && active.isSuspended) {
+        active.isSuspended = false;
+      }
     }
+    setState(() {});
   }
 
   @override

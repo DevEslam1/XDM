@@ -677,8 +677,11 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
 
   @override
   void _resumeTab(BrowserTab tab) {
-    if (!mounted || tab.isDisposed || !tab.isSuspended) return;
+    if (!mounted || tab.isDisposed) return;
+    final wasSuspended = tab.isSuspended;
     tab.isSuspended = false;
+    _updateLruOrder();
+    if (!wasSuspended && tab.controller != null) return;
     try {
       tab.pullToRefreshController ??= PullToRefreshController(
         settings: PullToRefreshSettings(color: AppTheme.neonBlue),
@@ -698,7 +701,9 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       }
     });
 
-    _safeReloadTab(tab);
+    if (tab.controller != null) {
+      _safeReloadTab(tab);
+    }
   }
 
   @override

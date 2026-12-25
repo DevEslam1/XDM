@@ -81,10 +81,7 @@ class _AdPatterns {
   };
 
   static const pathMarkers = <String>[
-    '/go/',
     '/redirect/',
-    '/dl/',
-    '/download/',
     '/continue/',
     '/proceed/',
     '/step/',

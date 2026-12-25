@@ -186,6 +186,12 @@ mixin _TabsMixin on _BrowserScreenStateBase {
         setState(() {
           _isRestoring = false;
           _updateLruOrder();
+          if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
+            final active = _tabs[_currentTabIndex];
+            if (!active.isHome && active.isSuspended) {
+              active.isSuspended = false;
+            }
+          }
         });
       } else {
         _isRestoring = false;
@@ -1719,6 +1725,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     );
   }
 
+  @override
   void _closeTabAtIndex(int index) {
     if (index < 0 || index >= _tabs.length) return;
 
@@ -1732,6 +1739,12 @@ mixin _TabsMixin on _BrowserScreenStateBase {
       // _currentTabIndex here — that would double-shift the index.
       _tabManager.closeTab(tab.id);
       _updateLruOrder();
+      if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
+        final nextActive = _tabs[_currentTabIndex];
+        if (!nextActive.isHome && nextActive.isSuspended) {
+          nextActive.isSuspended = false;
+        }
+      }
     });
     // Ensure address bars are visible after closing, especially the last tab.
     _showBarsNotifier.value = true;
@@ -1749,6 +1762,12 @@ mixin _TabsMixin on _BrowserScreenStateBase {
         _tabManager.closeTab(t.id);
       }
       _updateLruOrder();
+      if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
+        final nextActive = _tabs[_currentTabIndex];
+        if (!nextActive.isHome && nextActive.isSuspended) {
+          nextActive.isSuspended = false;
+        }
+      }
     });
   }
 

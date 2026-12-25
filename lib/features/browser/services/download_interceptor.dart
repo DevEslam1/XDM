@@ -193,8 +193,21 @@ class DownloadInterceptor {
   /// Returns true if [url] has a scheme supported by the download manager
   /// (`http`, `https`, `ftp`, `magnet`), rejecting `blob:`, `data:`, `intent:`,
   /// `javascript:`, `about:`, etc.
-  static bool isSupportedDownloadScheme(String url) {
+  /// Encodes raw spaces in HTTP(S)/FTP URLs (e.g. `CapCut v20.7.0 (Pro).apk`)
+  /// without double-encoding existing `%XX` sequences.
+  static String sanitizeDownloadUrl(String url) {
     final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('magnet:')) return trimmed;
+    if (trimmed.contains(' ')) {
+      return trimmed.replaceAll(' ', '%20');
+    }
+    return trimmed;
+  }
+
+  static bool isSupportedDownloadScheme(String url) {
+    final trimmed = sanitizeDownloadUrl(url);
     if (trimmed.isEmpty) return false;
     final lower = trimmed.toLowerCase();
     if (lower.startsWith('magnet:')) return true;
@@ -301,7 +314,7 @@ class DownloadInterceptor {
     String? referer,
     Duration timeout = const Duration(seconds: 2),
   }) async {
-    final trimmed = url.trim();
+    final trimmed = sanitizeDownloadUrl(url);
     final parsedUri = Uri.tryParse(trimmed);
     if (parsedUri == null ||
         !parsedUri.hasScheme ||
@@ -546,6 +559,7 @@ class DownloadInterceptor {
   Future<Map<String, String>> _buildRequestHeaders(
     String url, {
     String? referer,
+    String? userAgent,
     BrowserTab? tab,
   }) async {
     final headers = <String, String>{};
@@ -555,15 +569,25 @@ class DownloadInterceptor {
 
     if (referer != null && referer.isNotEmpty) {
       headers['Referer'] = referer;
+      final refUri = Uri.tryParse(referer);
+      if (refUri != null &&
+          (refUri.scheme == 'http' || refUri.scheme == 'https') &&
+          refUri.host.isNotEmpty) {
+        headers['Origin'] = refUri.origin;
+      }
     }
 
-    String ua = FingerprintManager.mobileUserAgent;
-    try {
-      final settings = await tab?.controller?.getSettings();
-      if (settings?.userAgent != null && settings!.userAgent!.isNotEmpty) {
-        ua = settings.userAgent!;
-      }
-    } catch (_) {}
+    String ua = (userAgent != null && userAgent.trim().isNotEmpty)
+        ? userAgent.trim()
+        : FingerprintManager.mobileUserAgent;
+    if (userAgent == null || userAgent.trim().isEmpty) {
+      try {
+        final settings = await tab?.controller?.getSettings();
+        if (settings?.userAgent != null && settings!.userAgent!.isNotEmpty) {
+          ua = settings.userAgent!;
+        }
+      } catch (_) {}
+    }
     headers['User-Agent'] = ua;
 
     if (isHttp) {
@@ -711,6 +735,7 @@ class DownloadInterceptor {
     String? suggestedName,
     String? type,
     String? downloadPageUrl,
+    String? userAgent,
     String? audioUrl,
     int? videoSize,
     int? audioSize,
@@ -718,7 +743,7 @@ class DownloadInterceptor {
     int? contentLength,
     String? contentDisposition,
   }) async {
-    final trimmedUrl = url.trim();
+    final trimmedUrl = sanitizeDownloadUrl(url);
     if (!isSupportedDownloadScheme(trimmedUrl)) {
       return const InterceptDownloadResult(
         InterceptDownloadStatus.failed,
@@ -830,6 +855,7 @@ class DownloadInterceptor {
       final customHeaders = await _buildRequestHeaders(
         trimmedUrl,
         referer: resolvedOriginUrl,
+        userAgent: userAgent,
         tab: activeTab,
       );
       await downloadProvider.addDownload(
