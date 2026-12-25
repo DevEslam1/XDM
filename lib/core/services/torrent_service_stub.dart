@@ -44,6 +44,8 @@ class TorrentService {
   static bool get perTorrentConnectionLimitSupported =>
       _capabilities.perTorrentConnectionLimit;
   static bool get moveStorageSupported => _capabilities.moveStorage;
+  static bool get perTorrentSpeedLimitsSupported =>
+      _capabilities.perTorrentSpeedLimits;
   static Future<bool> moveStorage(
     int torrentId,
     String newPath, {
@@ -107,6 +109,8 @@ class TorrentService {
   static void setFilePriorities(int id, List<int> priorities) {}
   static int getFileCount(int id) => 0;
   static void setUploadLimit(int bps) {}
+  static void setTorrentDownloadLimit(int torrentId, int bps) {}
+  static void setTorrentUploadLimit(int torrentId, int bps) {}
   static void setDownloadLimit(int bps) {}
   static List<TorrentFileItem> getFiles(int id) => [];
   static List<TorrentFileItem> getFilesCached(int id) => getFiles(id);

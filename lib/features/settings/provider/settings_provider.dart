@@ -141,6 +141,8 @@ class SettingsProvider extends ChangeNotifier
   static const _maxTotalConnectionsKey = 'maxTotalConnections';
   static const _adaptiveThreadsKey = 'adaptiveThreads';
   static const _autoVerifyChecksumKey = 'autoVerifyChecksum';
+  static const _autoMoveCompletedTorrentsKey = 'autoMoveCompletedTorrents';
+  static const _completedTorrentMovePathKey = 'completedTorrentMovePath';
   static const _maxTabsKey = 'maxTabs';
   static const _historyMaxEntriesKey = 'historyMaxEntries';
   static const _forceDarkModeKey = 'forceDarkMode';
@@ -551,6 +553,8 @@ class SettingsProvider extends ChangeNotifier
   int get maxTotalConnections => _maxTotalConnections;
   bool adaptiveThreads = false;
   bool autoVerifyChecksum = false;
+  bool autoMoveCompletedTorrents = false;
+  String completedTorrentMovePath = '';
   bool powerAwareIsolatePool = true;
   bool thermalThreadLimiting = true;
   bool jankAutoBatterySaver = false;
@@ -805,6 +809,10 @@ class SettingsProvider extends ChangeNotifier
       }
       adaptiveThreads = _prefs.getBool(_adaptiveThreadsKey) ?? false;
       autoVerifyChecksum = _prefs.getBool(_autoVerifyChecksumKey) ?? false;
+      autoMoveCompletedTorrents =
+          _prefs.getBool(_autoMoveCompletedTorrentsKey) ?? false;
+      completedTorrentMovePath =
+          _prefs.getString(_completedTorrentMovePathKey) ?? '';
       powerAwareIsolatePool = _prefs.getBool(_powerAwareIsolatePoolKey) ?? true;
       thermalThreadLimiting = _prefs.getBool(_thermalThreadLimitingKey) ?? true;
       jankAutoBatterySaver = _prefs.getBool(_jankAutoBatterySaverKey) ?? false;
@@ -959,6 +967,21 @@ class SettingsProvider extends ChangeNotifier
   Future<void> setAutoVerifyChecksum(bool value) async {
     autoVerifyChecksum = value;
     await _prefs.setBool(_autoVerifyChecksumKey, value);
+    notifyListeners();
+  }
+
+  Future<void> setAutoMoveCompletedTorrents(bool value) async {
+    autoMoveCompletedTorrents = value;
+    await _prefs.setBool(_autoMoveCompletedTorrentsKey, value);
+    notifyListeners();
+  }
+
+  Future<void> setCompletedTorrentMovePath(String value) async {
+    completedTorrentMovePath = value.trim();
+    await _prefs.setString(
+      _completedTorrentMovePathKey,
+      completedTorrentMovePath,
+    );
     notifyListeners();
   }
 
@@ -1497,6 +1520,8 @@ class SettingsProvider extends ChangeNotifier
       _textScaleFactorKey,
       _adaptiveThreadsKey,
       _autoVerifyChecksumKey,
+      _autoMoveCompletedTorrentsKey,
+      _completedTorrentMovePathKey,
       _powerAwareIsolatePoolKey,
       _thermalThreadLimitingKey,
       _jankAutoBatterySaverKey,
@@ -1620,6 +1645,8 @@ class SettingsProvider extends ChangeNotifier
     downloadStalledTimeoutMinutes = 5;
     adaptiveThreads = false;
     autoVerifyChecksum = false;
+    autoMoveCompletedTorrents = false;
+    completedTorrentMovePath = '';
     powerAwareIsolatePool = true;
     thermalThreadLimiting = true;
     jankAutoBatterySaver = false;
@@ -1732,6 +1759,14 @@ class SettingsProvider extends ChangeNotifier
         _downloadStalledTimeoutMinutesKey, downloadStalledTimeoutMinutes);
     await _prefs.setBool(_adaptiveThreadsKey, adaptiveThreads);
     await _prefs.setBool(_autoVerifyChecksumKey, autoVerifyChecksum);
+    await _prefs.setBool(
+      _autoMoveCompletedTorrentsKey,
+      autoMoveCompletedTorrents,
+    );
+    await _prefs.setString(
+      _completedTorrentMovePathKey,
+      completedTorrentMovePath,
+    );
     await _prefs.setBool(_powerAwareIsolatePoolKey, powerAwareIsolatePool);
     await _prefs.setBool(_thermalThreadLimitingKey, thermalThreadLimiting);
     await _prefs.setBool(_jankAutoBatterySaverKey, jankAutoBatterySaver);

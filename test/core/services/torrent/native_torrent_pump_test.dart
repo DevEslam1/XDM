@@ -140,6 +140,10 @@ class _Huge10kPumpBackend implements NativePumpSessionBackend {
 
   @override
   bool moveStorage(int id, String newPath, {int flags = 0}) => false;
+  @override
+  void setTorrentDownloadLimit(int id, int bps) {}
+  @override
+  void setTorrentUploadLimit(int id, int bps) {}
 
   @override
   void setFilePriorities(int id, List<int> priorities) {

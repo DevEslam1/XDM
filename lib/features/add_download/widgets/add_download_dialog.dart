@@ -12,6 +12,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/app_theme.dart';
 import '../../../core/di/injection.dart';
+import '../../../core/domain/batch_pattern_expander.dart';
+import '../../../core/domain/curl_parser.dart';
 import '../../../core/interfaces/i_download_engine.dart';
 import '../../../core/services/download_engine.dart';
 import '../../../core/services/permission_service.dart';
@@ -28,7 +30,7 @@ import '../../../shared/mixins/pausable_loop_animation.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
 import '../../../shared/widgets/stream_variant_selector.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
-import '../../downloads/models/download_task.dart';
+import '../../downloads/domain/duplicate_detector.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../widgets/media_quality_sheet.dart';
@@ -643,6 +645,47 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
     if (data?.text != null && data!.text!.isNotEmpty) {
       if (!mounted) return;
       final text = data.text!.trim();
+      if (CurlParser.looksLikeCurl(text)) {
+        final parsed = CurlParser.parse(text);
+        if (parsed != null) {
+          setState(() {
+            _urlController.text = parsed.url;
+            _urlController.selection = TextSelection.fromPosition(
+              TextPosition(offset: _urlController.text.length),
+            );
+            if (parsed.referer != null && parsed.referer!.isNotEmpty) {
+              _referrerController.text = parsed.referer!;
+            }
+            if (parsed.authUsername != null &&
+                parsed.authUsername!.isNotEmpty) {
+              _authUsernameController.text = parsed.authUsername!;
+              _authPasswordController.text = parsed.authPassword ?? '';
+            }
+            if (parsed.outputFileName != null &&
+                parsed.outputFileName!.isNotEmpty) {
+              _nameController.text = parsed.outputFileName!;
+              _userEditedName = true;
+            }
+            final extraHeaders = parsed.effectiveHeaders;
+            if (extraHeaders.isNotEmpty) {
+              for (final row in _customHeaderRows) {
+                row.dispose();
+              }
+              _customHeaderRows.clear();
+              extraHeaders.forEach((k, v) {
+                if (k.toLowerCase() == 'referer' &&
+                    _referrerController.text.isNotEmpty) {
+                  return;
+                }
+                _customHeaderRows.add(_CustomHeaderRow(key: k, value: v));
+              });
+              _showAdvanced = true;
+            }
+          });
+          _resolveLinkMetadata();
+          return;
+        }
+      }
       _urlController.text = text;
       _urlController.selection = TextSelection.fromPosition(
         TextPosition(offset: _urlController.text.length),
@@ -1019,11 +1062,12 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
       final provider = context.read<DownloadProvider>();
       final redClr = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
       final blueClr = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
-      final urls = _urlController.text
-          .split(RegExp(r'[\r\n]+'))
-          .map((l) => l.trim())
-          .where((l) => l.isNotEmpty)
-          .toList();
+      final rawInput = _urlController.text.trim();
+      final urls = (rawInput.contains('\n') ||
+              rawInput.contains('\r') ||
+              BatchPatternExpander.hasPattern(rawInput))
+          ? BatchPatternExpander.parseUrlList(rawInput)
+          : (rawInput.isEmpty ? <String>[] : <String>[rawInput]);
       if (urls.length > 1) {
         var addedCount = 0;
         var duplicateCount = 0;
@@ -1243,22 +1287,13 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
           ? safeFileName(fullEnteredName)
           : fileNameFromUrl(singleUrl);
       final int finalSize = _isMetadataResolved ? _resolvedFileSize : 0;
-      DownloadTask? duplicateTask;
       final trimmedUrl = singleUrl.trim();
-      for (final task in provider.tasks) {
-        final normalizedTaskUrl =
-            task.url.trim().toLowerCase().replaceAll(RegExp(r'/+$'), '');
-        final normalizedNewUrl =
-            trimmedUrl.toLowerCase().replaceAll(RegExp(r'/+$'), '');
-        final isSameUrl = normalizedTaskUrl == normalizedNewUrl;
-        final isSameNameAndSize = finalSize > 0 &&
-            task.fileName.toLowerCase() == finalFileName.toLowerCase() &&
-            task.fileSize == finalSize;
-        if (isSameUrl || isSameNameAndSize) {
-          duplicateTask = task;
-          break;
-        }
-      }
+      final duplicateTask = DuplicateDetector.findDuplicate(
+        existingTasks: provider.tasks,
+        url: trimmedUrl,
+        fileName: finalFileName,
+        fileSize: finalSize,
+      )?.existingTask;
       if (duplicateTask != null) {
         await showDialog(
           context: context,
@@ -1309,7 +1344,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                     Navigator.pop(dialogContext);
                     try {
                       await provider.updateTaskUrlAndResume(
-                        duplicateTask!.id,
+                        duplicateTask.id,
                         singleUrl,
                       );
                       if (!mounted) return;
@@ -1410,7 +1445,7 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                     Navigator.pop(dialogContext);
                     try {
                       await provider.startOverTask(
-                          duplicateTask!.id, singleUrl);
+                          duplicateTask.id, singleUrl);
                       if (!mounted) return;
                       if (!context.mounted) return;
                       ThemedSnackbar.show(

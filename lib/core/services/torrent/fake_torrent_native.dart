@@ -536,6 +536,19 @@ class FakeTorrentNative implements ITorrentNative {
   @override
   void setUploadLimit(int bps) {}
 
+  final Map<int, int> torrentDownloadLimits = {};
+  final Map<int, int> torrentUploadLimits = {};
+
+  @override
+  void setTorrentDownloadLimit(int id, int bps) {
+    torrentDownloadLimits[id] = bps < 0 ? 0 : bps;
+  }
+
+  @override
+  void setTorrentUploadLimit(int id, int bps) {
+    torrentUploadLimits[id] = bps < 0 ? 0 : bps;
+  }
+
   /// Captures the most recent [NativeBtConfig] handed to [configureSession] so
   /// tests can assert the SettingsProvider → session-settings → native wiring.
   NativeBtConfig? lastConfig;

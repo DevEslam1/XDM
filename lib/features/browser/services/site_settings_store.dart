@@ -231,4 +231,39 @@ class SiteSettingsStore {
   void clearCache() {
     _cache = null;
   }
+
+  /// Exports all site settings as a JSON-serializable map for backup/restore.
+  Future<Map<String, dynamic>> exportAll() async {
+    return _lock.synchronized(() async {
+      final map = await _loadUnlocked();
+      return {
+        for (final entry in map.entries) entry.key: entry.value.toJson(),
+      };
+    });
+  }
+
+  /// Imports site settings from a backup map.
+  Future<void> importAll(
+    Map<String, dynamic> data, {
+    bool replaceExisting = false,
+  }) async {
+    await _lock.synchronized(() async {
+      final map =
+          replaceExisting ? <String, SiteSettings>{} : await _loadUnlocked();
+      for (final entry in data.entries) {
+        final normKey = normalizeHost(entry.key);
+        if (normKey.isNotEmpty && entry.value is Map) {
+          map[normKey] = SiteSettings.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+        }
+      }
+      _cache = map;
+      final prefs = await SharedPreferences.getInstance();
+      final payload = <String, dynamic>{
+        for (final entry in map.entries) entry.key: entry.value.toJson(),
+      };
+      await prefs.setString(_storeKey, jsonEncode(payload));
+    });
+  }
 }

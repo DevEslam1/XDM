@@ -587,6 +587,20 @@ class LibtorrentNativeImpl implements ITorrentNative {
   }
 
   @override
+  void setTorrentDownloadLimit(int id, int bps) {
+    if (!isInitialized || !_activeExternalIds.contains(id)) return;
+    final safeBps = bps < 0 ? 0 : bps;
+    _pump.send('setTorrentDownloadLimit', id: id, payload: {'bps': safeBps});
+  }
+
+  @override
+  void setTorrentUploadLimit(int id, int bps) {
+    if (!isInitialized || !_activeExternalIds.contains(id)) return;
+    final safeBps = bps < 0 ? 0 : bps;
+    _pump.send('setTorrentUploadLimit', id: id, payload: {'bps': safeBps});
+  }
+
+  @override
   void configureSession(NativeBtConfig config) {
     _currentConfig = config;
     if (!isInitialized) return;

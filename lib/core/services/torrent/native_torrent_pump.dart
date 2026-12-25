@@ -139,6 +139,8 @@ abstract class NativePumpSessionBackend {
   void resumeTorrent(int id);
   void recheckTorrent(int id);
   bool moveStorage(int id, String newPath, {int flags = 0}) => false;
+  void setTorrentDownloadLimit(int id, int bps) {}
+  void setTorrentUploadLimit(int id, int bps) {}
 
   void setFilePriorities(int id, List<int> priorities);
   void addTracker(int id, String trackerUrl, int tier);
@@ -770,6 +772,24 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
   }
 
   @override
+  void setTorrentDownloadLimit(int id, int bps) {
+    final handle = _handlesByExternalId[id];
+    if (handle == null) return;
+    try {
+      handle.setDownloadLimit(bps < 0 ? 0 : bps);
+    } catch (_) {}
+  }
+
+  @override
+  void setTorrentUploadLimit(int id, int bps) {
+    final handle = _handlesByExternalId[id];
+    if (handle == null) return;
+    try {
+      handle.setUploadLimit(bps < 0 ? 0 : bps);
+    } catch (_) {}
+  }
+
+  @override
   void setFilePriorities(int id, List<int> priorities) {
     final handle = _handlesByExternalId[id];
     if (handle == null) return;
@@ -1116,6 +1136,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
                 name: _basename(entry.path),
                 path: entry.path,
                 size: entry.size,
+                offset: entry.offset,
                 isStreamable: _isStreamablePath(entry.path),
               ),
             )
@@ -1266,6 +1287,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         numComplete: st.numComplete >= 0 ? st.numComplete : null,
         numIncomplete: st.numIncomplete >= 0 ? st.numIncomplete : null,
         numPieces: numPieces,
+        pieceLength: hasMetadata ? handle.pieceLength : 0,
         piecesDone: piecesDone,
         pieces: pieces,
         isPaused: isPaused,

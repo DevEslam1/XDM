@@ -102,6 +102,7 @@ class NativeTorrentStatus {
   final int? numComplete;
   final int? numIncomplete;
   final int numPieces;
+  final int pieceLength;
   final int piecesDone;
   final List<bool> pieces;
   final bool isPaused;
@@ -139,6 +140,7 @@ class NativeTorrentStatus {
     this.numComplete,
     this.numIncomplete,
     this.numPieces = 0,
+    this.pieceLength = 0,
     this.piecesDone = 0,
     this.pieces = const [],
     required this.isPaused,
@@ -176,6 +178,7 @@ class NativeTorrentStatus {
     int? numComplete,
     int? numIncomplete,
     int? numPieces,
+    int? pieceLength,
     int? piecesDone,
     List<bool>? pieces,
     bool? isPaused,
@@ -210,6 +213,7 @@ class NativeTorrentStatus {
         numComplete: numComplete ?? this.numComplete,
         numIncomplete: numIncomplete ?? this.numIncomplete,
         numPieces: numPieces ?? this.numPieces,
+        pieceLength: pieceLength ?? this.pieceLength,
         piecesDone: piecesDone ?? this.piecesDone,
         pieces: pieces ?? this.pieces,
         isPaused: isPaused ?? this.isPaused,
@@ -233,6 +237,7 @@ class NativeFileInfo {
   final String name;
   final String path;
   final int size;
+  final int offset;
   final bool isStreamable;
 
   const NativeFileInfo({
@@ -240,6 +245,7 @@ class NativeFileInfo {
     required this.name,
     required this.path,
     required this.size,
+    this.offset = 0,
     required this.isStreamable,
   });
 }
@@ -451,6 +457,9 @@ class TorrentNativeCapabilities {
   /// Live storage relocation (`torrent_move_storage`); available on 2.0.11+.
   final bool moveStorage;
 
+  /// Per-torrent download/upload rate limits; available on 2.0.11+.
+  final bool perTorrentSpeedLimits;
+
   const TorrentNativeCapabilities({
     this.fileProgress = false,
     this.filePriorities = false,
@@ -472,6 +481,7 @@ class TorrentNativeCapabilities {
     this.anonymousMode = false,
     this.perTorrentConnectionLimit = false,
     this.moveStorage = false,
+    this.perTorrentSpeedLimits = false,
   });
 
   /// Capabilities of the pinned `libtorrent_flutter` 1.9.2 bridge.
@@ -515,7 +525,8 @@ class TorrentNativeCapabilities {
         natPmp = false,
         anonymousMode = false,
         perTorrentConnectionLimit = false,
-        moveStorage = false;
+        moveStorage = false,
+        perTorrentSpeedLimits = false;
 
   const TorrentNativeCapabilities._v2011()
       : fileProgress = true,
@@ -537,7 +548,8 @@ class TorrentNativeCapabilities {
         natPmp = true,
         anonymousMode = true,
         perTorrentConnectionLimit = true,
-        moveStorage = true;
+        moveStorage = true,
+        perTorrentSpeedLimits = true;
 
   const TorrentNativeCapabilities._all()
       : fileProgress = true,
@@ -559,7 +571,8 @@ class TorrentNativeCapabilities {
         natPmp = true,
         anonymousMode = true,
         perTorrentConnectionLimit = true,
-        moveStorage = true;
+        moveStorage = true,
+        perTorrentSpeedLimits = true;
 }
 
 /// Abstract contract for typed native BitTorrent engine interactions.
@@ -634,6 +647,8 @@ abstract class ITorrentNative {
 
   void setDownloadLimit(int bps);
   void setUploadLimit(int bps);
+  void setTorrentDownloadLimit(int id, int bps) {}
+  void setTorrentUploadLimit(int id, int bps) {}
 
   void configureSession(NativeBtConfig config);
   NativeBtConfig getDefaultConfig();

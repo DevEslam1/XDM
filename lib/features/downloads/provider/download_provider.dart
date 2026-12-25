@@ -13,6 +13,7 @@ import '../../../core/interfaces/i_download_engine.dart';
 import '../../../core/interfaces/i_torrent_native.dart' show TorrentMoveStorageFlags;
 import '../../../core/services/database_service.dart';
 import '../../../core/services/diagnostic_service.dart';
+import '../../../core/services/domain_rule_store.dart';
 import '../../../core/services/download_engine.dart' hide DownloadCommand;
 import '../../../core/services/download_journal.dart';
 import '../../../core/services/download_metrics.dart';
@@ -1563,13 +1564,23 @@ class DownloadProvider extends ChangeNotifier
     String? authUsername,
     String? authPassword,
     Map<String, String>? customHeaders,
+    int? speedLimitKbps,
   }) async {
+    DomainRule? domainRule;
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      try {
+        domainRule = await DomainRuleStore().matchRule(url);
+      } catch (_) {}
+    }
+
     var effectiveSavePath = (savePath != null && savePath.isNotEmpty)
         ? savePath
-        : (_settingsProvider.customDownloadPath != null &&
-                _settingsProvider.customDownloadPath!.isNotEmpty)
-            ? _settingsProvider.customDownloadPath!
-            : '';
+        : (domainRule?.savePath != null && domainRule!.savePath!.isNotEmpty)
+            ? domainRule.savePath!
+            : (_settingsProvider.customDownloadPath != null &&
+                    _settingsProvider.customDownloadPath!.isNotEmpty)
+                ? _settingsProvider.customDownloadPath!
+                : '';
     if (effectiveSavePath.isEmpty) {
       effectiveSavePath = await _permissionService.defaultDownloadDirectory();
     }
@@ -1586,7 +1597,15 @@ class DownloadProvider extends ChangeNotifier
       counter++;
     }
 
-    final threads = threadCount ?? _settingsProvider.defaultThreadCount;
+    final threads = threadCount ??
+        domainRule?.threadCount ??
+        _settingsProvider.defaultThreadCount;
+    final effectiveSpeedLimitKbps =
+        speedLimitKbps ?? domainRule?.speedLimitKbps;
+    final mergedCustomHeaders = <String, String>{
+      if (domainRule != null) ...domainRule.customHeaders,
+      if (customHeaders != null) ...customHeaders,
+    };
     String newTaskId = customId ?? const Uuid().v4();
     while (_tasks.any((t) => t.id == newTaskId) ||
         _reservedTaskIds.contains(newTaskId)) {
@@ -1599,7 +1618,7 @@ class DownloadProvider extends ChangeNotifier
       url: url,
       fileSize: size ?? 0,
       downloadedBytes: 0,
-      category: category ?? 'Other',
+      category: category ?? domainRule?.category ?? 'Other',
       status:
           scheduledAt != null ? DownloadStatus.paused : DownloadStatus.queued,
       savePath: effectiveSavePath,
@@ -1626,7 +1645,9 @@ class DownloadProvider extends ChangeNotifier
       contentHint: contentHint,
       authUsername: authUsername,
       authPassword: authPassword,
-      customHeaders: customHeaders,
+      customHeaders:
+          mergedCustomHeaders.isEmpty ? null : mergedCustomHeaders,
+      speedLimitKbps: effectiveSpeedLimitKbps ?? 0,
       pausedByUser: false,
     );
     await _setTask(task);

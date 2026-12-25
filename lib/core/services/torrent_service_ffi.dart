@@ -127,6 +127,8 @@ class TorrentService {
   static bool get perTorrentConnectionLimitSupported =>
       _native.capabilities.perTorrentConnectionLimit;
   static bool get moveStorageSupported => _native.capabilities.moveStorage;
+  static bool get perTorrentSpeedLimitsSupported =>
+      _native.capabilities.perTorrentSpeedLimits;
 
   static Future<void> forceStopTorrent(int id) async {
     await _torrentLock.synchronized(() async {
@@ -975,6 +977,32 @@ class TorrentService {
       _native.setUploadLimit(bps);
     } catch (e) {
       _log.warning('setUploadLimit failed: $e');
+    }
+  }
+
+  /// Sets a per-torrent download rate cap in bytes/second (`0` = unlimited).
+  static void setTorrentDownloadLimit(int torrentId, int bytesPerSecond) {
+    if (!isInitialized || !perTorrentSpeedLimitsSupported) return;
+    try {
+      _native.setTorrentDownloadLimit(
+        torrentId,
+        bytesPerSecond < 0 ? 0 : bytesPerSecond,
+      );
+    } catch (e) {
+      _log.warning('setTorrentDownloadLimit failed for $torrentId: $e');
+    }
+  }
+
+  /// Sets a per-torrent upload rate cap in bytes/second (`0` = unlimited).
+  static void setTorrentUploadLimit(int torrentId, int bytesPerSecond) {
+    if (!isInitialized || !perTorrentSpeedLimitsSupported) return;
+    try {
+      _native.setTorrentUploadLimit(
+        torrentId,
+        bytesPerSecond < 0 ? 0 : bytesPerSecond,
+      );
+    } catch (e) {
+      _log.warning('setTorrentUploadLimit failed for $torrentId: $e');
     }
   }
 

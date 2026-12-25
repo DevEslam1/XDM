@@ -21,6 +21,7 @@ import '../../../core/services/background_service.dart';
 import '../../../core/services/checksum_service.dart';
 import '../../../core/services/database_service.dart';
 import '../../../core/services/diagnostic_service.dart';
+import '../../../core/services/domain_rule_store.dart';
 import '../../../core/services/download_engine.dart';
 import '../../../core/services/download_journal.dart';
 import '../../../core/services/download_metrics.dart';
@@ -31,6 +32,7 @@ import '../../../core/services/expired_url_refresher.dart';
 import '../../../core/services/ffmpeg_mux_service.dart';
 import '../../../core/services/permission_service.dart';
 import '../../../core/services/positional_file_writer.dart';
+import '../../../core/services/post_download_processor.dart';
 import '../../../core/services/power_monitor.dart';
 import '../../../core/services/site_intelligence/site_intelligence_service.dart';
 import '../../../core/services/torrent_resume_store.dart';
@@ -1669,6 +1671,29 @@ class DownloadOrchestrator {
     }
 
     final now = DateTime.now();
+    // Auto-Move completed torrent storage BEFORE removing the native handle.
+    if (current.isTorrent &&
+        _host.providerSettingsProvider.autoMoveCompletedTorrents) {
+      final moveDest =
+          _host.providerSettingsProvider.completedTorrentMovePath.trim();
+      final tid = _host.providerTorrentIds[current.id];
+      if (tid != null &&
+          moveDest.isNotEmpty &&
+          p.canonicalize(moveDest) != p.canonicalize(current.savePath)) {
+        try {
+          final moved = await TorrentService.moveStorageAndWait(tid, moveDest);
+          if (moved) {
+            current = current.copyWith(
+              savePath: moveDest,
+              localFilePath: p.join(moveDest, current.fileName),
+            );
+          }
+        } catch (e) {
+          debugPrint('[DMX] Auto-move completed torrent failed: $e');
+        }
+      }
+    }
+
     final isSeedingTorrent = current.isTorrent && current.seedingEnabled;
     if (!isSeedingTorrent && current.isTorrent) {
       final tid = _host.providerTorrentIds[current.id];
@@ -1922,6 +1947,27 @@ class DownloadOrchestrator {
     SiteIntelligenceService().recordOutcome(current.url, true);
 
     XdmAnnouncer.announce('${current.fileName} download complete');
+
+    // Auto-unarchive completed archives when matching per-domain rule enables it.
+    if (!current.isTorrent &&
+        PostDownloadProcessor.isSupportedArchive(current.localFilePath)) {
+      try {
+        final rule = await DomainRuleStore().matchRule(current.url);
+        if (rule != null && rule.autoUnarchive) {
+          final extractResult = await PostDownloadProcessor.extractArchive(
+            current.localFilePath,
+            deleteArchiveOnSuccess: rule.deleteArchiveAfterExtract,
+          );
+          if (extractResult.error != null) {
+            debugPrint(
+              '[PostDownloadProcessor] Auto-unarchive failed for ${current.fileName}: ${extractResult.error}',
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('[PostDownloadProcessor] Auto-unarchive error: $e');
+      }
+    }
 
     final finalPath = p.join(current.savePath, current.fileName);
     if (Platform.isAndroid && finalPath.isNotEmpty) {

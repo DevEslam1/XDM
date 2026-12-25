@@ -19,6 +19,12 @@ class RemoteApiService {
   static String? _bearerToken;
   static String? _cachedTokenFilePath;
 
+  /// Currently bound loopback port, or `0` if not running.
+  static int get activePort => _server?.port ?? 0;
+
+  /// Currently active bearer token, or `null` if not running.
+  static String? get activeToken => _bearerToken;
+
   static const _tokenFileName = '.xdm_remote_token';
   // FIX-7.3: Rate limiting state. Timestamps are appended in non-decreasing
   // order, so a Queue lets us drop expired entries from the front in O(k)
@@ -107,6 +113,7 @@ class RemoteApiService {
     required Future<void> Function(String id) pauseTask,
     required Future<void> Function(String id) resumeTask,
     required Future<void> Function(String id) deleteTask,
+    Future<String> Function(String url, {String? fileName})? addTask,
   }) async {
     if (!enabled) {
       LoggingService.logger('RemoteApiService')
@@ -208,6 +215,22 @@ class RemoteApiService {
             return;
           }
 
+          // Embedded Web UI Dashboard — served without auth; token is entered
+          // client-side and sent as Authorization: Bearer on /api/* calls.
+          if ((path == '/' || path == '/index.html') && method == 'GET') {
+            request.response.headers.contentType = ContentType.html;
+            request.response.headers.set(
+              'Content-Security-Policy',
+              "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+            );
+            request.response.headers.set('X-Frame-Options', 'DENY');
+            request.response.headers.set('X-Content-Type-Options', 'nosniff');
+            request.response.headers.set('Cache-Control', 'no-store');
+            request.response.write(_dashboardHtml);
+            await request.response.close();
+            return;
+          }
+
           // Health check — always allowed without auth
           if (path == '/api/health' && method == 'GET') {
             request.response.write(jsonEncode({'ok': true}));
@@ -245,6 +268,49 @@ class RemoteApiService {
             if (path == '/api/tasks' && method == 'GET') {
               final tasks = await getTasks();
               request.response.write(jsonEncode(tasks));
+            } else if (path == '/api/tasks' && method == 'POST') {
+              if (addTask == null) {
+                request.response.statusCode = 501;
+                request.response.write(
+                  jsonEncode({'error': 'Task creation not configured'}),
+                );
+              } else {
+                final rawBody = await _readBoundedBody(request);
+                if (rawBody == null) {
+                  request.response.statusCode = 413;
+                  request.response.write(
+                    jsonEncode({'error': 'Payload Too Large'}),
+                  );
+                } else {
+                  try {
+                    final body = jsonDecode(rawBody);
+                    if (body is! Map<String, dynamic>) {
+                      request.response.statusCode = 400;
+                      request.response.write(
+                        jsonEncode({'error': 'Expected JSON object'}),
+                      );
+                    } else {
+                      final url = (body['url'] as String? ?? '').trim();
+                      final fileName = (body['fileName'] as String?)?.trim();
+                      if (!_isValidRemoteUrl(url)) {
+                        request.response.statusCode = 400;
+                        request.response.write(
+                          jsonEncode({'error': 'Invalid or unsupported URL'}),
+                        );
+                      } else {
+                        final id = await addTask(url, fileName: fileName);
+                        request.response.statusCode = 201;
+                        request.response.write(jsonEncode({'ok': true, 'id': id}));
+                      }
+                    }
+                  } catch (_) {
+                    request.response.statusCode = 400;
+                    request.response.write(
+                      jsonEncode({'error': 'Malformed JSON body'}),
+                    );
+                  }
+                }
+              }
             } else if (path.startsWith('/api/tasks/') &&
                 path.endsWith('/pause') &&
                 method == 'POST') {
@@ -423,4 +489,102 @@ class RemoteApiService {
     _server = null;
     _bearerToken = null;
   }
+
+  static Future<String?> _readBoundedBody(HttpRequest request) async {
+    final chunks = <int>[];
+    await for (final chunk in request) {
+      chunks.addAll(chunk);
+      if (chunks.length > _maxRequestSize) {
+        return null;
+      }
+    }
+    return utf8.decode(chunks);
+  }
+
+  static bool _isValidRemoteUrl(String url) {
+    if (url.isEmpty || url.length > 8192) return false;
+    final lower = url.toLowerCase();
+    if (lower.startsWith('magnet:?')) return true;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    final scheme = uri.scheme.toLowerCase();
+    return (scheme == 'http' || scheme == 'https') && uri.host.isNotEmpty;
+  }
+
+  static const String _dashboardHtml = r'''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XDM Remote Dashboard</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--err:#f85149}
+*{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--fg);padding:20px;max-width:960px;margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+h1{margin:0;font-size:1.3rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+input{flex:1;min-width:200px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:.95rem}
+button{background:var(--accent);color:#0d1117;border:none;border-radius:8px;padding:10px 14px;font-weight:600;cursor:pointer}
+button.sec{background:#21262d;color:var(--fg);border:1px solid var(--border)}
+button.danger{background:var(--err);color:#fff}
+.task{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
+.task:last-child{border-bottom:none}
+.meta{font-size:.85rem;color:var(--muted);margin-top:4px}
+.bar{height:6px;background:#21262d;border-radius:999px;overflow:hidden;margin-top:6px;width:240px;max-width:100%}
+.bar>div{height:100%;background:var(--ok)}
+.status{font-size:.85rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><h1>XDM Remote Control</h1><span id="conn" class="status">Disconnected</span></header>
+<div class="card">
+  <div class="row">
+    <input id="tok" type="password" placeholder="Bearer Token (from .xdm_remote_token)">
+    <button onclick="saveTok()">Connect</button>
+  </div>
+</div>
+<div class="card">
+  <div class="row">
+    <input id="url" type="url" placeholder="https://... or magnet:?xt=...">
+    <button onclick="addTask()">Add Download</button>
+  </div>
+</div>
+<div class="card"><div id="list" class="status">Enter token to view tasks.</div></div>
+<script>
+const S=sessionStorage;
+const tokEl=document.getElementById('tok');
+tokEl.value=S.getItem('xdm_tok')||'';
+function hdr(){return {'Authorization':'Bearer '+(S.getItem('xdm_tok')||''),'Content-Type':'application/json'};}
+function saveTok(){S.setItem('xdm_tok',tokEl.value.trim());refresh();}
+async function addTask(){
+  const u=document.getElementById('url').value.trim();
+  if(!u)return;
+  const r=await fetch('/api/tasks',{method:'POST',headers:hdr(),body:JSON.stringify({url:u})});
+  if(r.ok){document.getElementById('url').value='';refresh();}
+}
+async function act(id,op,m){await fetch('/api/tasks/'+encodeURIComponent(id)+'/'+op,{method:m,headers:hdr()});refresh();}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+async function refresh(){
+  if(document.hidden||!S.getItem('xdm_tok'))return;
+  try{
+    const r=await fetch('/api/tasks',{headers:hdr()});
+    if(!r.ok){document.getElementById('conn').textContent='Auth error ('+r.status+')';return;}
+    document.getElementById('conn').textContent='Connected';
+    const tasks=await r.json();
+    const el=document.getElementById('list');
+    if(!tasks.length){el.innerHTML='<div class="status">No downloads yet.</div>';return;}
+    el.innerHTML=tasks.map(t=>{
+      const pct=t.fileSize>0?Math.min(100,Math.round((t.downloadedBytes||0)*100/t.fileSize)):0;
+      return '<div class="task"><div><strong>'+esc(t.fileName||t.id)+'</strong><div class="meta">'+esc(t.status)+' · '+pct+'%</div><div class="bar"><div style="width:'+pct+'%"></div></div></div><div class="row"><button class="sec" onclick="act(\''+esc(t.id)+'\',\'pause\',\'POST\')">Pause</button><button class="sec" onclick="act(\''+esc(t.id)+'\',\'resume\',\'POST\')">Resume</button><button class="danger" onclick="act(\''+esc(t.id)+'\',\'delete\',\'DELETE\')">Delete</button></div></div>';
+    }).join('');
+  }catch(_){document.getElementById('conn').textContent='Offline';}
+}
+setInterval(refresh,2500);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+if(S.getItem('xdm_tok'))refresh();
+</script>
+</body>
+</html>''';
 }
