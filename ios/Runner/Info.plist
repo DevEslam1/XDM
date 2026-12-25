@@ -148,15 +148,6 @@
 		<true/>
 		<key>NSExceptionDomains</key>
 		<dict>
-			<key>xdm-backend-10763667121.europe-west1.run.app</key>
-			<dict>
-				<key>NSExceptionRequiresForwardSecrecy</key>
-				<true/>
-				<key>NSExceptionMinimumTLSVersion</key>
-				<string>TLSv1.2</string>
-				<key>NSRequiresCertificateTransparency</key>
-				<false/>
-			</dict>
 		</dict>
 	<key>NSUserActivityTypes</key>
 	<array>

@@ -19,7 +19,7 @@ void main() {
       _secureStorageChannel,
       (call) async {
         if (call.method == 'read' &&
-            call.arguments['key'] == 'backend_token') {
+            call.arguments['key'] == 'xdm_proxy_password') {
           throw PlatformException(code: 'storage_failure');
         }
         return null;

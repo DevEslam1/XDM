@@ -1,8 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
 
-import 'package:dmx/core/services/backend_health_service.dart';
-import 'package:dmx/core/services/xdm_backend_client.dart';
 import 'package:dmx/core/services/youtube_service.dart';
 import 'package:dmx/features/add_download/widgets/youtube_playlist_sheet.dart';
 import 'package:dmx/features/downloads/provider/download_provider.dart';
@@ -11,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../helpers/fake_http_overrides.dart';
 import '../../../helpers/test_helpers.dart';
 
 Map<String, dynamic> _playlistBody({bool hasMore = false}) => {
@@ -61,9 +56,8 @@ Future<DownloadProvider> _pumpLoadedSheet(
   WidgetTester tester, {
   bool hasMore = false,
 }) async {
-  HttpOverrides.global = FakeHttpOverrides(
-    utf8.encode(jsonEncode(_playlistBody(hasMore: hasMore))),
-  );
+  YoutubeService.mockNewPipePlaylist = (_, {pageToken}) async =>
+      _playlistBody(hasMore: hasMore);
   final provider = createMockDownloadProvider();
 
   await tester.pumpWidget(createTestApp(
@@ -94,7 +88,7 @@ Future<void> _pumpSheetWithBody(
   WidgetTester tester,
   Map<String, dynamic> body,
 ) async {
-  HttpOverrides.global = FakeHttpOverrides(utf8.encode(jsonEncode(body)));
+  YoutubeService.mockNewPipePlaylist = (_, {pageToken}) async => body;
   await tester.pumpWidget(createTestApp(
     child: Builder(builder: (context) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -130,17 +124,13 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     settings = SettingsProvider.instance;
     await settings.load();
-    await settings.setUseRemoteBackend(true);
-    await settings.setSendBrowserCookiesToBackend(false);
-    await XdmBackendClient.setApiKey('test-key');
-    BackendHealthService.instance.resetCooldowns();
     YoutubeService.resetClientCooldowns();
-    await settings.setBackendUrl('http://127.0.0.1:9000');
+    YoutubeService.mockNewPipePlaylist = null;
     settings.customDownloadPath = '/tmp/dmx-playlist';
   });
 
   tearDown(() {
-    HttpOverrides.global = null;
+    YoutubeService.mockNewPipePlaylist = null;
   });
 
   group('YoutubePlaylistSheet loaded', () {
@@ -158,9 +148,16 @@ void main() {
       expect(find.textContaining('3 videos'), findsOneWidget);
     });
 
-    testWidgets('select all then deselect all toggles the CTA', (tester) async {
+    testWidgets('deselect all then select all toggles the CTA', (tester) async {
       _big(tester);
       await _pumpLoadedSheet(tester);
+      _drain(tester);
+
+      expect(find.text('DOWNLOAD 3 VIDEOS'), findsOneWidget);
+      expect(find.text('DESELECT ALL'), findsOneWidget);
+
+      await tester.tap(find.text('DESELECT ALL'));
+      await tester.pump(const Duration(milliseconds: 250));
       _drain(tester);
 
       expect(find.text('DOWNLOAD 0 VIDEOS'), findsOneWidget);
@@ -174,13 +171,6 @@ void main() {
       _drain(tester);
 
       expect(find.text('DOWNLOAD 3 VIDEOS'), findsOneWidget);
-      expect(find.text('DESELECT ALL'), findsOneWidget);
-
-      await tester.tap(find.text('DESELECT ALL'));
-      await tester.pump(const Duration(milliseconds: 250));
-      _drain(tester);
-
-      expect(find.text('DOWNLOAD 0 VIDEOS'), findsOneWidget);
     });
 
     testWidgets('search field shows a clear control and filters via refresh',
@@ -199,7 +189,7 @@ void main() {
 
       // Toggling selection marks the filter cache dirty, re-running the
       // search-aware filter branch.
-      await tester.tap(find.text('SELECT ALL'));
+      await tester.tap(find.text('DESELECT ALL'));
       await tester.pump(const Duration(milliseconds: 300));
       _drain(tester);
 
@@ -241,6 +231,12 @@ void main() {
     testWidgets('selecting videos enables the download CTA', (tester) async {
       _big(tester);
       await _pumpLoadedSheet(tester);
+      _drain(tester);
+
+      expect(find.text('DOWNLOAD 3 VIDEOS'), findsOneWidget);
+
+      await tester.tap(find.text('DESELECT ALL'));
+      await tester.pump(const Duration(milliseconds: 250));
       _drain(tester);
 
       expect(find.text('DOWNLOAD 0 VIDEOS'), findsOneWidget);

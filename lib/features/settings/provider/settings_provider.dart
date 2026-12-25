@@ -11,7 +11,6 @@ import '../../../core/domain/torrent_session_settings.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/power_monitor.dart';
 import '../../../core/services/quiet_hours.dart';
-import '../../../core/services/xdm_backend_client.dart';
 import 'mixins/torrent_settings_mixin.dart';
 
 export 'mixins/torrent_settings_mixin.dart';
@@ -138,7 +137,6 @@ class SettingsProvider extends ChangeNotifier
   static const _maxRetriesKey = 'maxRetries';
   static const _retryDelaySecondsKey = 'retryDelaySeconds';
   static const _searchEngineKey = 'searchEngine';
-  static const _useRemoteBackendKey = 'use_remote_backend';
   static const _batteryOptimizationPromptedKey = 'batteryOptimizationPrompted';
   static const _maxTotalConnectionsKey = 'maxTotalConnections';
   static const _adaptiveThreadsKey = 'adaptiveThreads';
@@ -156,11 +154,6 @@ class SettingsProvider extends ChangeNotifier
   static const _diskWriteBatchingKey = 'diskWriteBatching';
   static const _powerBandwidthThrottlingKey = 'powerBandwidthThrottling';
   static const _resumeIntegrityCheckKey = 'resumeIntegrityCheck';
-  static const _backendUrlKey = 'backend_url';
-  static const _backendTokenKey = 'backend_token';
-  static const _sendBrowserCookiesToBackendKey =
-      'send_browser_cookies_to_backend';
-  static const _useLocalYtFallbackKey = 'use_local_yt_fallback';
   static const _downloadStalledTimeoutMinutesKey =
       'downloadStalledTimeoutMinutes';
   // Plan 07 §7.7 Performance & Resources control center
@@ -319,10 +312,6 @@ class SettingsProvider extends ChangeNotifier
     notifyListeners();
   }
 
-  String backendUrl = '';
-  String backendToken = '';
-  bool sendBrowserCookiesToBackend = false;
-  bool useLocalYtFallback = false;
   int downloadStalledTimeoutMinutes = 5;
 
   Future<void> setDownloadStalledTimeoutMinutes(int value) async {
@@ -551,7 +540,6 @@ class SettingsProvider extends ChangeNotifier
   int maxRetries = 3;
   int retryDelaySeconds = 10;
   String searchEngine = 'Google';
-  bool useRemoteBackend = true;
   bool batteryOptimizationPrompted = false;
   int _maxTotalConnections = 32;
   int get maxTotalConnections => _maxTotalConnections;
@@ -679,13 +667,6 @@ class SettingsProvider extends ChangeNotifier
       categoryFolders = _prefs.getBool(_categoryFoldersKey) ?? categoryFolders;
       antiFingerprinting =
           _prefs.getBool(_antiFingerprintingKey) ?? antiFingerprinting;
-      backendUrl = _prefs.getString(_backendUrlKey) ?? backendUrl;
-      backendToken = await _secureStorage.read(key: _backendTokenKey) ?? '';
-      sendBrowserCookiesToBackend =
-          _prefs.getBool(_sendBrowserCookiesToBackendKey) ??
-              sendBrowserCookiesToBackend;
-      useLocalYtFallback =
-          _prefs.getBool(_useLocalYtFallbackKey) ?? useLocalYtFallback;
       globalTorrentSeeding =
           _prefs.getBool(_globalTorrentSeedingKey) ?? globalTorrentSeeding;
       globalTorrentSeedingLimited =
@@ -804,7 +785,6 @@ class SettingsProvider extends ChangeNotifier
       }
       searchEngine = _normalizeSearchEngine(
           _prefs.getString(_searchEngineKey) ?? searchEngine);
-      useRemoteBackend = _prefs.getBool(_useRemoteBackendKey) ?? true;
       batteryOptimizationPrompted =
           _prefs.getBool(_batteryOptimizationPromptedKey) ?? false;
       _maxTotalConnections = _prefs.getInt(_maxTotalConnectionsKey) ?? 32;
@@ -1043,12 +1023,6 @@ class SettingsProvider extends ChangeNotifier
   Future<void> setClassicUi(bool value) async {
     _classicUi = value;
     await _prefs.setBool(_classicUiKey, value);
-    notifyListeners();
-  }
-
-  Future<void> setUseRemoteBackend(bool value) async {
-    useRemoteBackend = value;
-    await _prefs.setBool(_useRemoteBackendKey, value);
     notifyListeners();
   }
 
@@ -1406,32 +1380,6 @@ class SettingsProvider extends ChangeNotifier
     );
   }
 
-  Future<void> setBackendUrl(String value) async {
-    backendUrl = value;
-    await _prefs.setString(_backendUrlKey, value);
-    XdmBackendClient().refreshConfig();
-    notifyListeners();
-  }
-
-  Future<void> setBackendToken(String value) async {
-    backendToken = value;
-    await _secureStorage.write(key: _backendTokenKey, value: value);
-    XdmBackendClient().refreshConfig();
-    notifyListeners();
-  }
-
-  Future<void> setSendBrowserCookiesToBackend(bool value) async {
-    sendBrowserCookiesToBackend = value;
-    await _prefs.setBool(_sendBrowserCookiesToBackendKey, value);
-    notifyListeners();
-  }
-
-  Future<void> setUseLocalYtFallback(bool value) async {
-    useLocalYtFallback = value;
-    await _prefs.setBool(_useLocalYtFallbackKey, value);
-    notifyListeners();
-  }
-
   Future<void> setBatteryOptimizationPrompted(bool value) async {
     batteryOptimizationPrompted = value;
     await _prefs.setBool(_batteryOptimizationPromptedKey, value);
@@ -1498,11 +1446,6 @@ class SettingsProvider extends ChangeNotifier
       _searchEngineKey,
       _batteryOptimizationPromptedKey,
       _maxTotalConnectionsKey,
-      _backendUrlKey,
-      _backendTokenKey,
-      _sendBrowserCookiesToBackendKey,
-      _useRemoteBackendKey,
-      _useLocalYtFallbackKey,
       _maxTabsKey,
       _historyMaxEntriesKey,
       _developerModeKey,
@@ -1560,11 +1503,7 @@ class SettingsProvider extends ChangeNotifier
 
     final removals = <Future<dynamic>>[];
     for (final key in settingsKeys) {
-      if (key == _backendTokenKey) {
-        removals.add(_secureStorage.delete(key: key));
-      } else {
-        removals.add(_prefs.remove(key));
-      }
+      removals.add(_prefs.remove(key));
     }
     // FIX P1-24: Also delete proxy password from secure storage on factory reset.
     // Previously _secureProxyPasswordKey was not in settingsKeys, so password leaked after reset.
@@ -1631,11 +1570,6 @@ class SettingsProvider extends ChangeNotifier
     searchEngine = 'Google';
     batteryOptimizationPrompted = false;
     _maxTotalConnections = 32;
-    backendUrl = '';
-    backendToken = '';
-    sendBrowserCookiesToBackend = false;
-    useRemoteBackend = true;
-    useLocalYtFallback = false;
     resumeIntegrityCheck = true;
     _maxTabs = 12;
     _historyMaxEntries = 500;
@@ -1744,13 +1678,8 @@ class SettingsProvider extends ChangeNotifier
     await _prefs.setBool(
         _batteryOptimizationPromptedKey, batteryOptimizationPrompted);
     await _prefs.setInt(_maxTotalConnectionsKey, _maxTotalConnections);
-    await _prefs.setString(_backendUrlKey, backendUrl);
-    await _prefs.setBool(
-        _sendBrowserCookiesToBackendKey, sendBrowserCookiesToBackend);
-    await _prefs.setBool(_useRemoteBackendKey, useRemoteBackend);
     await _prefs.setBool(_developerModeKey, developerMode);
     await _prefs.setBool(_antiFingerprintingKey, antiFingerprinting);
-    await _prefs.setBool(_useLocalYtFallbackKey, useLocalYtFallback);
     await _prefs.setInt(_maxTabsKey, _maxTabs);
     await _prefs.setInt(_historyMaxEntriesKey, _historyMaxEntries);
     await _prefs.setInt(_imageCacheSizeMbKey, imageCacheSizeMb);
@@ -1813,7 +1742,6 @@ class SettingsProvider extends ChangeNotifier
       await _prefs.setString(_customDownloadPathKey, customDownloadPath!);
     }
 
-    XdmBackendClient().refreshConfig();
     notifyListeners();
   }
 

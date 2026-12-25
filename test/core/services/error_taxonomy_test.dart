@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 import 'package:dmx/core/services/download_engine.dart';
 import 'package:dmx/core/services/error_taxonomy.dart';
 import 'package:dmx/core/services/positional_file_writer.dart';
-import 'package:dmx/core/services/xdm_backend_exceptions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Networkish {
@@ -188,20 +187,6 @@ void main() {
       final result = ErrorTaxonomy.classify(const TorrentStallException());
       expect(result.family, ErrorFamily.network);
       expect(result.retryable, isTrue);
-    });
-
-    test('classifies backend exceptions', () {
-      expect(ErrorTaxonomy.classify(const XdmBackendTimeoutException()).family,
-          ErrorFamily.timeout);
-      expect(ErrorTaxonomy.classify(const BackendNetworkException()).family,
-          ErrorFamily.network);
-      expect(ErrorTaxonomy.classify(const BackendRateLimitException()).family,
-          ErrorFamily.server);
-      expect(
-          ErrorTaxonomy.classify(const BackendUnauthorizedException()).family,
-          ErrorFamily.auth);
-      expect(ErrorTaxonomy.classify(const BackendUnknownException()).family,
-          ErrorFamily.server);
     });
 
     test('classifies HTTP status codes provided explicitly', () {

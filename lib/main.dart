@@ -42,7 +42,6 @@ import 'core/services/torrent_resume_store.dart';
 import 'core/services/torrent_seeding_manager.dart';
 import 'core/services/torrent_service.dart';
 import 'core/services/widget_deep_link.dart';
-import 'core/services/xdm_backend_client.dart';
 import 'core/services/youtube_service.dart';
 import 'core/utils/constants.dart';
 import 'core/utils/url_utils.dart';
@@ -221,7 +220,6 @@ Future<void> main(List<String> args) async {
       // keep it in sync when the Performance & Resources slider changes.
       _applyImageCacheBudget();
       settingsProvider.addListener(_applyImageCacheBudget);
-      XdmBackendClient().refreshConfig();
 
 
       await configureDependencies();
@@ -408,9 +406,6 @@ Future<void> _initNonCriticalServices(
   await Future.wait([
     MirrorHealthStore.instance.init().catchError((e, st) {
       _mainLog.warning('Mirror health store init failed', e, st);
-    }),
-    XdmBackendClient.loadApiKey().catchError((e, st) {
-      _mainLog.warning('API key load failed', e, st);
     }),
     notificationService.init(requestPermission: false).catchError((e, st) {
       _mainLog.warning('Notification init failed', e, st);

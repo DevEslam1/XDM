@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dmx/core/app_theme.dart';
 import 'package:dmx/core/services/app_lock_service.dart';
-import 'package:dmx/core/services/backend_health_service.dart';
 import 'package:dmx/core/services/background_scheduler.dart';
 import 'package:dmx/core/services/database/app_database.dart';
 import 'package:dmx/core/services/database/repositories/browser_history_repository.dart';
@@ -175,20 +174,6 @@ void main() {
       // Disposing handler should emit pending progress
       handler.dispose();
       expect(emitted?.downloadedBytes, equals(2000));
-    });
-  });
-
-  group('FIX 8: BackendHealthService Configurable & Refresh', () {
-    test('Loads default backends and allows manifest refresh fallback',
-        () async {
-      final health = BackendHealthService.instance;
-      expect(health.backends, isNotEmpty);
-      expect(health.activeBaseUrl, isNotEmpty);
-
-      // refreshBackends graceful handling of invalid URL
-      await health
-          .refreshBackends('http://127.0.0.1:9999/non_existent_manifest.json');
-      expect(health.backends, isNotEmpty);
     });
   });
 

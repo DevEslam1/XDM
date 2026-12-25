@@ -64,17 +64,5 @@ void main() {
           reason: 'UIBackgroundModes must include processing');
     });
 
-    test('NSExceptionDomains covers the XDM backend domain', () {
-      if (content.isEmpty) {
-        markTestSkipped(
-            'ios/Runner/Info.plist not found; skipping on non-iOS builds');
-        return;
-      }
-      expect(
-        content,
-        contains('xdm-backend-10763667121.europe-west1.run.app'),
-        reason: 'NSExceptionDomains must pin the XDM backend host',
-      );
-    });
   });
 }

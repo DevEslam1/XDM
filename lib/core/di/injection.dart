@@ -51,7 +51,6 @@ import '../services/torrent_service.dart';
 import '../services/tracker_manager.dart';
 import '../services/update_service.dart';
 import '../services/widget_data_bridge.dart';
-import '../services/xdm_backend_client.dart';
 import '../services/yt_counterpart_coordinator.dart';
 
 final getIt = GetIt.instance;
@@ -187,7 +186,6 @@ Future<void> configureDependencies() async {
     getIt.registerLazySingleton<CrashReportingService>(
         () => CrashReportingService());
     getIt.registerLazySingleton<AppLockService>(() => AppLockService());
-    getIt.registerLazySingleton<XdmBackendClient>(() => XdmBackendClient());
     getIt.registerLazySingleton<UpdateService>(
       () => UpdateService(),
       dispose: (u) => u.dispose(),

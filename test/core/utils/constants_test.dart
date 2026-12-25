@@ -34,12 +34,5 @@ void main() {
       expect(kDeveloperPhone, isNotEmpty);
     });
 
-    test('backend base urls are https endpoints', () {
-      expect(kDefaultBackendBaseUrl, startsWith('https://'));
-      expect(kFallbackBackendBaseUrls, isNotEmpty);
-      for (final url in kFallbackBackendBaseUrls) {
-        expect(url, startsWith('https://'));
-      }
-    });
   });
 }

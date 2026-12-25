@@ -16,7 +16,6 @@ import '../../../core/interfaces/i_download_engine.dart';
 import '../../../core/services/download_engine.dart';
 import '../../../core/services/permission_service.dart';
 import '../../../core/services/site_intelligence/site_intelligence_service.dart';
-import '../../../core/services/xdm_backend_exceptions.dart';
 import '../../../core/services/youtube_service.dart';
 import '../../../core/utils/bencode_decoder.dart';
 import '../../../core/utils/constants.dart';
@@ -1127,53 +1126,6 @@ class _AddDownloadDialogState extends State<AddDownloadDialog>
                 debugPrint(
                   '[AddDownloadDialog] Bulk media extract failed for $singleUrl: $e\n$st',
                 );
-                // FIX(H-16): When rate-limited, wait the indicated retry-after
-                // window and retry once instead of silently dropping the URL.
-                if (e is BackendRateLimitException &&
-                    e.retryAfterSeconds != null) {
-                  await Future.delayed(
-                    Duration(seconds: e.retryAfterSeconds!),
-                  );
-                  try {
-                    final retryStreams =
-                        await YoutubeService.getStreamsForAnyUrl(singleUrl);
-                    if (retryStreams != null && retryStreams.isNotEmpty) {
-                      final stream = bulkQualityPreset != null
-                          ? _pickBulkStream(retryStreams, bulkQualityPreset)
-                          : retryStreams.first;
-                      final streamUrl =
-                          (stream['src'] ?? stream['url'] ?? '') as String;
-                      final title =
-                          stream['title'] as String? ?? 'Video Download';
-                      final ext = stream['ext'] as String? ?? 'mp4';
-                      final sName = safeFileName('$title.$ext');
-                      await provider.addDownload(
-                        name: sName,
-                        url: streamUrl,
-                        size: (stream['size'] as num?)?.toInt() ?? 0,
-                        category: stream['type'] == 'audio' ? 'Audio' : 'Video',
-                        savePath: _pathController.text.trim().isNotEmpty
-                            ? _pathController.text.trim()
-                            : settings.customDownloadPath ?? '',
-                        threadCount: _selectedThreads,
-                        downloadPageUrl: singleUrl,
-                        youtubeQualityPreset:
-                            bulkQualityPreset ?? stream['quality'] as String?,
-                        mergedAudioUrl: stream['audioSrc'] as String?,
-                        audioSize: (stream['audioSize'] as num?)?.toInt() ?? 0,
-                        thumbnailUrl: stream['thumbnailUrl'] as String?,
-                        authUsername: _authUsernameOrNull,
-                        authPassword: _authPasswordOrNull,
-                        customHeaders: _collectCustomHeaders(),
-                      );
-                      addedCount++;
-                      AddDownloadDialog.recordAddedUrl(singleUrl);
-                      continue;
-                    }
-                  } catch (_) {
-                    // Give up after rate-limit retry; fall through to raw URL
-                  }
-                }
               }
             }
             await provider.addDownload(

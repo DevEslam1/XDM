@@ -26,12 +26,10 @@ test/core/domain/transfer_result_test.dart
 test/core/domain/url_specifications_test.dart
 test/core/interfaces/interfaces_test.dart
 test/core/models/download_progress_sentinel_test.dart
-test/core/models/xdm_backend_models_test.dart
 test/core/positional_file_writer_test.dart
 test/core/services/app_lifecycle_coordinator_test.dart
 test/core/services/app_lock_monotonic_test.dart
 test/core/services/app_lock_service_test.dart
-test/core/services/backend_health_service_test.dart
 test/core/services/background_gate_test.dart
 test/core/services/background_scheduler_test.dart
 test/core/services/background_service_test.dart
@@ -152,9 +150,6 @@ test/core/services/undo_service_test.dart
 test/core/services/update_service_test.dart
 test/core/services/user_script_manager_test.dart
 test/core/services/widget_deep_link_test.dart
-test/core/services/xdm_backend_client_extra_test.dart
-test/core/services/xdm_backend_exceptions_test.dart
-test/core/services/youtube_service_backend_test.dart
 test/core/services/youtube_service_extra_test.dart
 test/core/services/yt_counterpart_coordinator_test.dart
 test/core/utils/bencode_decoder_test.dart
@@ -532,11 +527,8 @@ test/unit/services/widget_payload_capping_test.dart
 test/unit/services/widget_payload_trim_test.dart
 test/unit/services/widget_pref_commit_test.dart
 test/unit/services/widget_request_code_stability_test.dart
-test/unit/services/xdm_backend_client_test.dart
-test/unit/services/youtube_fallback_test.dart
 test/unit/services/youtube_mux_timeout_test.dart
 test/unit/services/youtube_service_quality_test.dart
-test/unit/services/youtube_service_retry_budget_test.dart
 test/unit/state_store_test.dart
 test/unit/torrent_pause_resume_data_integrity_test.dart
 test/unit/unit_fixes_test.dart

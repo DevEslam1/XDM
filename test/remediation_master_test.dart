@@ -5,7 +5,6 @@ import 'package:dmx/core/services/bandwidth_governor.dart';
 import 'package:dmx/core/services/download_engine.dart';
 import 'package:dmx/core/services/download_journal.dart';
 import 'package:dmx/core/services/positional_file_writer.dart';
-import 'package:dmx/core/services/xdm_backend_client.dart';
 import 'package:dmx/core/utils/url_utils.dart';
 import 'package:dmx/features/downloads/models/download_task.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,11 +151,6 @@ void main() {
       final nextWait = await governor.acquire(500);
       expect(nextWait, greaterThanOrEqualTo(0));
       expect(nextWait, lessThanOrEqualTo(1000));
-    });
-
-    test('SEC-1: Backend URL HTTPS enforcement', () {
-      final client = XdmBackendClient();
-      expect(client, isNotNull);
     });
 
     test('UI-3: isValidTransmissionUrl & isMagnetUrl validation', () {

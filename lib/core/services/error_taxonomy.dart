@@ -6,7 +6,6 @@ import 'package:dio/dio.dart';
 import '../domain/models/error_family.dart';
 import 'download_engine.dart';
 import 'positional_file_writer.dart';
-import 'xdm_backend_exceptions.dart';
 
 export '../domain/models/error_family.dart';
 
@@ -236,51 +235,6 @@ class ErrorTaxonomy {
       return const ErrorClassification(
         family: ErrorFamily.network,
         message: 'Torrent stalled — retry to resume from current progress',
-        retryable: true,
-        recoveryAction: RecoveryAction.retryWithDelay,
-      );
-    }
-
-    if (error is XdmBackendTimeoutException) {
-      return const ErrorClassification(
-        family: ErrorFamily.timeout,
-        message: 'Backend request timed out',
-        retryable: true,
-        recoveryAction: RecoveryAction.retryWithDelay,
-      );
-    }
-
-    if (error is BackendNetworkException) {
-      return const ErrorClassification(
-        family: ErrorFamily.network,
-        message: 'Cannot reach download backend',
-        retryable: true,
-        recoveryAction: RecoveryAction.retryWithDelay,
-      );
-    }
-
-    if (error is BackendRateLimitException) {
-      return const ErrorClassification(
-        family: ErrorFamily.server,
-        message: 'Rate limit reached. Try again later.',
-        retryable: true,
-        recoveryAction: RecoveryAction.retryWithDelay,
-      );
-    }
-
-    if (error is BackendUnauthorizedException) {
-      return const ErrorClassification(
-        family: ErrorFamily.auth,
-        message: 'Backend authentication failed',
-        severe: true,
-        recoveryAction: RecoveryAction.showSettings,
-      );
-    }
-
-    if (error is BackendException) {
-      return const ErrorClassification(
-        family: ErrorFamily.server,
-        message: 'Backend request failed',
         retryable: true,
         recoveryAction: RecoveryAction.retryWithDelay,
       );

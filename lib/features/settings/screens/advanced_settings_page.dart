@@ -1,7 +1,4 @@
-import 'dart:async';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,13 +8,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/services/app_lock_service.dart';
 import '../../../core/services/diagnostic_service.dart';
-import '../../../core/services/xdm_backend_client.dart';
 import '../../../core/utils/constants.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../shared/design/dmx_design.dart';
-import '../../../shared/widgets/neon_glow_button.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../models/settings_search_entry.dart';
 import '../provider/settings_provider.dart';
@@ -116,79 +111,6 @@ class AdvancedSettingsPage extends StatefulWidget {
               );
             }
           },
-        ),
-      ),
-      SettingSearchEntry(
-        id: 'advanced.use_remote_backend',
-        categoryTitle: catTitle,
-        categoryIndex: 4,
-        title: L10n.of(context, 'settings_use_remote_backend'),
-        subtitle: L10n.of(context, 'settings_use_remote_backend_sub'),
-        keywords: const [
-          'backend',
-          'remote',
-          'youtube',
-          'yt-dlp',
-          'extraction'
-        ],
-        accentColor: accent,
-        builder: (ctx) => Consumer<SettingsProvider>(
-          builder: (ctx, s, _) => SwitchTile(
-            accentColor: accent,
-            title: L10n.of(ctx, 'settings_use_remote_backend'),
-            subtitle: L10n.of(ctx, 'settings_use_remote_backend_sub'),
-            value: s.useRemoteBackend,
-            onChanged: (val) => s.setUseRemoteBackend(val),
-          ),
-        ),
-      ),
-      if (!kIsWeb && Platform.isAndroid)
-        SettingSearchEntry(
-          id: 'advanced.use_local_yt_fallback',
-        categoryTitle: catTitle,
-        categoryIndex: 4,
-        title: L10n.of(context, 'settings_use_local_yt_fallback'),
-        subtitle: L10n.of(context, 'settings_use_local_yt_fallback_sub'),
-        keywords: const [
-          'youtube',
-          'yt-dlp',
-          'local',
-          'fallback',
-          'extraction'
-        ],
-        accentColor: accent,
-        builder: (ctx) => Consumer<SettingsProvider>(
-          builder: (ctx, s, _) => SwitchTile(
-            accentColor: accent,
-            title: L10n.of(ctx, 'settings_use_local_yt_fallback'),
-            subtitle: L10n.of(ctx, 'settings_use_local_yt_fallback_sub'),
-            value: s.useLocalYtFallback,
-            onChanged: (val) => s.setUseLocalYtFallback(val),
-          ),
-        ),
-      ),
-      SettingSearchEntry(
-        id: 'advanced.send_cookies_to_backend',
-        categoryTitle: catTitle,
-        categoryIndex: 4,
-        title: isRtl ? 'إرسال كوكيز المتصفح للخادم' : 'Send Cookies to Backend',
-        subtitle: isRtl
-            ? 'إرفاق جلسات المتصفح للوصول للفيديوهات الخاصة والمقيدة'
-            : 'Send browser session cookies for age-restricted / private media',
-        keywords: const ['cookies', 'backend', 'browser', 'session', 'youtube'],
-        accentColor: accent,
-        builder: (ctx) => Consumer<SettingsProvider>(
-          builder: (ctx, s, _) => SwitchTile(
-            accentColor: accent,
-            title: isRtl
-                ? 'إرسال كوكيز المتصفح للخادم'
-                : 'Send Cookies to Backend',
-            subtitle: isRtl
-                ? 'إرفاق جلسات المتصفح للوصول للفيديوهات الخاصة والمقيدة'
-                : 'Send browser session cookies for age-restricted / private media',
-            value: s.sendBrowserCookiesToBackend,
-            onChanged: (val) => s.setSendBrowserCookiesToBackend(val),
-          ),
         ),
       ),
       SettingSearchEntry(
@@ -369,25 +291,19 @@ class AdvancedSettingsPage extends StatefulWidget {
 
 class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
     with HapticHelper {
-  late final TextEditingController _backendUrlController;
   late final TextEditingController _uaController;
-  Timer? _backendUrlDebounce;
-  bool _testingBackend = false;
   bool _appLockEnabled = false;
 
   @override
   void initState() {
     super.initState();
     final settings = Provider.of<SettingsProvider>(context, listen: false);
-    _backendUrlController = TextEditingController(text: settings.backendUrl);
     _uaController = TextEditingController(text: settings.customUserAgent);
     _loadAppLockState();
   }
 
   @override
   void dispose() {
-    _backendUrlDebounce?.cancel();
-    _backendUrlController.dispose();
     _uaController.dispose();
     super.dispose();
   }
@@ -409,14 +325,6 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
       await AppLockService.disableLock();
       if (mounted) setState(() => _appLockEnabled = false);
     }
-  }
-
-  void _onBackendUrlChanged(String val, SettingsProvider settings) {
-    _backendUrlDebounce?.cancel();
-    _backendUrlDebounce = Timer(const Duration(milliseconds: 500), () {
-      final trimmed = val.trim();
-      settings.setBackendUrl(trimmed);
-    });
   }
 
   Future<void> _pickTime(
@@ -584,60 +492,13 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
           ),
           const SizedBox(height: 12),
           SettingsSectionHeader(
-            title: isRtl
-                ? 'خادم اليوتيوب والوسائط'
-                : 'YouTube & Extraction Backend',
+            title: isRtl ? 'وكيل المستخدم' : 'User-Agent',
             accentColor: accent,
             isDark: isDark,
           ),
           SettingsSectionGroup(
             accentColor: accent,
             children: [
-              SwitchTile(
-                accentColor: accent,
-                title: L10n.of(context, 'settings_use_remote_backend'),
-                subtitle: L10n.of(context, 'settings_use_remote_backend_sub'),
-                value: settings.useRemoteBackend,
-                onChanged: (val) {
-                  settings.setUseRemoteBackend(val);
-                  triggerHaptic(settings);
-                },
-              ),
-              if (settings.useRemoteBackend) ...[
-                TextFieldTile(
-                  accentColor: accent,
-                  title: L10n.of(context, 'settings_backend_url'),
-                  subtitle: 'e.g. https://yt.example.com',
-                  controller: _backendUrlController,
-                  onChanged: (val) => _onBackendUrlChanged(val, settings),
-                ),
-              ],
-              if (!kIsWeb && Platform.isAndroid)
-                SwitchTile(
-                  accentColor: accent,
-                  title: L10n.of(context, 'settings_use_local_yt_fallback'),
-                  subtitle:
-                      L10n.of(context, 'settings_use_local_yt_fallback_sub'),
-                  value: settings.useLocalYtFallback,
-                  onChanged: (val) {
-                    settings.setUseLocalYtFallback(val);
-                    triggerHaptic(settings);
-                  },
-                ),
-              SwitchTile(
-                accentColor: accent,
-                title: isRtl
-                    ? 'إرسال كوكيز المتصفح للخادم'
-                    : 'Send Cookies to Backend',
-                subtitle: isRtl
-                    ? 'إرفاق جلسات المتصفح للوصول للفيديوهات الخاصة والمقيدة'
-                    : 'Send browser session cookies for age-restricted / private media',
-                value: settings.sendBrowserCookiesToBackend,
-                onChanged: (val) {
-                  settings.setSendBrowserCookiesToBackend(val);
-                  triggerHaptic(settings);
-                },
-              ),
               TextFieldTile(
                 accentColor: accent,
                 title: isRtl
@@ -650,50 +511,6 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
               ),
             ],
           ),
-          if (settings.useRemoteBackend)
-            Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 4.0, vertical: 8.0),
-              child: NeonGlowButton(
-                isFilled: false,
-                color: accent,
-                text: _testingBackend
-                    ? (isRtl ? 'جاري الاختبار...' : 'TESTING BACKEND...')
-                    : (isRtl ? 'اختبار اتصال الخادم' : 'TEST BACKEND HEALTH'),
-                onPressed: _testingBackend
-                    ? null
-                    : () async {
-                        final isRtl = L10n.isRtl(context);
-                        final isDark = settings.isDarkMode;
-                        setState(() => _testingBackend = true);
-                        bool isHealthy = false;
-                        try {
-                          final res = await XdmBackendClient().health();
-                          isHealthy = res.isNotEmpty;
-                        } catch (_) {
-                          isHealthy = false;
-                        }
-                        if (!mounted || !context.mounted) return;
-                        setState(() => _testingBackend = false);
-                        ThemedSnackbar.show(
-                          context,
-                          message: isHealthy
-                              ? (isRtl
-                                  ? 'الخادم يعمل بنجاح!'
-                                  : 'Backend health check passed!')
-                              : (isRtl
-                                  ? 'فشل الاتصال بالخادم'
-                                  : 'Backend health check failed'),
-                          color:
-                              isHealthy ? AppTheme.neonGreen : AppTheme.neonRed,
-                          icon: isHealthy
-                              ? Icons.check_circle_outline
-                              : Icons.error_outline,
-                          isDarkMode: isDark,
-                        );
-                      },
-              ),
-            ),
           const SizedBox(height: 12),
           SettingsSectionHeader(
             title: isRtl ? 'جدولة النطاق الترددي' : 'Bandwidth Schedule',

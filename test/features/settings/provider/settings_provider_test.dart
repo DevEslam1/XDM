@@ -458,17 +458,7 @@ void main() {
       expect(settings.isSslActive, isFalse);
     });
 
-    test('backend settings round-trip', () async {
-      await settings.setBackendUrl('https://backend.example.com');
-      expect(settings.backendUrl, 'https://backend.example.com');
-      await settings.setBackendToken('token-123');
-      expect(settings.backendToken, 'token-123');
-      await settings.setSendBrowserCookiesToBackend(true);
-      expect(settings.sendBrowserCookiesToBackend, isTrue);
-      await settings.setUseLocalYtFallback(true);
-      expect(settings.useLocalYtFallback, isTrue);
-      await settings.setUseRemoteBackend(false);
-      expect(settings.useRemoteBackend, isFalse);
+    test('connection and battery prompt settings round-trip', () async {
       await settings.setBatteryOptimizationPrompted(true);
       expect(settings.batteryOptimizationPrompted, isTrue);
       await settings.setMaxTotalConnections(64);
@@ -542,11 +532,9 @@ void main() {
     test('restores all defaults', () async {
       await settings.setAutoStart(false);
       await settings.setEnableDht(false);
-      await settings.setBackendUrl('https://x.example.com');
       await settings.resetToDefaults();
       expect(settings.autoStart, isTrue);
       expect(settings.enableDht, isTrue);
-      expect(settings.backendUrl, '');
       expect(settings.configuredMaxDownloads, 3);
       expect(settings.configuredDefaultThreadCount, 16);
     });

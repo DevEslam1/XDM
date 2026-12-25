@@ -245,19 +245,17 @@ class _MediaQualitySheetState extends State<MediaQualitySheet> {
               : 'YouTube requires sign-in to confirm you are not a bot.\n\n'
                   'Please sign in to YouTube in the browser view and tap Retry.';
         } else if (errorStr.contains('Cannot reach') ||
-            errorStr.contains('backend') ||
-            errorStr.contains('connection')) {
+            errorStr.contains('connection') ||
+            errorStr.contains('SocketException')) {
           _errorMessage = L10n.isRtl(context)
-              ? 'تعذر الوصول إلى خادم الاستخراج.\n\n'
+              ? 'تعذر استخراج الروابط عبر NewPipe.\n\n'
                   'الحلول الممكنة:\n'
                   '• تحقق من اتصال الإنترنت\n'
-                  '• انتظر 30 ثانية (إقلاع الخادم البارد)\n'
-                  '• الإعدادات ← الشبكة ← عنوان الخادم الخلفي ← تغيير'
-              : 'Cannot reach the extraction backend.\n\n'
+                  '• أعد المحاولة بعد لحظات'
+              : 'Could not extract media streams via NewPipe.\n\n'
                   'Possible fixes:\n'
                   '• Check your internet connection\n'
-                  '• Wait 30s (server cold start)\n'
-                  '• Settings → Network → Backend URL → change it';
+                  '• Retry in a moment';
         } else {
           _errorMessage = L10n.isRtl(context)
               ? 'فشل جلب البث: $errorStr'

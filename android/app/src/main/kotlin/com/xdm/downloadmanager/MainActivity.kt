@@ -225,22 +225,54 @@ class MainActivity : FlutterActivity() {
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, YOUTUBE_CHANNEL).setMethodCallHandler { call, result ->
-            if (call.method != "getStreams") {
-                result.notImplemented()
-                return@setMethodCallHandler
-            }
-            val url = call.argument<String>("url")
-            if (url.isNullOrBlank()) {
-                result.error("invalid_url", "A YouTube URL is required.", null)
-                return@setMethodCallHandler
-            }
-            backgroundExecutor.execute {
-                try {
-                    val streams = YoutubeExtractor.getStreams(url)
-                    runOnUiThread { result.success(streams) }
-                } catch (error: Exception) {
-                    runOnUiThread { result.error("extractor_failed", error.message, null) }
+            when (call.method) {
+                "getStreams" -> {
+                    val url = call.argument<String>("url")
+                    if (url.isNullOrBlank()) {
+                        result.error("invalid_url", "A media URL is required.", null)
+                        return@setMethodCallHandler
+                    }
+                    backgroundExecutor.execute {
+                        try {
+                            val streams = YoutubeExtractor.getStreams(url)
+                            runOnUiThread { result.success(streams) }
+                        } catch (error: Exception) {
+                            runOnUiThread { result.error("extractor_failed", error.message, null) }
+                        }
+                    }
                 }
+                "getPlaylistDetails" -> {
+                    val url = call.argument<String>("url")
+                    val pageToken = call.argument<String>("pageToken")
+                    if (url.isNullOrBlank()) {
+                        result.error("invalid_url", "A playlist URL is required.", null)
+                        return@setMethodCallHandler
+                    }
+                    backgroundExecutor.execute {
+                        try {
+                            val details = YoutubeExtractor.getPlaylistDetails(url, pageToken)
+                            runOnUiThread { result.success(details) }
+                        } catch (error: Exception) {
+                            runOnUiThread { result.error("playlist_failed", error.message, null) }
+                        }
+                    }
+                }
+                "search" -> {
+                    val query = call.argument<String>("query")
+                    if (query.isNullOrBlank()) {
+                        result.success(emptyList<Map<String, Any>>())
+                        return@setMethodCallHandler
+                    }
+                    backgroundExecutor.execute {
+                        try {
+                            val items = YoutubeExtractor.search(query)
+                            runOnUiThread { result.success(items) }
+                        } catch (error: Exception) {
+                            runOnUiThread { result.error("search_failed", error.message, null) }
+                        }
+                    }
+                }
+                else -> result.notImplemented()
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_CHANNEL).setMethodCallHandler { call, result ->

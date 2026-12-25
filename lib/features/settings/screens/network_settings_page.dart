@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/services/dio_client_pool.dart';
 import '../../../core/services/torrent_service.dart';
-import '../../../core/services/xdm_backend_client.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
 import '../../../core/utils/responsive.dart';
@@ -211,14 +210,11 @@ class NetworkSettingsPage extends StatefulWidget {
 
 class _NetworkSettingsPageState extends State<NetworkSettingsPage>
     with HapticHelper {
-  late final TextEditingController _backendUrlController;
   // Task 2: proxy configuration controllers.
   late final TextEditingController _proxyHostController;
   late final TextEditingController _proxyPortController;
   late final TextEditingController _proxyUsernameController;
   late final TextEditingController _proxyPasswordController;
-  // FIX-5: State variable for testing backend health
-  bool _testingBackend = false;
   bool _updatingAdblock = false;
   bool _applyingProxy = false;
   String? _proxyApplyError;
@@ -284,7 +280,6 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
   void initState() {
     super.initState();
     final settings = Provider.of<SettingsProvider>(context, listen: false);
-    _backendUrlController = TextEditingController(text: settings.backendUrl);
     _proxyHostController = TextEditingController(text: settings.proxyHost);
     _proxyPortController =
         TextEditingController(text: settings.proxyPort.toString());
@@ -302,7 +297,6 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
 
   @override
   void dispose() {
-    _backendUrlController.dispose();
     _proxyHostController.dispose();
     _proxyPortController.dispose();
     _proxyUsernameController.dispose();
@@ -378,77 +372,6 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // FIX-5: Extraction Backend Server Section & Test Button
-          SettingsSectionHeader(
-            title: isRtl
-                ? 'خادم الاستخراج الخادمي (Backend)'
-                : 'Extraction Backend Server',
-            accentColor: accent,
-            isDark: isDark,
-          ),
-          SettingsSectionGroup(
-            accentColor: accent,
-            children: [
-              TextFieldTile(
-                accentColor: accent,
-                title: isRtl ? 'عنوان الخادم الخلفي' : 'Backend URL',
-                subtitle:
-                    'e.g. https://xdm-backend-fallback.europe-west1.run.app',
-                controller: _backendUrlController,
-                onChanged: (val) => settings.setBackendUrl(val),
-                onSubmitted: (val) => settings.setBackendUrl(val),
-              ),
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: NeonGlowButton(
-                        isFilled: false,
-                        color: accent,
-                        text: _testingBackend
-                            ? (isRtl ? 'جاري الاختبار...' : 'TESTING...')
-                            : (isRtl ? 'اختبار اتصال الخادم' : 'TEST BACKEND'),
-                        onPressed: _testingBackend
-                            ? null
-                            : () async {
-                                setState(() => _testingBackend = true);
-                                bool healthy = false;
-                                try {
-                                  final res = await XdmBackendClient().health();
-                                  healthy = res.isNotEmpty;
-                                } catch (_) {
-                                  healthy = false;
-                                }
-                                if (!mounted || !context.mounted) return;
-                                setState(() => _testingBackend = false);
-                                ThemedSnackbar.show(
-                                  context,
-                                  message: healthy
-                                      ? (isRtl
-                                          ? 'الخادم يعمل بنجاح!'
-                                          : 'Backend is reachable!')
-                                      : (isRtl
-                                          ? 'فشل الاتصال بالخادم'
-                                          : 'Backend unreachable'),
-                                  color: healthy
-                                      ? AppTheme.neonGreen
-                                      : AppTheme.neonRed,
-                                  icon: healthy
-                                      ? Icons.check_circle_outline
-                                      : Icons.error_outline,
-                                  isDarkMode: isDark,
-                                );
-                              },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           SettingsSectionHeader(
             title: isRtl ? 'قيود الشبكة' : 'Connectivity Restrictions',
             accentColor: accent,

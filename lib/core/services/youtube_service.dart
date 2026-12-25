@@ -7,10 +7,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:synchronized/synchronized.dart';
 
-import '../../features/settings/provider/settings_provider.dart';
 import 'engine/engine_utils.dart' show TimestampedLruMap;
-import 'xdm_backend_client.dart';
-import 'xdm_backend_exceptions.dart';
 
 class StreamRefreshResult {
   final Map<String, dynamic> stream;
@@ -104,39 +101,76 @@ class YoutubeService {
   static List<Map<String, dynamic>>? getCachedStreamsForTesting(String key) =>
       _getCachedStreams(key);
 
-  static Future<List<Map<String, dynamic>>?> _getLocalFallbackStreams(
-      String url) async {
-    try {
-      if (!kIsWeb &&
-          Platform.isAndroid &&
-          SettingsProvider.instance.useLocalYtFallback) {
-        final res = await _extractorChannel.invokeMethod<List<dynamic>>(
-          'getStreams',
-          {'url': url},
-        );
-        if (res != null && res.isNotEmpty) {
-          final mapped = res
-              .map((item) => Map<String, dynamic>.from(item as Map))
-              .toList();
-          return mapped;
-        }
-      }
-    } catch (e) {
-      debugPrint('[YouTubeService] Local native extractor fallback failed: $e');
-    }
-    final videoId = extractVideoId(url) ?? url;
-    final cached = _getCachedStreams(videoId);
-    if (cached != null) {
-      debugPrint(
-          '[YouTubeService] Returning offline cached streams for $videoId');
-      return cached;
-    }
-    return null;
-  }
+  @visibleForTesting
+  static Future<List<Map<String, dynamic>>?> Function(String url)?
+      mockNewPipeStreams;
 
-  // FIX-H4: Circuit breaker state
-  static int _consecutiveTimeouts = 0;
-  static DateTime? _circuitBreakerUntil;
+  @visibleForTesting
+  static Future<Map<String, dynamic>?> Function(String url, {dynamic pageToken})?
+      mockNewPipePlaylist;
+
+  static Future<List<Map<String, dynamic>>> _extractWithNewPipe(
+    String url, {
+    bool forceRefresh = false,
+  }) async {
+    final cacheKey = extractVideoId(url) ?? url;
+    if (!forceRefresh) {
+      final cached = _getCachedStreams(cacheKey);
+      if (cached != null && cached.isNotEmpty) {
+        return cached;
+      }
+    }
+
+    if (kDebugMode && mockNewPipeStreams != null) {
+      final mocked = await mockNewPipeStreams!(url);
+      if (mocked != null && mocked.isNotEmpty) {
+        final title = mocked.first['title']?.toString() ?? 'Untitled';
+        final thumb = mocked.first['thumbnailUrl']?.toString();
+        final normalized = _parseStreams({
+          'title': title,
+          'thumbnailUrl': thumb,
+          'streams': mocked,
+        });
+        final out = normalized.isNotEmpty ? normalized : mocked;
+        _cacheStreams(cacheKey, out);
+        return out;
+      }
+      return [];
+    }
+
+    if (kIsWeb || !Platform.isAndroid) {
+      final cached = _getCachedStreams(cacheKey);
+      if (cached != null && cached.isNotEmpty) return cached;
+      throw UnsupportedError(
+        'Native NewPipeExtractor is only available on Android.',
+      );
+    }
+
+    final res = await _extractorChannel
+        .invokeMethod<List<dynamic>>('getStreams', {'url': url})
+        .timeout(
+          const Duration(seconds: 35),
+          onTimeout: () => throw TimeoutException(
+            'NewPipe stream extraction timed out after 35 seconds',
+          ),
+        );
+
+    if (res == null || res.isEmpty) return [];
+
+    final rawList = res
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+    final title = rawList.first['title']?.toString() ?? 'Untitled';
+    final thumb = rawList.first['thumbnailUrl']?.toString();
+    final parsed = _parseStreams({
+      'title': title,
+      'thumbnailUrl': thumb,
+      'streams': rawList,
+    });
+    final finalStreams = parsed.isNotEmpty ? parsed : rawList;
+    _cacheStreams(cacheKey, finalStreams);
+    return finalStreams;
+  }
 
   // FIX Y-01: Client rotation & cooldown state
   static final Map<String, DateTime> _clientCooldowns = {};
@@ -723,29 +757,12 @@ class YoutubeService {
     final targetUrl =
         videoId != null ? 'https://www.youtube.com/watch?v=$videoId' : url;
 
-    final settings = SettingsProvider.instance;
-    if (!settings.useRemoteBackend) {
-      final local = await _getLocalFallbackStreams(targetUrl);
-      if (local != null && local.isNotEmpty) {
-        _cacheStreams(videoId ?? url, local);
-        return local;
-      }
-      throw Exception(
-          'Remote backend is disabled and no local extraction fallback was available.');
-    }
-
     try {
-      // FIX-H4 / Y-03: Wrap backend call with 45s total budget timeout
-      final results = await _resolveWithRetry(
+      final results = await _extractWithNewPipe(
         targetUrl,
-        cookies: settings.sendBrowserCookiesToBackend ? currentCookies : null,
         forceRefresh: forceRefresh,
-      ).timeout(const Duration(seconds: 45), onTimeout: () {
-        throw const BackendTimeoutException('Total retry budget exceeded');
-      });
-
-      if (results != null && results.isNotEmpty) {
-        _cacheStreams(videoId ?? url, results);
+      );
+      if (results.isNotEmpty) {
         if (kDebugMode) {
           final combinedCount =
               results.where((s) => s['type'] == 'combined').length;
@@ -754,186 +771,36 @@ class YoutubeService {
           final videoOnlyCount =
               results.where((s) => s['type'] == 'video_only').length;
           debugPrint(
-            '[YoutubeService] Parsed ${results.length} streams (combined: $combinedCount, muxed: $muxedCount, audio: $audioCount, video_only: $videoOnlyCount)',
+            '[YoutubeService] NewPipe parsed ${results.length} streams '
+            '(combined: $combinedCount, muxed: $muxedCount, audio: $audioCount, video_only: $videoOnlyCount)',
           );
         }
         return results;
       }
-    } on TimeoutException catch (e) {
-      final local = await _getLocalFallbackStreams(targetUrl);
-      if (local != null && local.isNotEmpty) {
-        _cacheStreams(videoId ?? url, local);
-        return local;
-      }
-      throw Exception(
-          e.message ?? 'Stream resolution timed out after 45 seconds');
-    } on BackendException catch (e) {
-      final local = await _getLocalFallbackStreams(targetUrl);
-      if (local != null && local.isNotEmpty) {
-        _cacheStreams(videoId ?? url, local);
-        return local;
-      }
-      throw Exception(e.toUserMessage());
     } catch (e) {
-      final local = await _getLocalFallbackStreams(targetUrl);
-      if (local != null && local.isNotEmpty) {
-        _cacheStreams(videoId ?? url, local);
-        return local;
+      final cached = _getCachedStreams(videoId ?? url);
+      if (!forceRefresh && cached != null && cached.isNotEmpty) {
+        return cached;
       }
       throw Exception(_parseErrorMessage(e));
     }
 
-    final local = await _getLocalFallbackStreams(targetUrl);
-    if (local != null && local.isNotEmpty) {
-      _cacheStreams(videoId ?? url, local);
-      return local;
-    }
     throw Exception('No available streams found for this video.');
   }
 
   static Future<List<Map<String, dynamic>>?> getStreamsForAnyUrl(
     String url,
   ) async {
-    final uri = Uri.tryParse(url);
-    final host = uri?.host.toLowerCase() ?? '';
-    final isYouTubeHost = _isYouTubeHost(host) || _isYouTubeShortHost(host);
-
     final videoId = extractVideoId(url);
     final targetUrl =
         videoId != null ? 'https://www.youtube.com/watch?v=$videoId' : url;
 
     try {
-      final settings = SettingsProvider.instance;
-      if (!settings.useRemoteBackend) {
-        throw Exception(
-            'Remote backend is disabled in settings. Please enable it in Settings.');
-      }
-      final results = await _resolveWithRetry(
-        targetUrl,
-        cookies: isYouTubeHost && settings.sendBrowserCookiesToBackend
-            ? currentCookies
-            : null,
-      );
-
-      if (results != null && results.isNotEmpty) return results;
-    } on BackendException catch (e) {
-      final msg = e.message.toLowerCase();
-      final isYouTube = isYouTubeHost || isSupportedMediaHost(url);
-      final hasSpecificKeywords = msg.contains('sign in') ||
-          msg.contains('bot') ||
-          msg.contains('confirm') ||
-          msg.contains('age') ||
-          msg.contains('geo') ||
-          msg.contains('rate limit');
-
-      if (e is BackendBadRequestException || e is BackendNotFoundException) {
-        if (isYouTube || hasSpecificKeywords) {
-          throw Exception(e.toUserMessage());
-        }
-        return null;
-      }
-      throw Exception(e.toUserMessage());
+      final results = await _extractWithNewPipe(targetUrl);
+      return results.isNotEmpty ? results : null;
     } catch (e) {
       throw Exception(_parseErrorMessage(e));
     }
-
-    return null;
-  }
-
-  /// Resolves streams for [url] using the remote backend only.
-  static Future<List<Map<String, dynamic>>?> _resolveStreamsWithFallback(
-    String url, {
-    String? cookies,
-    bool forceRefresh = false,
-  }) async {
-    // Circuit breaker check: if 3 consecutive timeouts occurred, skip backend for 30s
-    if (_circuitBreakerUntil != null &&
-        DateTime.now().isBefore(_circuitBreakerUntil!)) {
-      throw Exception(
-          'YouTube backend circuit breaker active (30s cooldown due to consecutive timeouts).');
-    }
-
-    try {
-      final backendRes = await XdmBackendClient()
-          .getStreams(
-            url,
-            cookies: cookies,
-            oauthToken: YoutubeService.oauthToken,
-            forceRefresh: forceRefresh,
-          )
-          .timeout(const Duration(seconds: 35));
-      _consecutiveTimeouts = 0;
-      _circuitBreakerUntil = null;
-      final results = _parseStreams(backendRes);
-      return results.isNotEmpty ? results : null;
-    } catch (e) {
-      final isTimeout = e is TimeoutException ||
-          e is XdmBackendTimeoutException ||
-          e.toString().contains('timed out');
-      if (isTimeout) {
-        _consecutiveTimeouts++;
-        if (_consecutiveTimeouts >= 3) {
-          _circuitBreakerUntil =
-              DateTime.now().add(const Duration(seconds: 30));
-          debugPrint(
-              '[YoutubeService] Circuit breaker tripped (3 timeouts): skipping backend for 30s');
-        }
-      }
-      if (e is TimeoutException) {
-        throw Exception('Stream resolution timed out after 35 seconds');
-      }
-      rethrow;
-    }
-  }
-
-  // Retry stream resolution for transient errors and cold starts
-  // FIX P1-18: Support forceRefresh to bypass 10m cache for expired 403 URLs.
-  static Future<List<Map<String, dynamic>>?> _resolveWithRetry(
-    String url, {
-    String? cookies,
-    int maxRetries = 3,
-    bool forceRefresh = false,
-  }) async {
-    final stopwatch = Stopwatch()..start();
-    int effectiveRetries = maxRetries;
-    for (int attempt = 0; attempt <= effectiveRetries; attempt++) {
-      if (stopwatch.elapsed > const Duration(seconds: 45)) {
-        throw const BackendTimeoutException('Total retry budget exceeded');
-      }
-      try {
-        final result = await _resolveStreamsWithFallback(url,
-            cookies: cookies, forceRefresh: forceRefresh);
-        if (result != null && result.isNotEmpty) return result;
-
-        // result is null or empty — apply backoff before next attempt
-        if (attempt < effectiveRetries) {
-          final delay = Duration(seconds: 2 * (attempt + 1));
-          await Future.delayed(delay);
-        }
-        continue;
-      } catch (e) {
-        if (stopwatch.elapsed > const Duration(seconds: 45)) {
-          throw const BackendTimeoutException('Total retry budget exceeded');
-        }
-        final isTimeout = e is TimeoutException ||
-            e is XdmBackendTimeoutException ||
-            e.toString().contains('timed out');
-        // FIX-H4: In _resolveWithRetry, reduce max retries from 3 to 2 when timeout occurs
-        if (isTimeout && effectiveRetries > 2) {
-          effectiveRetries = 2;
-        }
-        final isPermanent = e is BackendUnauthorizedException;
-        if (attempt >= effectiveRetries || isPermanent) rethrow;
-        // Backoff: 2s, 4s (Cloud Run cold start needs time to spin up)
-        final delay = Duration(seconds: 2 * (attempt + 1));
-        debugPrint(
-          '[YoutubeService] Backend attempt ${attempt + 1} failed, '
-          'retrying in ${delay.inSeconds}s: $e',
-        );
-        await Future.delayed(delay);
-      }
-    }
-    return null;
   }
 
   static Future<Map<String, dynamic>?> getStreamForVideo(
@@ -1074,16 +941,35 @@ class YoutubeService {
         : 'https://www.youtube.com/playlist?list=$playlistId';
 
     try {
-      final settings = SettingsProvider.instance;
-      final backendRes = await XdmBackendClient().getPlaylist(
-        targetUrl,
-        cookies: settings.sendBrowserCookiesToBackend ? currentCookies : null,
-        pageToken: pageToken,
-        pageSize: pageSize,
-      );
+      Map<String, dynamic>? rawRes;
+      if (kDebugMode && mockNewPipePlaylist != null) {
+        rawRes = await mockNewPipePlaylist!(targetUrl, pageToken: pageToken);
+      } else {
+        if (kIsWeb || !Platform.isAndroid) {
+          throw UnsupportedError(
+            'Native NewPipeExtractor playlist extraction is only available on Android.',
+          );
+        }
+        final invoked = await _extractorChannel
+            .invokeMethod<Map<dynamic, dynamic>>('getPlaylistDetails', {
+          'url': targetUrl,
+          if (pageToken != null) 'pageToken': pageToken.toString(),
+        }).timeout(
+          const Duration(seconds: 35),
+          onTimeout: () => throw TimeoutException(
+            'Playlist extraction timed out after 35 seconds',
+          ),
+        );
+        if (invoked != null) {
+          rawRes = Map<String, dynamic>.from(invoked);
+        }
+      }
 
-      final info = backendRes['info'] as Map<String, dynamic>?;
-      final rawVideos = backendRes['videos'] as List?;
+      if (rawRes == null) return null;
+      final rawInfo = rawRes['info'];
+      final info =
+          rawInfo is Map ? Map<String, dynamic>.from(rawInfo) : null;
+      final rawVideos = rawRes['videos'] as List?;
       if (info != null && rawVideos != null) {
         final videoList = rawVideos.map((e) {
           final map = Map<String, dynamic>.from(e as Map);
@@ -1108,22 +994,14 @@ class YoutubeService {
         return {
           'info': info,
           'videos': videoList,
-          if (backendRes['note'] != null) 'note': backendRes['note'],
-          if (backendRes['nextPageToken'] != null)
-            'nextPageToken': backendRes['nextPageToken'],
+          if (rawRes['note'] != null) 'note': rawRes['note'],
+          if (rawRes['nextPageToken'] != null)
+            'nextPageToken': rawRes['nextPageToken'],
         };
       }
-    } on BackendRateLimitException catch (e) {
-      throw Exception(e.toUserMessage());
-    } on BackendBadRequestException catch (e) {
-      throw Exception(e.toUserMessage());
-    } on BackendNotFoundException catch (e) {
-      throw Exception(e.toUserMessage());
-    } on BackendUnauthorizedException catch (e) {
-      throw Exception(e.toUserMessage());
     } catch (e) {
       debugPrint(
-        '[YoutubeService] Backend error during getPlaylistDetails ($e).',
+        '[YoutubeService] NewPipe error during getPlaylistDetails ($e).',
       );
       throw Exception(_parseErrorMessage(e));
     }
@@ -1133,12 +1011,18 @@ class YoutubeService {
 
   static Future<List<Map<String, dynamic>>> search(String query) async {
     try {
-      final results = await XdmBackendClient().search(query);
-      return results;
-    } on BackendException catch (e) {
-      throw Exception(e.toUserMessage());
+      if (kIsWeb || !Platform.isAndroid) {
+        throw UnsupportedError(
+          'Native NewPipeExtractor search is only available on Android.',
+        );
+      }
+      final res = await _extractorChannel
+          .invokeMethod<List<dynamic>>('search', {'query': query})
+          .timeout(const Duration(seconds: 30));
+      if (res == null) return [];
+      return res.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     } catch (e) {
-      debugPrint('[YouTubeService] Search error: $e');
+      debugPrint('[YouTubeService] NewPipe search error: $e');
       throw Exception('Search failed: $e');
     }
   }
