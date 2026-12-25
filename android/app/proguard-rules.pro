@@ -42,8 +42,11 @@
     native <methods>;
 }
 
-# Mozilla Rhino / JVM runtime classes compatibility
+# Mozilla Rhino / JVM runtime classes compatibility (required by NewPipeExtractor)
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
 -dontwarn org.mozilla.javascript.**
+-dontwarn org.mozilla.javascript.tools.**
 -dontwarn java.beans.**
 -dontwarn javax.script.**
 

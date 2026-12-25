@@ -32,7 +32,7 @@ gradle.projectsLoaded {
                     useVersion("9.5.2")
                 }
                 if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-gradle-plugin") {
-                    useVersion("2.4.21")
+                    useVersion("2.5.0")
                 }
             }
         }
