@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -12,6 +13,7 @@ import '../provider/settings_provider.dart';
 import '../widgets/settings_highlight_target.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
+import 'rss_rules_screen.dart';
 
 class TorrentSettingsPage extends StatelessWidget with HapticHelper {
   const TorrentSettingsPage({super.key});
@@ -1113,6 +1115,66 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
               ],
             ),
           ],
+          const SizedBox(height: 12),
+          SettingsSectionHeader(
+            title: isRtl ? 'الأتمتة ونقل الملفات' : 'Automation & Storage',
+            accentColor: accent,
+            isDark: isDark,
+          ),
+          SettingsSectionGroup(
+            accentColor: accent,
+            children: [
+              SwitchTile(
+                accentColor: accent,
+                title: isRtl
+                    ? 'نقل التورنت المكتمل تلقائياً'
+                    : 'Auto-Move Completed Torrents',
+                subtitle: isRtl
+                    ? 'نقل ملفات التورنت لمجلد آخر فور اكتمال التحميل'
+                    : 'Relocate completed torrent files to a target directory',
+                value: settings.autoMoveCompletedTorrents,
+                onChanged: (val) {
+                  settings.setAutoMoveCompletedTorrents(val);
+                  triggerHaptic(settings);
+                },
+              ),
+              if (settings.autoMoveCompletedTorrents)
+                ActionTile(
+                  accentColor: accent,
+                  icon: Icons.drive_file_move_outline,
+                  title: isRtl ? 'مجلد النقل بعد الاكتمال' : 'Completed Move Folder',
+                  subtitle: settings.completedTorrentMovePath.isEmpty
+                      ? (isRtl ? 'لم يتم اختيار مجلد' : 'Not set — tap to choose')
+                      : settings.completedTorrentMovePath,
+                  onTap: () async {
+                    // ignore: deprecated_member_use
+                        final picked = await FilePicker.getDirectoryPath();
+                    if (picked != null && picked.isNotEmpty) {
+                      await settings.setCompletedTorrentMovePath(picked);
+                    }
+                  },
+                ),
+              ActionTile(
+                accentColor: accent,
+                icon: Icons.rss_feed_rounded,
+                title: isRtl
+                    ? 'تحميل RSS التلقائي (Regex)'
+                    : 'RSS Regex Auto-Downloader',
+                subtitle: isRtl
+                    ? 'مراقبة خلاصات RSS/Atom وتحميل التورنت المطابق تلقائياً'
+                    : 'Auto-download matching RSS/Atom torrent feeds with regex filters',
+                onTap: () {
+                  triggerHaptic(settings);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const RssRulesScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         ],
       ),
     );

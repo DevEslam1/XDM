@@ -21,6 +21,7 @@ import '../widgets/app_lock_screen.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
 import '../widgets/system_monitors_card.dart';
+import 'backup_restore_screen.dart';
 
 class AdvancedSettingsPage extends StatefulWidget {
   const AdvancedSettingsPage({super.key});
@@ -601,6 +602,25 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                 subtitle: 'Restore settings and bookmarks from a backup file',
                 buttonText: 'IMPORT',
                 onTap: () => BackupHelper.importBackup(context, settings),
+              ),
+              ActionTile(
+                accentColor:
+                    isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+                icon: Icons.enhanced_encryption_rounded,
+                title: isRtl
+                    ? 'النسخ الاحتياطي المشفر الكامل (AES-256)'
+                    : 'Encrypted Full Backup & Restore (AES-256)',
+                subtitle: isRtl
+                    ? 'تصدير واستعادة الإعدادات والقواعد والمهام بتشفير AES-256-GCM'
+                    : 'Export/restore rules, profiles, RSS & tasks with AES-256-GCM',
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const BackupRestoreScreen(),
+                    ),
+                  );
+                },
               ),
             ],
           ),

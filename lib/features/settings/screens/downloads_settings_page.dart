@@ -12,6 +12,7 @@ import '../provider/settings_provider.dart';
 import '../widgets/browser_extensions_sheet.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
+import 'domain_rules_screen.dart';
 
 class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
   const DownloadsSettingsPage({super.key});
@@ -716,6 +717,25 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
                 onTap: () {
                   triggerHaptic(settings);
                   BrowserExtensionsSheet.show(context);
+                },
+              ),
+              ActionTile(
+                accentColor: accent,
+                icon: Icons.rule_folder_rounded,
+                title: isRtl
+                    ? 'قواعد الدومين وفك الضغط التلقائي'
+                    : 'Domain Rules & Auto-Unarchive',
+                subtitle: isRtl
+                    ? 'تخصيص مجلد الحفظ والسرعة وفك الضغط لكل موقع'
+                    : 'Custom save folder, threads, speed cap & auto-extract per host',
+                onTap: () {
+                  triggerHaptic(settings);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DomainRulesScreen(),
+                    ),
+                  );
                 },
               ),
             ],

@@ -19,6 +19,7 @@ import '../provider/settings_provider.dart';
 import '../widgets/settings_highlight_target.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
+import 'speed_profiles_screen.dart';
 
 class NetworkSettingsPage extends StatefulWidget {
   /// Optional async hook invoked when applying proxy & SSL settings,
@@ -784,6 +785,35 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
                   ),
                 ),
               ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          SettingsSectionHeader(
+            title: isRtl ? 'جدولة السرعة الذكية' : 'Smart Speed Scheduling',
+            accentColor: accent,
+            isDark: isDark,
+          ),
+          SettingsSectionGroup(
+            accentColor: accent,
+            children: [
+              ActionTile(
+                accentColor: accent,
+                icon: Icons.speed_rounded,
+                title: isRtl
+                    ? 'بروفايلات السرعة الذكية'
+                    : 'Smart Speed Profiles',
+                subtitle: isRtl
+                    ? 'تحديد سرعات مختلفة للنهار والليل وأيام الأسبوع'
+                    : 'Schedule bandwidth caps & midnight-wrapping unlimited windows',
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SpeedProfilesScreen(),
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ],
