@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +17,8 @@ class CachedTorrentMetadata {
   final int cachedAtMs;
   final int lastAccessedMs;
   final List<NativeFileInfo> files;
+  final int? pieceLength;
+  final List<String> trackers;
 
   const CachedTorrentMetadata({
     required this.infoHash,
@@ -24,6 +27,8 @@ class CachedTorrentMetadata {
     required this.cachedAtMs,
     required this.lastAccessedMs,
     required this.files,
+    this.pieceLength,
+    this.trackers = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -33,6 +38,8 @@ class CachedTorrentMetadata {
         'totalSize': totalSize,
         'cachedAtMs': cachedAtMs,
         'lastAccessedMs': lastAccessedMs,
+        if (pieceLength != null && pieceLength! > 0) 'pieceLength': pieceLength,
+        if (trackers.isNotEmpty) 'trackers': trackers,
         'files': [
           for (final f in files)
             {
@@ -51,7 +58,10 @@ class CachedTorrentMetadata {
     final name = (json['name'] as String?)?.trim() ?? '';
     final totalSize = (json['totalSize'] as num?)?.toInt() ?? 0;
     final rawFiles = json['files'];
-    if (hash.isEmpty || totalSize <= 0 || rawFiles is! List || rawFiles.isEmpty) {
+    if (hash.isEmpty ||
+        totalSize <= 0 ||
+        rawFiles is! List ||
+        rawFiles.isEmpty) {
       return null;
     }
     final files = <NativeFileInfo>[];
@@ -67,6 +77,15 @@ class CachedTorrentMetadata {
       ));
     }
     if (files.isEmpty) return null;
+    final rawTrackers = json['trackers'];
+    final trackers = rawTrackers is List
+        ? rawTrackers
+            .whereType<String>()
+            .map((t) => t.trim())
+            .where((t) => t.isNotEmpty)
+            .toList()
+        : const <String>[];
+    final pieceLen = (json['pieceLength'] as num?)?.toInt();
     final now = DateTime.now().millisecondsSinceEpoch;
     return CachedTorrentMetadata(
       infoHash: hash,
@@ -75,10 +94,12 @@ class CachedTorrentMetadata {
       cachedAtMs: (json['cachedAtMs'] as num?)?.toInt() ?? now,
       lastAccessedMs: (json['lastAccessedMs'] as num?)?.toInt() ?? now,
       files: List.unmodifiable(files),
+      pieceLength: (pieceLen != null && pieceLen > 0) ? pieceLen : null,
+      trackers: List.unmodifiable(trackers),
     );
   }
 
-  /// Converts cached files to the legacy map format used by [DownloadMetadata].
+  /// Converts cached files to the legacy map format used by `DownloadMetadata`.
   List<Map<String, dynamic>> toMetadataFileMaps() => files
       .map((f) => {
             'name': f.name,
@@ -93,28 +114,47 @@ class CachedTorrentMetadata {
 /// Bounded persistent LRU cache for magnet/torrent metadata keyed by normalized
 /// lowercase infoHash (supports v1 hex, v1 base32, and v2 multihash).
 ///
-/// Decoupled from `TorrentResumeStore` so deleting a completed/cancelled task
-/// does not discard reusable magnet metadata for future re-adds.
+/// Uses an in-memory LRU index with debounced persistence so `get()` avoids
+/// disk writes on every read, while `put()`, `invalidate()`, `flushIndex()`,
+/// and `clear()` persist atomically.
 class TorrentMetadataCache {
   TorrentMetadataCache._();
 
   static const int defaultMaxEntries = 200;
   static const int defaultMaxTotalBytes = 10 * 1024 * 1024; // 10 MiB
+  static const Duration defaultFlushDebounce = Duration(seconds: 30);
 
   static final Lock _lock = Lock();
   static Directory? _cacheDirOverride;
   static int _maxEntries = defaultMaxEntries;
   static int _maxTotalBytes = defaultMaxTotalBytes;
+  static Duration _flushDebounce = defaultFlushDebounce;
+
+  static Map<String, Map<String, dynamic>>? _memoryIndex;
+  static String? _memoryIndexDirPath;
+  static bool _indexDirty = false;
+  static Timer? _flushTimer;
+
+  @visibleForTesting
+  static int indexDiskWriteCountForTesting = 0;
 
   @visibleForTesting
   static void configureForTesting({
     Directory? directory,
     int maxEntries = defaultMaxEntries,
     int maxTotalBytes = defaultMaxTotalBytes,
+    Duration flushDebounce = defaultFlushDebounce,
   }) {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _memoryIndex = null;
+    _memoryIndexDirPath = null;
+    _indexDirty = false;
+    indexDiskWriteCountForTesting = 0;
     _cacheDirOverride = directory;
     _maxEntries = maxEntries;
     _maxTotalBytes = maxTotalBytes;
+    _flushDebounce = flushDebounce;
   }
 
   /// Normalizes either a raw infoHash or a full `magnet:?xt=...` URI into a
@@ -216,24 +256,30 @@ class TorrentMetadataCache {
   static File _entryFile(Directory dir, String key) =>
       File(p.join(dir.path, '$key.meta.json'));
 
-  static Future<Map<String, Map<String, dynamic>>> _readIndex(
+  static Future<Map<String, Map<String, dynamic>>> _getIndexLocked(
     Directory dir,
   ) async {
+    if (_memoryIndex != null && _memoryIndexDirPath == dir.path) {
+      return _memoryIndex!;
+    }
     final file = _indexFile(dir);
-    if (!await file.exists()) return {};
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is Map) {
-        final out = <String, Map<String, dynamic>>{};
-        decoded.forEach((k, v) {
-          if (k is String && v is Map) {
-            out[k] = Map<String, dynamic>.from(v);
-          }
-        });
-        return out;
-      }
-    } catch (_) {}
-    return {};
+    final loaded = <String, Map<String, dynamic>>{};
+    if (await file.exists()) {
+      try {
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            if (k is String && v is Map) {
+              loaded[k] = Map<String, dynamic>.from(v);
+            }
+          });
+        }
+      } catch (_) {}
+    }
+    _memoryIndex = loaded;
+    _memoryIndexDirPath = dir.path;
+    _indexDirty = false;
+    return loaded;
   }
 
   static Future<void> _writeAtomically(File target, String content) async {
@@ -247,11 +293,42 @@ class TorrentMetadataCache {
     await tmp.rename(target.path);
   }
 
+  static Future<void> _persistIndexLocked(Directory dir) async {
+    final index = _memoryIndex;
+    if (index == null) return;
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _indexDirty = false;
+    await _writeAtomically(_indexFile(dir), jsonEncode(index));
+    indexDiskWriteCountForTesting++;
+  }
+
+  static void _scheduleLazyFlush() {
+    _indexDirty = true;
+    _flushTimer?.cancel();
+    _flushTimer = Timer(_flushDebounce, () {
+      unawaited(flushIndex());
+    });
+  }
+
+  /// Flushes any pending in-memory LRU timestamp updates to `index.json`.
+  static Future<void> flushIndex() async {
+    await _lock.synchronized(() async {
+      if (!_indexDirty || _memoryIndex == null) return;
+      try {
+        final dir = await _resolveDir();
+        await _persistIndexLocked(dir);
+      } catch (_) {}
+    });
+  }
+
   /// Looks up cached metadata by raw infoHash or magnet URI. Updates LRU
-  /// access timestamp on hit, and auto-cleans corrupt entries.
+  /// access timestamp in memory (lazy disk flush) and auto-cleans corrupt or
+  /// TTL-expired entries.
   static Future<CachedTorrentMetadata?> get(
     String infoHashOrMagnet, {
     DateTime? now,
+    Duration? maxAge,
   }) async {
     final key = extractNormalizedKey(infoHashOrMagnet);
     if (key == null) return null;
@@ -275,12 +352,21 @@ class TorrentMetadataCache {
           return null;
         }
 
-        final index = await _readIndex(dir);
-        final ts = (now ?? DateTime.now()).millisecondsSinceEpoch;
+        final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+        if (maxAge != null && (nowMs - entry.cachedAtMs) > maxAge.inMilliseconds) {
+          await _deleteQuietly(file);
+          final index = await _getIndexLocked(dir);
+          if (index.remove(key) != null) {
+            await _persistIndexLocked(dir);
+          }
+          return null;
+        }
+
+        final index = await _getIndexLocked(dir);
         final meta = index[key];
         if (meta != null) {
-          meta['lastAccessedMs'] = ts;
-          await _writeAtomically(_indexFile(dir), jsonEncode(index));
+          meta['lastAccessedMs'] = nowMs;
+          _scheduleLazyFlush();
         }
         return entry;
       } catch (_) {
@@ -300,12 +386,14 @@ class TorrentMetadataCache {
     required String name,
     required List<NativeFileInfo> files,
     int? totalSize,
+    int? pieceLength,
+    List<String> trackers = const [],
     DateTime? now,
   }) async {
     final key = extractNormalizedKey(infoHashOrMagnet);
     if (key == null || files.isEmpty) return false;
-    final computedSize =
-        totalSize ?? files.fold<int>(0, (sum, f) => sum + (f.size > 0 ? f.size : 0));
+    final computedSize = totalSize ??
+        files.fold<int>(0, (sum, f) => sum + (f.size > 0 ? f.size : 0));
     if (computedSize <= 0) return false;
 
     return _lock.synchronized(() async {
@@ -319,12 +407,17 @@ class TorrentMetadataCache {
           cachedAtMs: ts,
           lastAccessedMs: ts,
           files: List.unmodifiable(files),
+          pieceLength:
+              (pieceLength != null && pieceLength > 0) ? pieceLength : null,
+          trackers: List.unmodifiable(
+            trackers.map((t) => t.trim()).where((t) => t.isNotEmpty),
+          ),
         );
         final encoded = jsonEncode(entry.toJson());
         final file = _entryFile(dir, key);
         await _writeAtomically(file, encoded);
 
-        final index = await _readIndex(dir);
+        final index = await _getIndexLocked(dir);
         index[key] = {
           'lastAccessedMs': ts,
           'byteSize': utf8.encode(encoded).length,
@@ -333,8 +426,31 @@ class TorrentMetadataCache {
           'fileCount': files.length,
         };
         await _evictLocked(dir, index);
-        await _writeAtomically(_indexFile(dir), jsonEncode(index));
+        await _persistIndexLocked(dir);
         return true;
+      } catch (_) {
+        return false;
+      }
+    });
+  }
+
+  /// Removes a single cached torrent metadata entry (e.g. for manual refresh).
+  static Future<bool> invalidate(String infoHashOrMagnet) async {
+    final key = extractNormalizedKey(infoHashOrMagnet);
+    if (key == null) return false;
+
+    return _lock.synchronized(() async {
+      try {
+        final dir = await _resolveDir();
+        final file = _entryFile(dir, key);
+        final existed = await file.exists();
+        await _deleteQuietly(file);
+        final index = await _getIndexLocked(dir);
+        final removedFromIndex = index.remove(key) != null;
+        if (removedFromIndex) {
+          await _persistIndexLocked(dir);
+        }
+        return existed || removedFromIndex;
       } catch (_) {
         return false;
       }
@@ -368,6 +484,10 @@ class TorrentMetadataCache {
 
   static Future<void> clear() async {
     await _lock.synchronized(() async {
+      _flushTimer?.cancel();
+      _flushTimer = null;
+      _memoryIndex = {};
+      _indexDirty = false;
       try {
         final dir = await _resolveDir();
         if (await dir.exists()) {

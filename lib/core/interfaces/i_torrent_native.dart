@@ -2,6 +2,21 @@ import 'dart:async';
 
 import '../domain/torrent_models.dart';
 
+/// Relocation conflict policy passed to libtorrent's `move_storage`.
+enum TorrentMoveStorageFlags {
+  /// Overwrite existing files at the destination path.
+  alwaysReplaceFiles(0),
+
+  /// Fail the move if any destination file already exists.
+  failIfExist(1),
+
+  /// Keep existing destination files untouched and skip overwriting.
+  dontReplace(2);
+
+  final int nativeValue;
+  const TorrentMoveStorageFlags(this.nativeValue);
+}
+
 /// BitTorrent Alert types mapped from native libtorrent alerts.
 enum TorrentAlertType {
   metadataReceived,

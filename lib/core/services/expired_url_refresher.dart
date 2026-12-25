@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -16,6 +17,22 @@ class RefreshedDownloadLink {
   });
 }
 
+/// Lightweight HEAD probe snapshot used to verify that a refreshed download
+/// URL points to the same file before resuming a partial transfer.
+class RefreshedLinkProbeResult {
+  final int statusCode;
+  final int? contentLength;
+  final String? etag;
+  final String? contentType;
+
+  const RefreshedLinkProbeResult({
+    required this.statusCode,
+    this.contentLength,
+    this.etag,
+    this.contentType,
+  });
+}
+
 typedef ExpiredUrlRefreshRunner = Future<RefreshedDownloadLink?> Function({
   required String pageUrl,
   required String expiredUrl,
@@ -24,14 +41,25 @@ typedef ExpiredUrlRefreshRunner = Future<RefreshedDownloadLink?> Function({
   required Duration timeout,
 });
 
+typedef ExpiredUrlHeadProbe = Future<RefreshedLinkProbeResult?> Function(
+  String url,
+  Map<String, String> headers,
+  Duration timeout,
+);
+
 /// Automatically refreshes expired HTTP download URLs (403/410) by reloading
 /// the originating [pageUrl] inside a headless WebView, syncing fresh cookies,
-/// and intercepting the resulting download request.
+/// intercepting the resulting download request (via `onDownloadStartRequest`
+/// or `onLoadResource` fallback), and optionally verifying file identity with
+/// a lightweight `HEAD` probe before resuming.
 class ExpiredUrlRefresher {
   ExpiredUrlRefresher({
     ExpiredUrlRefreshRunner? runner,
+    ExpiredUrlHeadProbe? headProbe,
     this.defaultTimeout = const Duration(seconds: 25),
-  }) : _runner = runner;
+    this.probeTimeout = const Duration(seconds: 8),
+  })  : _runner = runner,
+        _headProbe = headProbe;
 
   static final ExpiredUrlRefresher instance = ExpiredUrlRefresher();
 
@@ -39,8 +67,14 @@ class ExpiredUrlRefresher {
   @visibleForTesting
   static ExpiredUrlRefreshRunner? testRunnerOverride;
 
+  /// Test hook so unit tests can stub out the HEAD identity probe cleanly.
+  @visibleForTesting
+  static ExpiredUrlHeadProbe? testHeadProbeOverride;
+
   final ExpiredUrlRefreshRunner? _runner;
+  final ExpiredUrlHeadProbe? _headProbe;
   final Duration defaultTimeout;
+  final Duration probeTimeout;
 
   /// Validates that [pageUrl] is a safe public HTTP(S) URL suitable for
   /// headless refresh.
@@ -84,6 +118,48 @@ class ExpiredUrlRefresher {
     return true;
   }
 
+  /// Verifies that a HEAD probe result matches the original partial file's
+  /// identity (status 2xx, non-HTML when expecting a binary file, matching
+  /// `Content-Length`, and non-conflicting strong `ETag`).
+  static bool verifyRefreshedIdentity({
+    required RefreshedLinkProbeResult probe,
+    int expectedFileSize = 0,
+    String? expectedFileName,
+    String? expectedEtag,
+  }) {
+    if (probe.statusCode < 200 || probe.statusCode >= 300) {
+      return false;
+    }
+
+    final ct = (probe.contentType ?? '').toLowerCase();
+    final expectedExt =
+        expectedFileName != null ? _extensionOf(expectedFileName) : '';
+    final expectsHtml = expectedExt == 'html' || expectedExt == 'htm';
+    if (!expectsHtml &&
+        (ct.contains('text/html') || ct.contains('application/xhtml+xml'))) {
+      return false;
+    }
+
+    if (expectedFileSize > 0 &&
+        probe.contentLength != null &&
+        probe.contentLength! > 0 &&
+        probe.contentLength != expectedFileSize) {
+      return false;
+    }
+
+    final origEtag = expectedEtag?.trim() ?? '';
+    final newEtag = probe.etag?.trim() ?? '';
+    if (origEtag.isNotEmpty &&
+        newEtag.isNotEmpty &&
+        !origEtag.startsWith('W/') &&
+        !newEtag.startsWith('W/') &&
+        origEtag != newEtag) {
+      return false;
+    }
+
+    return true;
+  }
+
   static bool _isBlockedHost(String host) {
     final lower = host.trim().toLowerCase();
     if (lower.isEmpty ||
@@ -104,18 +180,89 @@ class ExpiredUrlRefresher {
     return base.substring(dot + 1);
   }
 
+  static bool _looksLikeExpectedResource(
+    String candidateUrl,
+    String? expectedFileName,
+  ) {
+    if (expectedFileName == null || expectedFileName.trim().isEmpty) {
+      return false;
+    }
+    final uri = Uri.tryParse(candidateUrl);
+    if (uri == null) return false;
+    final lowerPath = Uri.decodeComponent(uri.path).toLowerCase();
+    final lowerExpected = expectedFileName.trim().toLowerCase();
+    if (lowerPath.endsWith('/$lowerExpected') || lowerPath == lowerExpected) {
+      return true;
+    }
+    final cdHint = uri.queryParameters['response-content-disposition'] ??
+        uri.queryParameters['content-disposition'] ??
+        '';
+    if (cdHint.toLowerCase().contains('attachment')) {
+      return true;
+    }
+    return false;
+  }
+
+  Future<RefreshedLinkProbeResult?> _probeCandidate(
+    String url,
+    Map<String, String> headers,
+  ) async {
+    final probeOverride = _headProbe ?? testHeadProbeOverride;
+    if (probeOverride != null) {
+      try {
+        final Future<RefreshedLinkProbeResult?> future = () async {
+          return await probeOverride(url, headers, probeTimeout);
+        }();
+        return await future.timeout(probeTimeout, onTimeout: () => null);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final dio = Dio(BaseOptions(
+      connectTimeout: probeTimeout,
+      receiveTimeout: probeTimeout,
+      followRedirects: true,
+      maxRedirects: 5,
+      validateStatus: (status) => status != null && status < 500,
+    ));
+    try {
+      final res = await dio.head<dynamic>(
+        url,
+        options: Options(headers: headers),
+      );
+      final rawLen = res.headers.value(Headers.contentLengthHeader);
+      return RefreshedLinkProbeResult(
+        statusCode: res.statusCode ?? 0,
+        contentLength: rawLen != null ? int.tryParse(rawLen) : null,
+        etag: res.headers.value('etag'),
+        contentType: res.headers.value(Headers.contentTypeHeader),
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      dio.close(force: true);
+    }
+  }
+
   /// Attempts to obtain a fresh download URL + cookies for [expiredUrl] by
-  /// visiting [pageUrl]. Returns `null` on invalid input, timeout, or failure.
+  /// visiting [pageUrl]. When [verifyIdentity] is true (and a probe succeeds),
+  /// verifies that the refreshed URL matches [expectedFileSize],
+  /// [expectedFileName], and [expectedEtag] before returning.
   Future<RefreshedDownloadLink?> refresh({
     required String pageUrl,
     required String expiredUrl,
     String? expectedFileName,
+    int expectedFileSize = 0,
+    String? expectedEtag,
     String? userAgent,
+    bool verifyIdentity = false,
     Duration? timeout,
   }) async {
     if (!isValidRefreshPageUrl(pageUrl)) return null;
     final effectiveTimeout = timeout ?? defaultTimeout;
 
+    RefreshedDownloadLink? result;
     final override = _runner ?? testRunnerOverride;
     if (override != null) {
       try {
@@ -128,30 +275,45 @@ class ExpiredUrlRefresher {
             timeout: effectiveTimeout,
           );
         }();
-        final result = await future.timeout(
+        result = await future.timeout(
           effectiveTimeout,
           onTimeout: () => null,
         );
-        if (result == null) return null;
-        if (!isAcceptableCandidateUrl(
-          result.url,
-          expectedFileName: expectedFileName,
-        )) {
-          return null;
-        }
-        return result;
       } catch (_) {
+        return null;
+      }
+    } else {
+      result = await _runHeadlessWebView(
+        pageUrl: pageUrl,
+        expiredUrl: expiredUrl,
+        expectedFileName: expectedFileName,
+        userAgent: userAgent,
+        timeout: effectiveTimeout,
+      );
+    }
+
+    if (result == null) return null;
+    if (!isAcceptableCandidateUrl(
+      result.url,
+      expectedFileName: expectedFileName,
+    )) {
+      return null;
+    }
+
+    if (verifyIdentity) {
+      final probe = await _probeCandidate(result.url, result.headers);
+      if (probe != null &&
+          !verifyRefreshedIdentity(
+            probe: probe,
+            expectedFileSize: expectedFileSize,
+            expectedFileName: expectedFileName,
+            expectedEtag: expectedEtag,
+          )) {
         return null;
       }
     }
 
-    return _runHeadlessWebView(
-      pageUrl: pageUrl,
-      expiredUrl: expiredUrl,
-      expectedFileName: expectedFileName,
-      userAgent: userAgent,
-      timeout: effectiveTimeout,
-    );
+    return result;
   }
 
   Future<RefreshedDownloadLink?> _runHeadlessWebView({
@@ -171,12 +333,30 @@ class ExpiredUrlRefresher {
       }
     }
 
+    Future<Map<String, String>> collectHeaders(String targetUrl) async {
+      final headers = <String, String>{'Referer': pageUrl};
+      if (userAgent != null && userAgent.trim().isNotEmpty) {
+        headers['User-Agent'] = userAgent.trim();
+      }
+      try {
+        final cookies = await CookieManager.instance().getCookies(
+          url: WebUri(targetUrl),
+        );
+        if (cookies.isNotEmpty) {
+          headers['Cookie'] =
+              cookies.map((c) => '${c.name}=${c.value}').join('; ');
+        }
+      } catch (_) {}
+      return headers;
+    }
+
     try {
       headless = HeadlessInAppWebView(
         initialUrlRequest: URLRequest(url: WebUri(pageUrl)),
         initialSettings: InAppWebViewSettings(
           javaScriptEnabled: true,
           useOnDownloadStart: true,
+          useOnLoadResource: true,
           thirdPartyCookiesEnabled: true,
           userAgent: userAgent,
         ),
@@ -188,29 +368,22 @@ class ExpiredUrlRefresher {
           )) {
             return;
           }
-          final headers = <String, String>{
-            'Referer': pageUrl,
-          };
-          if (userAgent != null && userAgent.isNotEmpty) {
-            headers['User-Agent'] = userAgent;
-          }
-          try {
-            final cookies = await CookieManager.instance().getCookies(
-              url: WebUri(newUrl),
-            );
-            final fallbackCookies = cookies.isEmpty
-                ? await CookieManager.instance().getCookies(
-                    url: WebUri(pageUrl),
-                  )
-                : cookies;
-            if (fallbackCookies.isNotEmpty) {
-              headers['Cookie'] = fallbackCookies
-                  .map((c) => '${c.name}=${c.value}')
-                  .join('; ');
-            }
-          } catch (_) {}
-
+          final headers = await collectHeaders(newUrl);
           completeOnce(RefreshedDownloadLink(url: newUrl, headers: headers));
+        },
+        onLoadResource: (controller, resource) async {
+          if (completer.isCompleted) return;
+          final resUrl = resource.url?.toString() ?? '';
+          if (resUrl.isEmpty || resUrl == expiredUrl) return;
+          if (!_looksLikeExpectedResource(resUrl, expectedFileName)) return;
+          if (!isAcceptableCandidateUrl(
+            resUrl,
+            expectedFileName: expectedFileName,
+          )) {
+            return;
+          }
+          final headers = await collectHeaders(resUrl);
+          completeOnce(RefreshedDownloadLink(url: resUrl, headers: headers));
         },
         onReceivedError: (controller, request, error) {
           if (request.isForMainFrame == true) {
@@ -223,7 +396,6 @@ class ExpiredUrlRefresher {
       await headless.run();
       return await completer.future;
     } catch (_) {
-      completeOnce(null);
       return null;
     } finally {
       timer?.cancel();

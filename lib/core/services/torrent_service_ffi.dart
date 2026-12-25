@@ -806,6 +806,77 @@ class TorrentService {
     }
   }
 
+  /// Relocates torrent files to [newPath], optionally checking available disk
+  /// space first, and waits for libtorrent's `storageMoved` or
+  /// `storageMovedFailed` alert before persisting updated resume data.
+  static Future<bool> moveStorageAndWait(
+    int torrentId,
+    String newPath, {
+    TorrentMoveStorageFlags flags = TorrentMoveStorageFlags.alwaysReplaceFiles,
+    Duration timeout = const Duration(seconds: 30),
+    Future<bool> Function(String path, int requiredBytes)? freeSpaceChecker,
+  }) async {
+    if (!isInitialized || torrentId < 0 || newPath.trim().isEmpty) {
+      return false;
+    }
+    if (!moveStorageSupported) {
+      _log.warning(
+          'moveStorageAndWait is not supported by the loaded native bridge');
+      return false;
+    }
+
+    final requiredBytes = _latestStats[torrentId]?.totalWanted ??
+        _native.getTorrentStatus(torrentId)?.totalWanted ??
+        0;
+    if (freeSpaceChecker != null && requiredBytes > 0) {
+      try {
+        final hasSpace = await freeSpaceChecker(newPath, requiredBytes);
+        if (!hasSpace) {
+          _log.warning(
+              'moveStorageAndWait aborted: insufficient free space at $newPath for $requiredBytes bytes');
+          return false;
+        }
+      } catch (e) {
+        _log.warning('moveStorageAndWait free-space check failed: $e');
+        return false;
+      }
+    }
+
+    final completer = Completer<bool>();
+    StreamSubscription<NativeAlertEvent>? sub;
+    try {
+      sub = _native.alertStream.listen((alert) {
+        if (alert.torrentId != torrentId) return;
+        if (alert.type == TorrentAlertType.storageMoved) {
+          if (!completer.isCompleted) completer.complete(true);
+        } else if (alert.type == TorrentAlertType.storageMovedFailed) {
+          if (!completer.isCompleted) completer.complete(false);
+        }
+      });
+
+      final dispatched = await _native.moveStorage(
+        torrentId,
+        newPath,
+        flags: flags.nativeValue,
+      );
+      if (!dispatched) return false;
+
+      final confirmed = await completer.future.timeout(
+        timeout,
+        onTimeout: () => false,
+      );
+      if (confirmed) {
+        await saveResumeData(torrentId);
+      }
+      return confirmed;
+    } catch (e) {
+      _log.warning('moveStorageAndWait failed for torrentId=$torrentId: $e');
+      return false;
+    } finally {
+      await sub?.cancel();
+    }
+  }
+
   static Future<void> saveResumeData(int torrentId) async {
     if (_state == TorrentSessionLifecycleState.uninitialized ||
         _state == TorrentSessionLifecycleState.initializing) {

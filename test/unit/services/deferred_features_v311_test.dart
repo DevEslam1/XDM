@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:dmx/core/domain/torrent_session_settings.dart';
 import 'package:dmx/core/interfaces/i_torrent_native.dart';
+import 'package:dmx/core/services/engine/http_transfer_job.dart';
 import 'package:dmx/core/services/expired_url_refresher.dart';
 import 'package:dmx/core/services/protocol_cache.dart';
 import 'package:dmx/core/services/torrent/fake_torrent_native.dart';
@@ -17,6 +19,7 @@ void main() {
   group('ExpiredUrlRefresher', () {
     tearDown(() {
       ExpiredUrlRefresher.testRunnerOverride = null;
+      ExpiredUrlRefresher.testHeadProbeOverride = null;
     });
 
     test('isValidRefreshPageUrl accepts public http/https and blocks SSRF/private/non-http', () {
@@ -383,6 +386,246 @@ void main() {
 
       await ProtocolCache.recordFailure(url);
       expect(ProtocolCache.get(url), isNull);
+    });
+  });
+
+  group('v3.0.11+ Upgrades (HEAD verify, LRU RAM index/TTL, moveStorageAndWait, ProtocolCache cap)', () {
+    tearDown(() {
+      ExpiredUrlRefresher.testRunnerOverride = null;
+      ExpiredUrlRefresher.testHeadProbeOverride = null;
+      TorrentMetadataCache.configureForTesting();
+      TorrentService.setNativeForTesting(FakeTorrentNative());
+    });
+
+    test('ExpiredUrlRefresher.verifyRefreshedIdentity guards status, HTML, Content-Length, and strong ETag', () {
+      expect(
+        ExpiredUrlRefresher.verifyRefreshedIdentity(
+          probe: const RefreshedLinkProbeResult(
+            statusCode: 200,
+            contentLength: 50000,
+            etag: '"abc123"',
+            contentType: 'application/zip',
+          ),
+          expectedFileSize: 50000,
+          expectedFileName: 'archive.zip',
+          expectedEtag: '"abc123"',
+        ),
+        isTrue,
+      );
+      // Rejects HTML landing page when expecting binary archive
+      expect(
+        ExpiredUrlRefresher.verifyRefreshedIdentity(
+          probe: const RefreshedLinkProbeResult(
+            statusCode: 200,
+            contentLength: 50000,
+            contentType: 'text/html; charset=utf-8',
+          ),
+          expectedFileSize: 50000,
+          expectedFileName: 'archive.zip',
+        ),
+        isFalse,
+      );
+      // Rejects mismatched Content-Length
+      expect(
+        ExpiredUrlRefresher.verifyRefreshedIdentity(
+          probe: const RefreshedLinkProbeResult(
+            statusCode: 200,
+            contentLength: 12345,
+            contentType: 'application/octet-stream',
+          ),
+          expectedFileSize: 50000,
+          expectedFileName: 'archive.zip',
+        ),
+        isFalse,
+      );
+      // Rejects conflicting strong ETag
+      expect(
+        ExpiredUrlRefresher.verifyRefreshedIdentity(
+          probe: const RefreshedLinkProbeResult(
+            statusCode: 200,
+            contentLength: 50000,
+            etag: '"different"',
+            contentType: 'application/zip',
+          ),
+          expectedFileSize: 50000,
+          expectedFileName: 'archive.zip',
+          expectedEtag: '"original"',
+        ),
+        isFalse,
+      );
+      // Rejects non-2xx
+      expect(
+        ExpiredUrlRefresher.verifyRefreshedIdentity(
+          probe: const RefreshedLinkProbeResult(statusCode: 403),
+          expectedFileSize: 50000,
+        ),
+        isFalse,
+      );
+    });
+
+    test('ExpiredUrlRefresher.refresh with verifyIdentity rejects mismatched probe and accepts matching probe', () async {
+      ExpiredUrlRefresher.testRunnerOverride = ({
+        required String pageUrl,
+        required String expiredUrl,
+        String? expectedFileName,
+        String? userAgent,
+        required Duration timeout,
+      }) async =>
+          const RefreshedDownloadLink(
+            url: 'https://cdn.example.com/archive.zip?sig=v2',
+          );
+
+      ExpiredUrlRefresher.testHeadProbeOverride = (url, headers, timeout) async =>
+          const RefreshedLinkProbeResult(
+            statusCode: 200,
+            contentLength: 999,
+            contentType: 'application/zip',
+          );
+
+      final rejected = await ExpiredUrlRefresher().refresh(
+        pageUrl: 'https://example.com/dl',
+        expiredUrl: 'https://cdn.example.com/archive.zip?sig=v1',
+        expectedFileName: 'archive.zip',
+        expectedFileSize: 50000,
+        verifyIdentity: true,
+      );
+      expect(rejected, isNull);
+
+      ExpiredUrlRefresher.testHeadProbeOverride = (url, headers, timeout) async =>
+          const RefreshedLinkProbeResult(
+            statusCode: 200,
+            contentLength: 50000,
+            contentType: 'application/zip',
+          );
+
+      final accepted = await ExpiredUrlRefresher().refresh(
+        pageUrl: 'https://example.com/dl',
+        expiredUrl: 'https://cdn.example.com/archive.zip?sig=v1',
+        expectedFileName: 'archive.zip',
+        expectedFileSize: 50000,
+        verifyIdentity: true,
+      );
+      expect(accepted, isNotNull);
+      expect(accepted!.url, 'https://cdn.example.com/archive.zip?sig=v2');
+    });
+
+    test('TorrentMetadataCache keeps LRU updates in RAM (lazy flush), stores pieceLength/trackers, enforces TTL, and supports invalidate', () async {
+      final dir = await Directory.systemTemp.createTemp('xdm_meta_v2_test_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      TorrentMetadataCache.configureForTesting(
+        directory: dir,
+        flushDebounce: const Duration(minutes: 5),
+      );
+
+      final t0 = DateTime.utc(2026, 6, 1, 12, 0, 0);
+      final h1 = 'a' * 40;
+      await TorrentMetadataCache.put(
+        infoHashOrMagnet: h1,
+        name: 'Arch ISO',
+        files: const [
+          NativeFileInfo(index: 0, name: 'arch.iso', path: 'arch.iso', size: 800000, isStreamable: false),
+        ],
+        pieceLength: 262144,
+        trackers: const ['udp://tracker.opentrackr.org:1337/announce'],
+        now: t0,
+      );
+      final writesAfterPut = TorrentMetadataCache.indexDiskWriteCountForTesting;
+      expect(writesAfterPut, 1);
+
+      // Reading updates RAM index without immediate disk write
+      final hit = await TorrentMetadataCache.get(
+        h1,
+        now: t0.add(const Duration(minutes: 10)),
+        maxAge: const Duration(hours: 24),
+      );
+      expect(hit, isNotNull);
+      expect(hit!.pieceLength, 262144);
+      expect(hit.trackers, ['udp://tracker.opentrackr.org:1337/announce']);
+      expect(TorrentMetadataCache.indexDiskWriteCountForTesting, writesAfterPut);
+
+      // Explicit flush persists dirty RAM index
+      await TorrentMetadataCache.flushIndex();
+      expect(TorrentMetadataCache.indexDiskWriteCountForTesting, writesAfterPut + 1);
+
+      // Expired by TTL -> returns null and deletes entry
+      final expired = await TorrentMetadataCache.get(
+        h1,
+        now: t0.add(const Duration(days: 8)),
+        maxAge: const Duration(days: 7),
+      );
+      expect(expired, isNull);
+
+      // Put again and verify invalidate()
+      await TorrentMetadataCache.put(
+        infoHashOrMagnet: h1,
+        name: 'Arch ISO',
+        files: const [
+          NativeFileInfo(index: 0, name: 'arch.iso', path: 'arch.iso', size: 800000, isStreamable: false),
+        ],
+        now: t0,
+      );
+      expect(await TorrentMetadataCache.invalidate(h1), isTrue);
+      expect(await TorrentMetadataCache.get(h1), isNull);
+    });
+
+    test('TorrentService.moveStorageAndWait checks free space and waits for storageMoved confirmation', () async {
+      final fakeNative = FakeTorrentNative()
+        ..capabilities = const TorrentNativeCapabilities.v2011();
+      TorrentService.setNativeForTesting(fakeNative);
+      await TorrentService.init();
+
+      fakeNative.seedTorrent(
+        id: 21,
+        name: 'Movie',
+        files: const [
+          NativeFileInfo(index: 0, name: 'movie.mkv', path: 'movie.mkv', size: 5000000, isStreamable: true),
+        ],
+      );
+
+      // Insufficient free space aborts before relocating
+      final blocked = await TorrentService.moveStorageAndWait(
+        21,
+        '/mnt/low_space',
+        freeSpaceChecker: (path, requiredBytes) async {
+          expect(requiredBytes, 5000000);
+          return false;
+        },
+      );
+      expect(blocked, isFalse);
+      expect(fakeNative.getTorrentStatus(21)?.savePath, '/downloads/');
+
+      // Sufficient free space succeeds after storageMoved alert
+      final confirmed = await TorrentService.moveStorageAndWait(
+        21,
+        '/mnt/sdcard/Movies',
+        flags: TorrentMoveStorageFlags.dontReplace,
+        freeSpaceChecker: (path, requiredBytes) async => true,
+      );
+      expect(confirmed, isTrue);
+      expect(fakeNative.getTorrentStatus(21)?.savePath, '/mnt/sdcard/Movies');
+    });
+
+    test('HttpTransferJob.computeProtocolConcurrencyCap and isProtocolFallbackError enforce H2/H3 limits and fallback', () {
+      expect(HttpTransferJob.computeProtocolConcurrencyCap(ProtocolSupport.http2, 16), 6);
+      expect(HttpTransferJob.computeProtocolConcurrencyCap(ProtocolSupport.http3, 12), 6);
+      expect(HttpTransferJob.computeProtocolConcurrencyCap(ProtocolSupport.http2, 4), 4);
+      expect(HttpTransferJob.computeProtocolConcurrencyCap(ProtocolSupport.http11, 16), 16);
+      expect(HttpTransferJob.computeProtocolConcurrencyCap(null, 12), 12);
+
+      expect(HttpTransferJob.isProtocolFallbackError(const HandshakeException('TLS fail')), isTrue);
+      expect(
+        HttpTransferJob.isProtocolFallbackError(
+          DioException(
+            requestOptions: RequestOptions(path: '/'),
+            error: const HandshakeException('bad cert'),
+          ),
+        ),
+        isTrue,
+      );
+      expect(HttpTransferJob.isProtocolFallbackError(Exception('HTTP/2 RST_STREAM PROTOCOL_ERROR')), isTrue);
+      expect(HttpTransferJob.isProtocolFallbackError(Exception('connection timeout')), isFalse);
     });
   });
 }

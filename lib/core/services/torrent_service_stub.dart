@@ -50,6 +50,14 @@ class TorrentService {
     int flags = 0,
   }) async =>
       false;
+  static Future<bool> moveStorageAndWait(
+    int torrentId,
+    String newPath, {
+    TorrentMoveStorageFlags flags = TorrentMoveStorageFlags.alwaysReplaceFiles,
+    Duration timeout = const Duration(seconds: 30),
+    Future<bool> Function(String path, int requiredBytes)? freeSpaceChecker,
+  }) async =>
+      false;
   static bool get sequentialDownloadEnabled => false;
   static double get shareRatioLimit => 2.0;
   static int get maxSeedingTimeMinutes => 0;

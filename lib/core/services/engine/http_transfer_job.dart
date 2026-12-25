@@ -1570,13 +1570,45 @@ class HttpTransferJob {
 
   /// Multi-threaded download with adaptive chunk scheduling, per-connection goodput
   /// monitoring, hot-chunk splitting, dead connection retirement, and integrity verification.
+  /// Caps parallel TCP sockets on known HTTP/2 and HTTP/3 hosts so multiplexed
+  /// servers are not flooded into 429/RST_STREAM rate limits.
+  @visibleForTesting
+  static int computeProtocolConcurrencyCap(
+    ProtocolSupport? protocol,
+    int requestedThreads,
+  ) {
+    final clamped = requestedThreads.clamp(1, 16);
+    if (protocol == ProtocolSupport.http2 ||
+        protocol == ProtocolSupport.http3) {
+      return min(clamped, 6);
+    }
+    return clamped;
+  }
+
+  /// Detects TLS handshake or HTTP/2 stream reset errors that should invalidate
+  /// cached HTTP/2 / HTTP/3 protocol hints for the host.
+  @visibleForTesting
+  static bool isProtocolFallbackError(Object error) {
+    if (error is HandshakeException) return true;
+    if (error is DioException && error.error is HandshakeException) return true;
+    final msg = error.toString().toLowerCase();
+    return msg.contains('handshake') ||
+        msg.contains('rst_stream') ||
+        msg.contains('protocol_error') ||
+        msg.contains('http/2');
+  }
+
   Future<void> _runMultiThreaded(Dio dio) async {
     final st = _state!;
     final host = Uri.tryParse(cmd.punyUrl)?.host ?? '';
     final learnedCap = ProtocolFallbackMemory.getHostConcurrencyCap(host);
+    final protoCap = computeProtocolConcurrencyCap(
+      ProtocolCache.get(cmd.punyUrl),
+      cmd.threadCount,
+    );
     final targetConcurrency = learnedCap != null
-        ? min(learnedCap, cmd.threadCount)
-        : cmd.threadCount.clamp(1, 16);
+        ? min(learnedCap, protoCap)
+        : protoCap;
 
     if (st.chunks.isEmpty) {
       st.chunks = ChunkScheduler.plan(
@@ -1941,6 +1973,11 @@ class HttpTransferJob {
                   e is PositionalFileWriterException ||
                   e is HtmlInsteadOfMediaException) {
                 rethrow;
+              }
+
+              // Invalidate cached H2/H3 hint on TLS handshake or HTTP/2 reset
+              if (isProtocolFallbackError(e)) {
+                unawaited(ProtocolCache.recordFailure(cmd.punyUrl));
               }
 
               // Check if server rate limited us (429/503) -> record concurrency cap

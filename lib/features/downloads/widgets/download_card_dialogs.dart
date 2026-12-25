@@ -139,6 +139,38 @@ void _showAdvancedControls(
                       }
                     },
                   ),
+                  if (task.isTorrent && TorrentService.moveStorageSupported)
+                    buildActionTile(
+                      icon: Icons.drive_file_move_outline,
+                      iconColor: blueClr,
+                      label: 'Move Storage',
+                      onTap: () async {
+                        Navigator.pop(sheetCtx);
+                        final picked =
+                            // libtorrent C++ requires a filesystem path
+                            // ignore: deprecated_member_use
+                            await FilePicker.getDirectoryPath(
+                          dialogTitle: 'Select new torrent folder',
+                        );
+                        if (picked == null || picked.trim().isEmpty) return;
+                        final moved = await provider.moveTorrentStorage(
+                          task.id,
+                          picked,
+                        );
+                        if (context.mounted) {
+                          ThemedSnackbar.show(
+                            context,
+                            message: moved
+                                ? 'Storage moved to $picked'
+                                : 'Failed to move torrent storage',
+                            color: moved ? greenClr : redClr,
+                            icon: moved
+                                ? Icons.check_circle_outline
+                                : Icons.error_outline,
+                          );
+                        }
+                      },
+                    ),
                   if (task.isTorrent)
                     buildActionTile(
                       icon: Icons.info_outline_rounded,

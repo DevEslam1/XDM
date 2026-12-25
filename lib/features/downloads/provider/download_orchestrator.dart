@@ -5035,7 +5035,9 @@ class DownloadOrchestrator {
                 pageUrl: refreshPageUrl!,
                 expiredUrl: current.url,
                 expectedFileName: current.fileName,
+                expectedFileSize: current.fileSize,
                 userAgent: current.customHeaders?['User-Agent'],
+                verifyIdentity: true,
               );
               if (refreshed != null && refreshed.url.isNotEmpty) {
                 final mergedHeaders = <String, String>{

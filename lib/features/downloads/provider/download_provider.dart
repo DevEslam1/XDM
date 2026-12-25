@@ -10,6 +10,7 @@ import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/interfaces/i_download_engine.dart';
+import '../../../core/interfaces/i_torrent_native.dart' show TorrentMoveStorageFlags;
 import '../../../core/services/database_service.dart';
 import '../../../core/services/diagnostic_service.dart';
 import '../../../core/services/download_engine.dart' hide DownloadCommand;
@@ -2627,6 +2628,43 @@ class DownloadProvider extends ChangeNotifier
     );
     await _setTask(updated);
     await resumeTask(id);
+  }
+
+  /// Relocates an active or paused torrent task's storage directory via
+  /// libtorrent and updates `savePath`/`localFilePath` in Drift only after
+  /// libtorrent confirms `storageMoved`.
+  Future<bool> moveTorrentStorage(
+    String taskId,
+    String newDirectory, {
+    TorrentMoveStorageFlags flags = TorrentMoveStorageFlags.alwaysReplaceFiles,
+  }) async {
+    final cleanDir = newDirectory.trim();
+    if (_disposed || cleanDir.isEmpty) return false;
+    final task = _findTask(taskId);
+    if (task == null || !task.isTorrent) return false;
+
+    final torrentId =
+        _torrentIds[taskId] ?? TorrentIdResolver.resolve(task);
+    if (torrentId == null || torrentId < 0) return false;
+
+    final moved = await TorrentService.moveStorageAndWait(
+      torrentId,
+      cleanDir,
+      flags: flags,
+    );
+    if (!moved) return false;
+
+    final newLocalPath = task.fileName.isNotEmpty
+        ? p.join(cleanDir, task.fileName)
+        : cleanDir;
+    final updated = task.copyWith(
+      savePath: cleanDir,
+      localFilePath: newLocalPath,
+      updatedAt: DateTime.now(),
+    );
+    await _setTask(updated);
+    notifyListeners();
+    return true;
   }
 
   Future<void> updateTaskUrl(
