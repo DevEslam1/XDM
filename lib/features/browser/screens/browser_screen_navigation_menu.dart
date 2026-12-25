@@ -106,31 +106,24 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
       return true;
     }
 
-    // (b) No WebView history AND this is an ad/popup/redirect tab → close it.
-    if (!activeTab.isHome && activeTab.origin != TabOrigin.userDirect) {
+    // (b) No WebView history AND either another tab exists or this is an
+    // ad/popup/redirect tab → close this tab and return to the previous tab.
+    final canCloseToPreviousTab = _tabs.length > 1 ||
+        (!activeTab.isHome && activeTab.origin != TabOrigin.userDirect);
+    if (canCloseToPreviousTab) {
       final closedUrl = activeTab.url;
+      final closedWasHome = activeTab.isHome;
       final closedIsIncognito = activeTab.isIncognito;
       final closedOrigin = activeTab.origin;
 
-      final tabToDispose = activeTab;
-      setState(() {
-        _recordClosedTab(tabToDispose);
-        // TabManager.closeTab() removes the tab from its internal list,
-        // recalculates _currentIndex (LRU-aware), clears per-tab state, persists,
-        // and disposes the tab post-frame. If this was the last tab it creates a
-        // fresh blank tab. Do NOT mutate _tabs here — it is unmodifiable.
-        _tabManager.closeTab(tabToDispose.id);
-        _updateLruOrder();
-      });
-      if (!_switchToPreviousTab()) {
-        final nowActive = _tabs[_currentTabIndex];
-        _urlController.text = nowActive.isHome ? '' : nowActive.url;
-      } else {
-        _saveTabs();
+      final tabIdx = _tabs.indexWhere((t) => t.id == activeTab.id);
+      if (tabIdx >= 0) {
+        _closeTabAtIndex(tabIdx);
       }
 
-      // Undo snackbar — re-creates the tab at the same URL if tapped.
-      if (mounted) {
+      // Undo snackbar — re-creates the tab at the same URL if tapped
+      // (skip for empty Home tabs so closing a blank tab stays silent).
+      if (mounted && !closedWasHome && closedUrl.isNotEmpty) {
         final settings = context.read<SettingsProvider>();
         final isDark = settings.isDarkMode;
         final isRtl = L10n.isRtl(context);

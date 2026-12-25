@@ -355,6 +355,19 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       }
       return;
     }
+    if (url.isNotEmpty &&
+        url != 'about:blank' &&
+        _adBlocker.isEnabled &&
+        !RedirectGuard.isSensitiveAuthOrChallengeUrl(url) &&
+        !AdBlockerService.isLikelyDownloadUrl(url) &&
+        !BrowserDetector.isAutoDownloadable(url) &&
+        _adBlocker.shouldBlock(url, pageUrl: tab.url)) {
+      _adBlocker.recordBlocked(url);
+      tab.controller?.stopLoading();
+      if (_closeAdBlockedTabIfAppropriate(tab, blockedUrl: url)) {
+        return;
+      }
+    }
     tab.hasCrashed = false;
     tab.hasError = false;
     tab.errorDescription = null;

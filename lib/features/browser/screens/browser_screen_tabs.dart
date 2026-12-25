@@ -1726,10 +1726,34 @@ mixin _TabsMixin on _BrowserScreenStateBase {
   }
 
   @override
+  bool _closeAdBlockedTabIfAppropriate(BrowserTab tab, {String? blockedUrl}) {
+    if (!mounted || tab.isDisposed || tab.canGoBack || _tabs.length <= 1) {
+      return false;
+    }
+    final isBlank = tab.url.isEmpty || tab.url == 'about:blank';
+    final ageMs = DateTime.now().millisecondsSinceEpoch - tab.createdAtMs;
+    final isFreshRedirect = ageMs < 6000 && tab.isLoading;
+    final isBlockedSelf =
+        blockedUrl != null && blockedUrl.isNotEmpty && tab.url == blockedUrl;
+    final isAdSpawned = isBlank ||
+        tab.origin != TabOrigin.userDirect ||
+        tab.windowId != null ||
+        isFreshRedirect ||
+        isBlockedSelf;
+    if (!isAdSpawned) return false;
+    final tabIdx = _tabs.indexWhere((t) => t.id == tab.id);
+    if (tabIdx < 0) return false;
+    _log.info('[AdBlocker] Auto-closing ad-blocked tab: ${blockedUrl ?? tab.url}');
+    _closeTabAtIndex(tabIdx);
+    return true;
+  }
+
+  @override
   void _closeTabAtIndex(int index) {
     if (index < 0 || index >= _tabs.length) return;
 
     final tab = _tabs[index];
+    _tabIdHistory.removeWhere((id) => id == tab.id);
     _recordClosedTab(tab);
     setState(() {
       // TabManager.closeTab() removes the tab from its internal list, recalculates

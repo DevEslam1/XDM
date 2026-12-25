@@ -1101,31 +1101,41 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               hasGesture: navigationAction.hasGesture == true,
                             );
                             if (res.decision == RedirectDecision.block) {
+                              widget.state._closeAdBlockedTabIfAppropriate(
+                                tab,
+                                blockedUrl: url,
+                              );
                               return NavigationActionPolicy.CANCEL;
                             }
                           }
 
                           // 0. Ad-blocker: cancel navigation-level ad redirects
                           // - Block sub-frame ad redirects.
-                          // - Also block & auto-close a newly spawned blank windowId popup tab
-                          //   whose very first navigation targets an ad domain (prevents leaving
-                          //   the user stranded on an empty page after clicking a download button).
-                          final isBlankPopupTab = tab.windowId != null &&
-                              (tab.url.isEmpty || tab.url == 'about:blank');
-                          if ((navigationAction.isForMainFrame != true ||
-                                  isBlankPopupTab) &&
-                              !AdBlockerService.isLikelyDownloadUrl(url) &&
-                              !BrowserDetector.isAutoDownloadable(url) &&
-                              widget.state._adBlocker
-                                  .shouldBlock(url, pageUrl: tab.url)) {
+                          // - Also block & auto-close tabs spawned for ads (blank popup tabs,
+                          //   ad/redirect tabs, or fresh redirect chains) so dead ad tabs
+                          //   don't linger open.
+                          final isMainFrame =
+                              navigationAction.isForMainFrame == true;
+                          final isAdBlockedUrl =
+                              widget.state._adBlocker.isEnabled &&
+                                  !AdBlockerService.isLikelyDownloadUrl(url) &&
+                                  !BrowserDetector.isAutoDownloadable(url) &&
+                                  widget.state._adBlocker
+                                      .shouldBlock(url, pageUrl: tab.url);
+                          if (isAdBlockedUrl &&
+                              (!isMainFrame ||
+                                  navigationAction.hasGesture != true ||
+                                  navigationAction.isRedirect == true ||
+                                  tab.windowId != null ||
+                                  tab.origin != TabOrigin.userDirect ||
+                                  tab.url.isEmpty ||
+                                  tab.url == 'about:blank')) {
                             widget.state._adBlocker.recordBlocked(url);
-                            if (isBlankPopupTab &&
-                                widget.state._tabs.length > 1) {
-                              final tabIdx = widget.state._tabs
-                                  .indexWhere((t) => t.id == tab.id);
-                              if (tabIdx >= 0) {
-                                widget.state._closeTabAtIndex(tabIdx);
-                              }
+                            if (isMainFrame) {
+                              widget.state._closeAdBlockedTabIfAppropriate(
+                                tab,
+                                blockedUrl: url,
+                              );
                             }
                             return NavigationActionPolicy.CANCEL;
                           }
@@ -1196,6 +1206,12 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                   .recordBlockedRequest(url);
                               widget.state._log
                                   .warning('[AdBlocker] Blocked: $url');
+                              if (navigationAction.isForMainFrame == true) {
+                                widget.state._closeAdBlockedTabIfAppropriate(
+                                  tab,
+                                  blockedUrl: url,
+                                );
+                              }
                               return NavigationActionPolicy.CANCEL;
 
                             case PageAction.openNewTab:

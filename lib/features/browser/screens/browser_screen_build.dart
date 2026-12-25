@@ -498,6 +498,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                 Icons.arrow_back_ios_new,
                                                 size: 15,
                                                 color: (activeTab.canGoBack ||
+                                                        _tabs.length > 1 ||
                                                         (!activeTab.isHome &&
                                                             activeTab.origin !=
                                                                 TabOrigin
@@ -511,6 +512,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                             ),
                                             tooltip: isRtl ? 'رجوع' : 'Go back',
                                             onPressed: (activeTab.canGoBack ||
+                                                    _tabs.length > 1 ||
                                                     (!activeTab.isHome &&
                                                         activeTab.origin !=
                                                             TabOrigin
