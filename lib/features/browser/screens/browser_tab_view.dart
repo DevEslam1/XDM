@@ -1299,6 +1299,13 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           //   don't linger open.
                           final isMainFrame =
                               navigationAction.isForMainFrame == true;
+                          final targetHost =
+                              Uri.tryParse(url)?.host.toLowerCase() ?? '';
+                          final isCrossSiteFromCurrentPage =
+                              tab.host.isNotEmpty &&
+                                  targetHost.isNotEmpty &&
+                                  !AdBlockerService.isSameSite(
+                                      targetHost, tab.host);
                           final isAdBlockedUrl =
                               widget.state._adBlocker.isEnabled &&
                                   !AdBlockerService.isLikelyDownloadUrl(url) &&
@@ -1309,11 +1316,18 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               (!isMainFrame ||
                                   navigationAction.hasGesture != true ||
                                   navigationAction.isRedirect == true ||
+                                  isCrossSiteFromCurrentPage ||
                                   tab.windowId != null ||
                                   tab.origin != TabOrigin.userDirect ||
                                   tab.url.isEmpty ||
                                   tab.url == 'about:blank')) {
                             widget.state._adBlocker.recordBlocked(url);
+                            final count =
+                                (widget.state._blockedAdsPerTab[tab.id] ?? 0) +
+                                    1;
+                            widget.state._blockedAdsPerTab[tab.id] = count;
+                            widget.state._blockedAdsNotifierFor(tab.id).value =
+                                count;
                             if (isMainFrame) {
                               widget.state._closeAdBlockedTabIfAppropriate(
                                 tab,

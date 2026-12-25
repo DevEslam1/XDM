@@ -120,6 +120,8 @@ class PageIntentClassifier {
         r'adnxs\.com|adsrvr\.org|criteo\.com|criteo\.net|'
         r'taboola\.com|outbrain\.com|revcontent\.com|mgid\.com|'
         r'popads\.net|popcash\.net|exoclick\.com|exosrv\.com|'
+        r'realsrv\.com|magsrv\.com|tsyndicate\.com|acscdn\.com|'
+        r'onclickperformance\.com|onclkds\.com|highperformanceformat\.com|'
         r'juicyads\.com|trafficjunky\.com|hilltopads\.net|'
         r'clickadu\.com|adsterra\.com|propellerads\.com|'
         r'onclickads\.net|onclickmax\.com|onclickmega\.com|'
@@ -410,6 +412,9 @@ class PageIntentClassifier {
             lowerTarget.contains('dgdrive.') ||
             lowerTarget.contains('apkadmin.') ||
             lowerTarget.contains('dropapk.') ||
+            lowerTarget.contains('itorrents.org') ||
+            lowerTarget.contains('torrage.info') ||
+            lowerTarget.contains('btcache.me') ||
             lowerTarget.contains('drive.google.com') ||
             lowerTarget.contains('dropbox.com') ||
             lowerTarget.contains('archive.org');

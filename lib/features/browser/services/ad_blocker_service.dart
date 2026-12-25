@@ -201,12 +201,23 @@ class AdBlockerService {
       }
     }
 
+    final host = extractHostAndPath(url).$1;
+    if (host == 'itorrents.org' ||
+        host.endsWith('.itorrents.org') ||
+        host == 'torrage.info' ||
+        host.endsWith('.torrage.info') ||
+        host == 'btcache.me' ||
+        host.endsWith('.btcache.me')) {
+      return true;
+    }
+
     if (lowerPath.contains('/download') ||
         lowerPath.contains('/downloads') ||
         lowerPath.contains('/dl/') ||
         lowerPath.contains('/dload/') ||
         lowerPath.contains('/getfile') ||
         lowerPath.contains('/files/') ||
+        lowerPath.contains('/torrent.php') ||
         lower.contains('download_file') ||
         lower.contains('?download') ||
         lower.contains('&download') ||
@@ -482,6 +493,36 @@ class AdBlockerService {
     return false;
   }
   
+  function neutralizeClickHijackOverlays(root) {
+    try {
+      var vw = window.innerWidth || 0;
+      var vh = window.innerHeight || 0;
+      if (vw < 100 || vh < 100) return;
+      var candidates = root.querySelectorAll('a[style], div[style], section[style]');
+      for (var i = 0; i < candidates.length && i < 120; i++) {
+        var el = candidates[i];
+        if (!el || el.nodeType !== 1 || isDownloadElement(el)) continue;
+        if (el.querySelector && el.querySelector('input, form, video, audio, iframe[src*="challenges.cloudflare"], button')) continue;
+        var st = window.getComputedStyle(el);
+        if (!st) continue;
+        if (st.position !== 'fixed' && st.position !== 'absolute') continue;
+        var z = parseInt(st.zIndex, 10);
+        if (isNaN(z) || z < 9999) continue;
+        var rect = el.getBoundingClientRect();
+        if (rect.width < vw * 0.75 || rect.height < vh * 0.75) continue;
+        var opacity = parseFloat(st.opacity);
+        var bg = (st.backgroundColor || '').replace(/\\s+/g, '').toLowerCase();
+        var isTransparentBg = bg === 'transparent' || bg === 'rgba(0,0,0,0)';
+        var text = (el.innerText || el.textContent || '').trim();
+        var hasVisibleMedia = el.querySelector && el.querySelector('img, svg, canvas');
+        if ((!isNaN(opacity) && opacity <= 0.05) || (isTransparentBg && text.length === 0 && !hasVisibleMedia)) {
+          el.style.setProperty('pointer-events', 'none', 'important');
+          el.style.setProperty('display', 'none', 'important');
+        }
+      }
+    } catch(e) {}
+  }
+
   function removeAds(root) {
     if (!root || !root.querySelectorAll) return;
     adSelectors.forEach(sel => {
@@ -496,6 +537,7 @@ class AdBlockerService {
         });
       } catch(e) {}
     });
+    neutralizeClickHijackOverlays(root);
   }
   
   removeAds(document);
@@ -698,12 +740,22 @@ class AdBlockerService {
     'popcash.net',
     'propellerads.com',
     'exoclick.com',
+    'realsrv.com',
+    'magsrv.com',
+    'tsyndicate.com',
     'trafficjunky.com',
     'adsterra.com',
+    'highperformanceformat.com',
+    'profitablegate.com',
+    'topcreativeformat.com',
     'hilltopads.net',
     'juicyads.com',
     'clickadu.com',
     'onclickads.net',
+    'onclickperformance.com',
+    'onclkds.com',
+    'acscdn.com',
+    'acint.net',
     'mgid.com',
     'revcontent.com',
     'amazon-adsystem.com',
@@ -833,7 +885,8 @@ class AdBlockerService {
       final parts = host.split('.');
       for (var i = 1; i < parts.length - 1; i++) {
         final parent = parts.sublist(i).join('.');
-        if (_mergedBlockedDomains.contains(parent)) {
+        if (_mergedBlockedDomains.contains(parent) ||
+            _adHostnames.contains(parent)) {
           _recordBlocked(host);
           return true;
         }

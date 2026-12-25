@@ -234,6 +234,15 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                     : downloadUrl,
                 suggestedName: probedName,
                 downloadPageUrl: pageUrl,
+                mimeType: (probe != null &&
+                        !probe.isInconclusive &&
+                        probe.contentType.isNotEmpty)
+                    ? probe.contentType
+                    : null,
+                contentLength:
+                    (probe != null && probe.contentLength > 0)
+                        ? probe.contentLength
+                        : null,
               );
             }
 
@@ -1328,6 +1337,8 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
     String? audioUrl,
     int? videoSize,
     int? audioSize,
+    String? mimeType,
+    int? contentLength,
   }) async {
     final settingsProvider = _settings;
     final isRtl = L10n.isRtl(context);
@@ -1341,6 +1352,8 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
       audioUrl: audioUrl,
       videoSize: videoSize,
       audioSize: audioSize,
+      mimeType: mimeType,
+      contentLength: contentLength,
     );
 
     if (!mounted) return;

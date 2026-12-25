@@ -1,4 +1,5 @@
 import 'package:dmx/features/browser/models/browser_tab.dart';
+import 'package:dmx/features/browser/services/ad_blocker_service.dart';
 import 'package:dmx/features/browser/services/blob_download_bridge.dart';
 import 'package:dmx/features/browser/services/download_interceptor.dart';
 import 'package:dmx/features/browser/services/page_intent_classifier.dart';
@@ -169,6 +170,90 @@ void main() {
         mimeType: 'application/x-bittorrent; charset=utf-8',
       );
       expect(fallback.endsWith('.torrent'), isTrue);
+    });
+  });
+
+  group('1337x torrent portal mirrors, popunders & click-hijack protection', () {
+    test('AdBlockerService protects 1337x torrent cache mirrors', () {
+      expect(
+        AdBlockerService.isLikelyDownloadUrl(
+          'https://itorrents.org/torrent/0123456789ABCDEF0123456789ABCDEF01234567.torrent',
+        ),
+        isTrue,
+      );
+      expect(
+        AdBlockerService.isLikelyDownloadUrl(
+          'https://torrage.info/torrent.php?h=0123456789ABCDEF0123456789ABCDEF01234567',
+        ),
+        isTrue,
+      );
+      expect(
+        AdBlockerService.isLikelyDownloadUrl(
+          'https://btcache.me/torrent/0123456789ABCDEF0123456789ABCDEF01234567',
+        ),
+        isTrue,
+      );
+    });
+
+    test('AdBlockerService blocks active 1337x popunder & click-hijack networks',
+        () {
+      final adBlocker = AdBlockerService.instance;
+      adBlocker.setEnabled(true);
+      const pageUrl = 'https://1337x.to/torrent/1234567/sample-release/';
+      for (final adUrl in [
+        'https://a.realsrv.com/pop.php?idzone=123',
+        'https://a.magsrv.com/ad-provider.js',
+        'https://tsyndicate.com/api/v1/direct/abc',
+        'https://acscdn.com/script/aclib.js',
+        'https://onclickperformance.com/afu.php?zoneid=999',
+        'https://highperformanceformat.com/invoke.js',
+      ]) {
+        expect(
+          adBlocker.shouldBlockUrl(adUrl, pageUrl: pageUrl),
+          isTrue,
+          reason: 'Expected $adUrl to be blocked on 1337x',
+        );
+      }
+    });
+
+    test(
+        'PageIntentClassifier allows 1337x mirror clicks and flags popunder domains',
+        () {
+      final classifier = PageIntentClassifier.instance;
+      const pageUrl = 'https://1337x.to/torrent/1234567/sample-release/';
+
+      final torrage = classifier.classifyWithContext(
+        currentUrl: pageUrl,
+        targetUrl:
+            'https://torrage.info/torrent.php?h=0123456789ABCDEF0123456789ABCDEF01234567',
+        isUserInitiated: true,
+        isFromClick: true,
+      );
+      expect(torrage.intent, isNot(PageIntent.adPage));
+
+      final btcache = classifier.classifyWithContext(
+        currentUrl: pageUrl,
+        targetUrl:
+            'https://btcache.me/torrent/0123456789ABCDEF0123456789ABCDEF01234567',
+        isUserInitiated: true,
+        isFromClick: true,
+      );
+      expect(btcache.intent, isNot(PageIntent.adPage));
+
+      final popunder = classifier.classify('https://a.realsrv.com/pop?z=1');
+      expect(popunder.intent, PageIntent.adPage);
+    });
+
+    test('dynamicAdBlockJs includes invisible click-hijack overlay neutralizer',
+        () {
+      expect(
+        AdBlockerService.dynamicAdBlockJs,
+        contains('neutralizeClickHijackOverlays'),
+      );
+      expect(
+        AdBlockerService.dynamicAdBlockJs,
+        contains('pointer-events'),
+      );
     });
   });
 }
