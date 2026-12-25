@@ -765,18 +765,7 @@ class DmxEmptyState extends StatelessWidget {
                   padding: EdgeInsets.all(containerPadding),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      begin: AlignmentDirectional.topStart,
-                      end: AlignmentDirectional.bottomEnd,
-                      colors: [
-                        accent.withValues(alpha: isDark ? 0.16 : 0.12),
-                        accent.withValues(alpha: isDark ? 0.05 : 0.04),
-                      ],
-                    ),
-                    border: Border.all(
-                      color: accent.withValues(alpha: isDark ? 0.24 : 0.20),
-                      width: 1,
-                    ),
+                    color: accent.withValues(alpha: isDark ? 0.12 : 0.09),
                   ),
                   child: Icon(icon, size: iconSize, color: accent),
                 ),

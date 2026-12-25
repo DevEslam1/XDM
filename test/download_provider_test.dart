@@ -84,6 +84,7 @@ class FakeDownloadEngine extends DownloadEngine {
     int? ytCounterpartSize,
     int? ytCounterpartDownloadedBytes,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   }) {
     startedUrls.add(url);
     final completer = Completer<void>();
@@ -1381,6 +1382,7 @@ class FakeDownloadEngine403 extends DownloadEngine {
     int? ytCounterpartSize,
     int? ytCounterpartDownloadedBytes,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   }) async {
     throw DioException(
       requestOptions: response.requestOptions,

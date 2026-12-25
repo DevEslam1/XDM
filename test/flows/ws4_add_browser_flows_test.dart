@@ -73,6 +73,7 @@ class _ScriptedDownloadProvider extends DownloadProvider {
     String? category,
     String? savePath,
     int? threadCount,
+    int? speedLimitKbps,
     DateTime? scheduledAt,
     String? downloadPageUrl,
     String? youtubeQualityPreset,

@@ -300,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen>
                                             horizontalPad,
                                             2,
                                             horizontalPad,
-                                            DmxTokens.spaceLg,
+                                            DmxTokens.spaceMd,
                                           ),
                                           child: const DownloadStatsPanel(),
                                         )
@@ -309,16 +309,14 @@ class _HomeScreenState extends State<HomeScreen>
                               ),
                               _stagger(
                                 0.16,
-                                Padding(
+                                FilterChipsBar(
+                                  isHistory: _selectedTab == 1,
                                   padding: EdgeInsets.symmetric(
                                     horizontal: horizontalPad,
                                   ),
-                                  child: FilterChipsBar(
-                                    isHistory: _selectedTab == 1,
-                                  ),
                                 ),
                               ),
-                              const SizedBox(height: DmxTokens.spaceLg),
+                              const SizedBox(height: DmxTokens.spaceMd),
                               _stagger(
                                 0.20,
                                 HomeSectionHeader(
@@ -328,7 +326,7 @@ class _HomeScreenState extends State<HomeScreen>
                                   isRtl: isRtl,
                                 ),
                               ),
-                              const SizedBox(height: DmxTokens.spaceMd),
+                              const SizedBox(height: DmxTokens.spaceSm),
                             ],
                           ),
                         ),
@@ -432,61 +430,31 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
 
-    final isAmoled = context.select<SettingsProvider, bool>((s) => s.isAmoledMode);
-    final surfaceClr = AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: true);
+    final hsl = HSLColor.fromColor(accentClr);
+    final fabBg = isDark
+        ? hsl.withLightness(hsl.lightness.clamp(0.38, 0.48)).toColor()
+        : accentClr;
 
     return AnimatedPadding(
       padding: EdgeInsets.only(bottom: bottomPadding),
       duration: AppTheme.motionBase,
       curve: AppTheme.motionCurve,
-      child: Container(
-        decoration: classicUi
-            ? null
-            : BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    accentClr.withValues(alpha: isDark ? 0.28 : 0.20),
-                    surfaceClr.withValues(alpha: isDark ? 0.90 : 0.94),
-                  ],
-                ),
-                border: Border.all(
-                  color: accentClr.withValues(alpha: isDark ? 0.48 : 0.36),
-                  width: 1.0,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTheme.amoledBackground
-                        .withValues(alpha: isDark ? 0.48 : 0.14),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
-                  ),
-                  BoxShadow(
-                    color: accentClr.withValues(alpha: isDark ? 0.22 : 0.14),
-                    blurRadius: 14,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-        child: Semantics(
-          button: true,
-          label: 'Add new download',
-          hint: 'Double tap to create a new download',
-          child: FloatingActionButton(
-            heroTag: 'home_fab',
-            tooltip: L10n.of(context, 'add_download'),
-            backgroundColor: classicUi ? accentClr : Colors.transparent,
-            foregroundColor: classicUi ? AppTheme.inkOn(accentClr) : accentClr,
-            elevation: classicUi ? 3 : 0,
-            highlightElevation: classicUi ? 6 : 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-            ),
-            onPressed: _openAddDownloadDialog,
-            child: const Icon(Icons.add_rounded, size: 25),
+      child: Semantics(
+        button: true,
+        label: 'Add new download',
+        hint: 'Double tap to create a new download',
+        child: FloatingActionButton(
+          heroTag: 'home_fab',
+          tooltip: L10n.of(context, 'add_download'),
+          backgroundColor: fabBg,
+          foregroundColor: Colors.white,
+          elevation: 2,
+          highlightElevation: 4,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
           ),
+          onPressed: _openAddDownloadDialog,
+          child: const Icon(Icons.add_rounded, size: 25),
         ),
       ),
     );

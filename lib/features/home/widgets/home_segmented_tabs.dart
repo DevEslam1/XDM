@@ -65,8 +65,10 @@ class HomeSegmentedTabs extends StatelessWidget {
             decoration: BoxDecoration(
               color: surfaceClr,
               borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
-              border: Border.all(color: borderClr, width: DmxTokens.borderThin),
-              boxShadow: AppTheme.cardShadow(isDark),
+              border: Border.all(
+                color: borderClr.withValues(alpha: isDark ? 0.55 : 0.8),
+                width: DmxTokens.borderThin,
+              ),
             ),
             child: Row(
               children: [
@@ -135,26 +137,13 @@ class _SegmentPill extends StatelessWidget {
             child: AnimatedContainer(
               duration: AppTheme.motionBase,
               curve: AppTheme.motionCurve,
-              constraints: const BoxConstraints(minHeight: 48),
+              constraints: const BoxConstraints(minHeight: 42),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                gradient: isSelected
-                    ? LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          accentClr.withValues(alpha: isDark ? 0.24 : 0.16),
-                          accentClr.withValues(alpha: isDark ? 0.11 : 0.08),
-                        ],
-                      )
-                    : null,
+                color: isSelected
+                    ? accentClr.withValues(alpha: isDark ? 0.16 : 0.12)
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                border: Border.all(
-                  color: isSelected
-                      ? accentClr.withValues(alpha: isDark ? 0.42 : 0.34)
-                      : Colors.transparent,
-                  width: 1.0,
-                ),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,

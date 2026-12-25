@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:dmx/core/domain/torrent_models.dart';
 import 'package:dmx/core/interfaces/i_torrent_native.dart';
 import 'package:dmx/core/services/background_timer_manager.dart';
 import 'package:dmx/core/services/dio_client_pool.dart';

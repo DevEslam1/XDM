@@ -138,7 +138,6 @@ class HomeSectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final textClr = AppTheme.textPrimaryOf(isDark);
     final secClr = AppTheme.textSecondaryOf(isDark);
-    final surfaceClr = AppTheme.surfaceColor(isDark, isAmoled: isAmoled);
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
     final activeColor = context.select<DownloadProvider, Color>(
       (p) => getActiveFilterColor(p, isDark),
@@ -183,12 +182,9 @@ class HomeSectionHeader extends StatelessWidget {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppTheme.panelBg(isDark, isAmoled: isAmoled),
+                      color: AppTheme.textPrimaryOf(isDark)
+                          .withValues(alpha: isDark ? 0.07 : 0.06),
                       borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
-                      border: Border.all(
-                        color: borderClr,
-                        width: DmxTokens.borderThin,
-                      ),
                     ),
                     child: Text(
                       formatLocalizedNumber(context, count),
@@ -256,19 +252,19 @@ class HomeSectionHeader extends StatelessWidget {
                 ],
                 child: Container(
                   constraints:
-                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                      const BoxConstraints(minWidth: 44, minHeight: 38),
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 8,
+                    horizontal: 10,
+                    vertical: 7,
                   ),
                   decoration: BoxDecoration(
-                    color: surfaceClr,
-                    borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-                    border: Border.all(
-                      color: borderClr,
-                      width: DmxTokens.borderThin,
+                    color: AppTheme.surfaceColor(
+                      isDark,
+                      isAmoled: isAmoled,
+                      elevated: isAmoled,
                     ),
+                    borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -280,7 +276,7 @@ class HomeSectionHeader extends StatelessWidget {
                         color: secClr,
                         size: 14,
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
                       Icon(Icons.sort_rounded, color: secClr, size: 16),
                     ],
                   ),

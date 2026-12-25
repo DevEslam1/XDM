@@ -17,11 +17,16 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: Selector<SettingsProvider, ({bool isDark, bool classicUi})>(
-        selector: (_, settings) =>
-            (isDark: settings.isDarkMode, classicUi: settings.classicUi),
+      child: Selector<SettingsProvider,
+          ({bool isDark, bool isAmoled, bool classicUi})>(
+        selector: (_, settings) => (
+          isDark: settings.isDarkMode,
+          isAmoled: settings.isAmoledMode,
+          classicUi: settings.classicUi,
+        ),
         builder: (context, settingsState, _) {
           final isDark = settingsState.isDark;
+          final isAmoled = settingsState.isAmoled;
           final violetClr =
               isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet;
           final greenClr =
@@ -33,8 +38,10 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
               isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary;
           final mutedClr =
               isDark ? AppTheme.textMuted : AppTheme.lightTextMuted;
-          final dividerClr =
-              isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle;
+          final dividerClr = AppTheme.hairlineBorder(
+            isDark,
+            isAmoled: isAmoled,
+          ).withValues(alpha: 0.65);
 
           return Selector<DownloadProvider, _StatsData>(
             selector: (_, p) => _StatsData(
@@ -52,39 +59,30 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
             ),
             builder: (context, data, _) {
               final accentClr = data.accent;
+              final statusColor = data.hasActive ? greenClr : mutedClr;
+              final statusLabel = data.hasActive
+                  ? L10n.of(context, 'stats_active_short')
+                  : 'IDLE';
+
+              void toggleFilter(String target) {
+                triggerHaptic(context.read<SettingsProvider>());
+                final p = context.read<DownloadProvider>();
+                p.setStatusFilter(
+                  p.statusFilter == target ? 'All' : target,
+                );
+              }
+
               return DmxCardShell(
-                accent: accentClr,
+                accent: data.hasActive ? accentClr : null,
                 showRail: false,
                 radius: DmxTokens.radiusXl,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Builder(
-                    builder: (context) {
-                  final healthColor = data.failed > 0
-                      ? redClr
-                      : (data.hasActive ? greenClr : mutedClr);
-                  final healthLabel = data.failed > 0
-                      ? '${data.failed} ${L10n.of(context, 'stats_failed_short')}'
-                      : (data.hasActive
-                          ? L10n.of(context, 'stats_active_short')
-                          : 'IDLE');
-
-                  void toggleFilter(String target) {
-                    triggerHaptic(context.read<SettingsProvider>());
-                    final p = context.read<DownloadProvider>();
-                    p.setStatusFilter(
-                      p.statusFilter == target ? 'All' : target,
-                    );
-                  }
-
-                  return Column(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Top telemetry row: Aggregate speed + Total data + Health + Action
+                      // Top telemetry row: Aggregate speed + Total data + Action
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -101,59 +99,42 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                       L10n.of(context, 'stats_total_speed')
                                           .toUpperCase(),
                                       style: TextStyle(
-                                        color: secClr,
+                                        color: mutedClr,
                                         fontFamily: AppTheme.fontDisplay,
                                         fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.9,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.7,
                                       ),
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color:
-                                            healthColor.withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(
-                                          DmxTokens.radiusFull,
-                                        ),
-                                        border: Border.all(
-                                          color: healthColor.withValues(
-                                            alpha: 0.28,
-                                          ),
-                                          width: 0.7,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Container(
-                                            width: 5,
-                                            height: 5,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: healthColor,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 5,
+                                          height: 5,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: statusColor.withValues(
+                                              alpha: data.hasActive ? 1.0 : 0.6,
                                             ),
                                           ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            healthLabel.toUpperCase(),
-                                            style: TextStyle(
-                                              color: healthColor,
-                                              fontFamily: AppTheme.fontDisplay,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: 0.5,
-                                            ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          statusLabel.toUpperCase(),
+                                          style: TextStyle(
+                                            color: statusColor,
+                                            fontFamily: AppTheme.fontDisplay,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            letterSpacing: 0.4,
                                           ),
-                                        ],
-                                      ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: 4),
                                 Row(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.baseline,
@@ -170,9 +151,13 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                                               .textTheme
                                               .displayMedium
                                               ?.copyWith(
-                                            fontSize: 21,
+                                            fontSize: 22,
                                             fontWeight: FontWeight.w800,
-                                            color: accentClr,
+                                            color: data.hasActive
+                                                ? accentClr
+                                                : AppTheme.textPrimaryOf(
+                                                    isDark,
+                                                  ),
                                             letterSpacing: -0.4,
                                             fontFeatures: const [
                                               FontFeature.tabularFigures(),
@@ -209,6 +194,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                             hasActive: data.hasActive,
                             activeColor: redClr,
                             idleColor: greenClr,
+                            isDark: isDark,
                             onTap: () {
                               triggerHaptic(context.read<SettingsProvider>());
                               context
@@ -219,11 +205,11 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                         ],
                       ),
 
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Divider(color: dividerClr, height: 1.0),
-                      const SizedBox(height: 9),
+                      const SizedBox(height: 8),
 
-                      // Compact interactive telemetry metric chips row
+                      // Clean borderless 4-column telemetry strip
                       Row(
                         children: [
                           Expanded(
@@ -236,7 +222,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                               onTap: () => toggleFilter('Downloading'),
                             ),
                           ),
-                          const SizedBox(width: 5),
+                          _MetricDivider(color: dividerClr),
                           Expanded(
                             child: _MetricTile(
                               title: L10n.of(context, 'stats_queued_short'),
@@ -247,18 +233,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                               onTap: () => toggleFilter('Queued'),
                             ),
                           ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: _MetricTile(
-                              title: L10n.of(context, 'stats_completed_short'),
-                              value: '${data.completed}',
-                              color: greenClr,
-                              isDark: isDark,
-                              isSelected: data.statusFilter == 'Completed',
-                              onTap: () => toggleFilter('Completed'),
-                            ),
-                          ),
-                          const SizedBox(width: 5),
+                          _MetricDivider(color: dividerClr),
                           Expanded(
                             child: _MetricTile(
                               title: L10n.of(context, 'stats_paused_short'),
@@ -269,7 +244,7 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                               onTap: () => toggleFilter('Paused'),
                             ),
                           ),
-                          const SizedBox(width: 5),
+                          _MetricDivider(color: dividerClr),
                           Expanded(
                             child: _MetricTile(
                               title: L10n.of(context, 'stats_failed_short'),
@@ -283,8 +258,6 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                         ],
                       ),
                     ],
-                  );
-                    },
                   ),
                 ),
               );
@@ -300,12 +273,14 @@ class _ToggleAllActionButton extends StatelessWidget {
   final bool hasActive;
   final Color activeColor;
   final Color idleColor;
+  final bool isDark;
   final VoidCallback onTap;
 
   const _ToggleAllActionButton({
     required this.hasActive,
     required this.activeColor,
     required this.idleColor,
+    required this.isDark,
     required this.onTap,
   });
 
@@ -330,22 +305,33 @@ class _ToggleAllActionButton extends StatelessWidget {
               width: DmxTokens.touchTargetMin,
               height: DmxTokens.touchTargetMin,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
+                color: color.withValues(alpha: isDark ? 0.14 : 0.11),
                 borderRadius: BorderRadius.circular(13),
-                border: Border.all(
-                  color: color.withValues(alpha: 0.28),
-                  width: 0.9,
-                ),
               ),
               child: Icon(
                 hasActive ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 color: color,
-                size: 21,
+                size: 22,
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _MetricDivider extends StatelessWidget {
+  final Color color;
+  const _MetricDivider({required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 24,
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      color: color,
     );
   }
 }
@@ -367,6 +353,15 @@ class _MetricTile extends StatelessWidget {
     this.onTap,
   });
 
+  String _formatLabel(String raw) {
+    if (raw.length > 1 &&
+        raw == raw.toUpperCase() &&
+        raw != raw.toLowerCase()) {
+      return raw[0].toUpperCase() + raw.substring(1).toLowerCase();
+    }
+    return raw;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isZero = value == '0';
@@ -375,39 +370,28 @@ class _MetricTile extends StatelessWidget {
     final mutedClr = isDark ? AppTheme.textMuted : AppTheme.lightTextMuted;
     final labelClr =
         isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary;
+    final displayTitle = _formatLabel(title);
 
     final tileBg = isSelected
-        ? color.withValues(alpha: isDark ? 0.20 : 0.14)
-        : (isZero
-            ? AppTheme.textPrimaryOf(isDark)
-                .withValues(alpha: isDark ? 0.03 : 0.025)
-            : color.withValues(alpha: isDark ? 0.10 : 0.08));
-    final tileBorder = isSelected
-        ? color.withValues(alpha: isDark ? 0.55 : 0.45)
-        : (isZero
-            ? (isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle)
-            : color.withValues(alpha: isDark ? 0.25 : 0.22));
+        ? color.withValues(alpha: isDark ? 0.16 : 0.12)
+        : Colors.transparent;
 
     return Semantics(
       button: onTap != null,
       selected: isSelected,
       container: true,
-      label: '$title: $value',
+      label: '$displayTitle: $value',
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+          borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
           child: AnimatedContainer(
             duration: AppTheme.motionFast,
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             decoration: BoxDecoration(
               color: tileBg,
-              borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-              border: Border.all(
-                color: tileBorder,
-                width: isSelected ? 1.0 : 0.7,
-              ),
+              borderRadius: BorderRadius.circular(DmxTokens.radiusSm),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -417,24 +401,24 @@ class _MetricTile extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 5,
-                      height: 5,
+                      width: 6,
+                      height: 6,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: isZero && !isSelected
-                            ? mutedClr.withValues(alpha: 0.45)
+                            ? mutedClr.withValues(alpha: 0.40)
                             : color,
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 5),
                     Flexible(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
                           value,
                           style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
                             fontFamily: AppTheme.fontDisplay,
                             color: isSelected
                                 ? color
@@ -448,13 +432,12 @@ class _MetricTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  title,
+                  displayTitle,
                   style: TextStyle(
                     color: isSelected ? color : (isZero ? mutedClr : labelClr),
                     fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.3,
-                    fontFamily: AppTheme.fontDisplay,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    fontFamily: AppTheme.fontBody,
                   ),
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,

@@ -78,6 +78,7 @@ class ActiveFakeEngine extends DownloadEngine {
     int? ytCounterpartDownloadedBytes,
     bool isRetry = false,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   }) {
     startedUrls.add(url);
     final completer = Completer<void>();
