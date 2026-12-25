@@ -19,9 +19,9 @@ void main() {
   });
 
   group('LibtorrentNativeImpl metadata', () {
-    test('reports the libtorrent_dart 1.2.0 (2.0.11) bridge', () {
+    test('reports the libtorrent_dart 1.2.1 (2.0.11) bridge', () {
       expect(native.bridgeDiagnostics, isNotNull);
-      expect(native.bridgeDiagnostics, contains('libtorrent_dart 1.2.0'));
+      expect(native.bridgeDiagnostics, contains('libtorrent_dart 1.2.1'));
       expect(native.isBridgeCompatible, isTrue);
       expect(native.capabilities.resumeData, isTrue);
       expect(native.capabilities.fileProgress, isTrue);

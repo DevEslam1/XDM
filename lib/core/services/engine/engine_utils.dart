@@ -9,6 +9,7 @@ import 'package:dmx/core/services/download_journal.dart';
 import 'package:dmx/core/services/engine/ssrf_guard.dart';
 import 'package:dmx/core/services/logging_service.dart';
 import 'package:dmx/core/services/retry_interceptor.dart';
+import 'package:dmx/core/utils/url_utils.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 
 /// Utility classes and functions for the Download Engine.
@@ -180,14 +181,20 @@ Dio buildTransferDio({
           }
           final nextHeaders =
               Map<String, dynamic>.from(response.requestOptions.headers);
-          final sameOrigin =
-              prevUri.scheme.toLowerCase() == nextUri.scheme.toLowerCase() &&
-                  prevUri.host.toLowerCase() == nextUri.host.toLowerCase() &&
-                  prevUri.port == nextUri.port;
+          final prevScheme = prevUri.scheme.toLowerCase();
+          final nextScheme = nextUri.scheme.toLowerCase();
+          final sameOrigin = prevScheme == nextScheme &&
+              prevUri.host.toLowerCase() == nextUri.host.toLowerCase() &&
+              prevUri.port == nextUri.port;
+          final sameSiteSafeScheme =
+              isSameSiteHost(prevUri.host, nextUri.host) &&
+                  (nextScheme == 'https' || prevScheme == nextScheme);
           if (!sameOrigin) {
             nextHeaders.removeWhere((k, _) {
               final lk = k.toLowerCase();
-              return lk == 'cookie' || lk == 'authorization';
+              if (lk == 'authorization') return true;
+              if (lk == 'cookie' && !sameSiteSafeScheme) return true;
+              return false;
             });
           }
           final nextMethod =
@@ -249,6 +256,11 @@ Dio buildTransferDio({
         handler.next(response);
       },
     ));
+  }
+
+  // Clear any stale headers (Cookie, Referer, Authorization) left on a pooled client.
+  if (pooled != null) {
+    client.options.headers.clear();
   }
 
   final uri = url != null ? Uri.tryParse(url) : null;

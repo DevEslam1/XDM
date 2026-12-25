@@ -1182,6 +1182,10 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                 parsedPath.endsWith('.mkv') ||
                                 parsedPath.endsWith('.webm');
                             if (isHls || isDash || isDirectVideo) {
+                              final reqHeaders = request.headers;
+                              final reqReferer = reqHeaders?['Referer'] ??
+                                  reqHeaders?['referer'] ??
+                                  '';
                               widget.state._sniffer.recordDetectedMedia(
                                 tab.id,
                                 url: url,
@@ -1190,6 +1194,10 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                     : (isDash
                                         ? 'DASH Stream'
                                         : 'Network Video Stream'),
+                                pageUrl: reqReferer.isNotEmpty
+                                    ? reqReferer
+                                    : tab.url,
+                                headers: reqHeaders,
                               );
                             }
                           }

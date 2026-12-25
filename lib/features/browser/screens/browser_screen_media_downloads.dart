@@ -748,6 +748,11 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                                     filename =
                                         ext != null ? '$title.$ext' : title;
                                   }
+                                  final srcPageUrl =
+                                      (src['pageUrl'] as String?)?.trim() ?? '';
+                                  final effectivePageUrl = srcPageUrl.isNotEmpty
+                                      ? srcPageUrl
+                                      : downloadPageUrl;
                                   BrowserDownloadSheet.show(
                                     context,
                                     srcUrl,
@@ -757,7 +762,7 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                                       tabId,
                                       fallbackUrl: srcUrl,
                                     ),
-                                    downloadPageUrl: downloadPageUrl,
+                                    downloadPageUrl: effectivePageUrl,
                                     onOpen: () {
                                       _interceptor.addBypass(srcUrl);
                                       _navigateToUrl(srcUrl);
@@ -1239,7 +1244,11 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                   audioUrl: stream['audioSrc'] as String?,
                   videoSize: (stream['videoSize'] as num?)?.toInt(),
                   audioSize: (stream['audioSize'] as num?)?.toInt(),
-                  downloadPageUrl: activeTab.url,
+                  downloadPageUrl:
+                      ((stream['pageUrl'] as String?)?.trim().isNotEmpty ==
+                              true)
+                          ? (stream['pageUrl'] as String).trim()
+                          : activeTab.url,
                 );
               }
             }
@@ -1276,12 +1285,18 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
           if (title != null && title.isNotEmpty) {
             filename = ext != null ? '$title.$ext' : title;
           }
+          final firstPageUrl = detectedSources.isNotEmpty
+              ? ((detectedSources.first['pageUrl'] as String?)?.trim() ?? '')
+              : '';
+          final effectiveFabPageUrl = firstPageUrl.isNotEmpty
+              ? firstPageUrl
+              : (activeTab.isHome ? null : activeTab.url);
           BrowserDownloadSheet.show(
             context,
             url,
             suggestedName: filename,
             onQuality: () => _showQualityPicker(activeTab.id, fallbackUrl: url),
-            downloadPageUrl: activeTab.isHome ? null : activeTab.url,
+            downloadPageUrl: effectiveFabPageUrl,
             onOpen: () {
               _interceptor.addBypass(url);
               _navigateToUrl(url);

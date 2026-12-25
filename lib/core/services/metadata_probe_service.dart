@@ -180,6 +180,7 @@ class MetadataProbeService {
     var supportsResume = isYoutube;
     String? etag;
     String? lastModified;
+    int? httpStatus;
 
     try {
       final response = await client.head<dynamic>(
@@ -187,6 +188,7 @@ class MetadataProbeService {
         cancelToken: cancelToken,
         options: Options(followRedirects: true, validateStatus: (_) => true),
       );
+      httpStatus = response.statusCode;
       final headerName = fileNameFromContentDisposition(response.headers);
       if (requestedFileName?.trim().isNotEmpty != true && headerName != null) {
         fileName = headerName;
@@ -226,6 +228,7 @@ class MetadataProbeService {
       supportsResume: supportsResume,
       etag: etag,
       lastModified: lastModified,
+      httpStatus: httpStatus,
     );
   }
 
@@ -243,6 +246,7 @@ class MetadataProbeService {
     var supportsResume = isYoutube;
     String? etag;
     String? lastModified;
+    int? httpStatus;
 
     try {
       final getResponse = await client.get<ResponseBody>(
@@ -255,6 +259,7 @@ class MetadataProbeService {
           validateStatus: (_) => true,
         ),
       );
+      httpStatus = getResponse.statusCode;
       if (getResponse.statusCode == 200 || getResponse.statusCode == 206) {
         final getHeaderName =
             fileNameFromContentDisposition(getResponse.headers);
@@ -305,6 +310,7 @@ class MetadataProbeService {
       supportsResume: supportsResume,
       etag: etag,
       lastModified: lastModified,
+      httpStatus: httpStatus,
     );
   }
 

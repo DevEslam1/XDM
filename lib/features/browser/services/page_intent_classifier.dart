@@ -432,7 +432,15 @@ class PageIntentClassifier {
             lowerTarget.contains('rutor.info') ||
             lowerTarget.contains('tapochek.net') ||
             lowerTarget.contains('drive.google.com') ||
+            lowerTarget.contains('drive.usercontent.google.com') ||
             lowerTarget.contains('dropbox.com') ||
+            lowerTarget.contains('dl.dropboxusercontent.com') ||
+            lowerTarget.contains('onedrive.live.com') ||
+            lowerTarget.contains('1drv.ms') ||
+            lowerTarget.contains('sharepoint.com') ||
+            lowerTarget.contains('wetransfer.com') ||
+            lowerTarget.contains('we.tl') ||
+            lowerTarget.contains('box.com') ||
             lowerTarget.contains('archive.org');
 
         if (isFileHost ||

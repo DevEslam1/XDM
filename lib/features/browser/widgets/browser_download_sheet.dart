@@ -1012,11 +1012,17 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
         category = categoryFromFileName(finalFileName);
       }
 
-      // 5. Build authenticated request headers (Cookie, Referer, User-Agent)
+      // 5. Build authenticated request headers (Cookie, Referer, Origin, User-Agent)
       final customHeaders = <String, String>{};
-      if (widget.downloadPageUrl != null &&
-          widget.downloadPageUrl!.isNotEmpty) {
-        customHeaders['Referer'] = widget.downloadPageUrl!;
+      final refPage = widget.downloadPageUrl?.trim() ?? '';
+      final refUri = refPage.isNotEmpty ? Uri.tryParse(refPage) : null;
+      if (refPage.isNotEmpty) {
+        customHeaders['Referer'] = refPage;
+        if (refUri != null &&
+            (refUri.scheme == 'http' || refUri.scheme == 'https') &&
+            refUri.host.isNotEmpty) {
+          customHeaders['Origin'] = refUri.origin;
+        }
       }
       final ua = settingsProvider.desktopMode
           ? FingerprintManager.desktopUserAgent
@@ -1029,17 +1035,45 @@ class _BrowserDownloadSheetState extends State<BrowserDownloadSheet>
       if (targetUri != null &&
           (targetUri.scheme == 'http' || targetUri.scheme == 'https')) {
         try {
+          final cookieMap = <String, String>{};
           final cookies = await CookieManager.instance().getCookies(
             url: WebUri(targetUrl),
           );
-          if (cookies.isNotEmpty) {
-            final cookieHeader = cookies
-                .where((c) => c.name.isNotEmpty)
-                .map((c) => '${c.name}=${c.value}')
-                .join('; ');
-            if (cookieHeader.isNotEmpty) {
-              customHeaders['Cookie'] = cookieHeader;
+          for (final c in cookies) {
+            if (c.name.isNotEmpty) {
+              cookieMap[c.name] = '${c.value}';
             }
+          }
+          if (refUri != null &&
+              (refUri.scheme == 'http' || refUri.scheme == 'https') &&
+              refUri.host.isNotEmpty &&
+              isSameSiteHost(targetUri.host, refUri.host)) {
+            final refCookies = await CookieManager.instance().getCookies(
+              url: WebUri(refPage),
+            );
+            for (final c in refCookies) {
+              if (c.name.isNotEmpty && !cookieMap.containsKey(c.name)) {
+                cookieMap[c.name] = '${c.value}';
+              }
+            }
+          }
+          final lowerTargetHost = targetUri.host.toLowerCase();
+          if ((lowerTargetHost == 'gofile.io' ||
+                  lowerTargetHost.endsWith('.gofile.io')) &&
+              !cookieMap.containsKey('accountToken')) {
+            final rootCookies = await CookieManager.instance().getCookies(
+              url: WebUri('https://gofile.io/'),
+            );
+            for (final c in rootCookies) {
+              if (c.name.isNotEmpty && !cookieMap.containsKey(c.name)) {
+                cookieMap[c.name] = '${c.value}';
+              }
+            }
+          }
+          if (cookieMap.isNotEmpty) {
+            customHeaders['Cookie'] = cookieMap.entries
+                .map((e) => '${e.key}=${e.value}')
+                .join('; ');
           }
         } catch (_) {}
       }

@@ -1221,7 +1221,7 @@ class HttpTransferJob {
       }
       final isYtOrSigned = _isExpiredUrlOrSite(cmd.url, host);
       // F11: Check for expired URL (401, 403, 410) directly since validateStatus: (_) => true prevents DioException
-      if (isYtOrSigned && (status == 401 || status == 403 || status == 410)) {
+      if (status == 410 || (isYtOrSigned && (status == 401 || status == 403))) {
         await response.data?.stream.listen((_) {}).cancel();
         identityCache.remove(cacheKey);
         _emitProgress(0,
@@ -1428,7 +1428,7 @@ class HttpTransferJob {
       final host = Uri.tryParse(cmd.punyUrl)?.host.toLowerCase() ?? '';
       final isYtOrSigned = _isExpiredUrlOrSite(cmd.url, host);
       // F11: 410 Gone also signals an expired signed URL.
-      if (isYtOrSigned && (status == 401 || status == 403 || status == 410)) {
+      if (status == 410 || (isYtOrSigned && (status == 401 || status == 403))) {
         identityCache.remove(cacheKey);
         _emitProgress(0,
             statusMessage: 'Refreshing links…',
@@ -1889,7 +1889,7 @@ class HttpTransferJob {
                       e.response?.statusCode == 503)) {
                 final host = Uri.tryParse(cmd.punyUrl)?.host ?? '';
                 ProtocolFallbackMemory.recordHostConcurrencyCap(
-                    host, max(4, runningWorkers - 1));
+                    host, max(1, runningWorkers - 1));
               }
 
               if (attempts >= maxAttempts) {

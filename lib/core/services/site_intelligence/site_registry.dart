@@ -126,10 +126,24 @@ class SiteRegistry {
       displayName: 'WeTransfer',
       strategy: DownloadStrategy.browserRequired,
     ),
+    'we.tl': const SiteProfile(
+      domain: 'we.tl',
+      type: SiteType.fileHosting,
+      displayName: 'WeTransfer',
+      strategy: DownloadStrategy.browserRequired,
+    ),
 
     // --- Cloud Storage ---
     'drive.google.com': const SiteProfile(
       domain: 'drive.google.com',
+      type: SiteType.cloudStorage,
+      displayName: 'Google Drive',
+      requiresCookies: true,
+      supportsRangeRequests: true,
+      strategy: DownloadStrategy.redirectFollow,
+    ),
+    'drive.usercontent.google.com': const SiteProfile(
+      domain: 'drive.usercontent.google.com',
       type: SiteType.cloudStorage,
       displayName: 'Google Drive',
       requiresCookies: true,
@@ -143,11 +157,40 @@ class SiteRegistry {
       supportsRangeRequests: true,
       strategy: DownloadStrategy.redirectFollow,
     ),
+    'dl.dropboxusercontent.com': const SiteProfile(
+      domain: 'dl.dropboxusercontent.com',
+      type: SiteType.cloudStorage,
+      displayName: 'Dropbox',
+      supportsRangeRequests: true,
+      strategy: DownloadStrategy.redirectFollow,
+    ),
     'onedrive.live.com': const SiteProfile(
       domain: 'onedrive.live.com',
       type: SiteType.cloudStorage,
       displayName: 'OneDrive',
       requiresCookies: true,
+      strategy: DownloadStrategy.redirectFollow,
+    ),
+    '1drv.ms': const SiteProfile(
+      domain: '1drv.ms',
+      type: SiteType.cloudStorage,
+      displayName: 'OneDrive',
+      requiresCookies: true,
+      strategy: DownloadStrategy.redirectFollow,
+    ),
+    'sharepoint.com': const SiteProfile(
+      domain: 'sharepoint.com',
+      type: SiteType.cloudStorage,
+      displayName: 'SharePoint / OneDrive',
+      requiresCookies: true,
+      strategy: DownloadStrategy.redirectFollow,
+    ),
+    'box.com': const SiteProfile(
+      domain: 'box.com',
+      type: SiteType.cloudStorage,
+      displayName: 'Box',
+      requiresCookies: true,
+      supportsRangeRequests: true,
       strategy: DownloadStrategy.redirectFollow,
     ),
 

@@ -39,7 +39,10 @@ void main() {
   group('UpdateService APK Verification', () {
     test('Valid APK file passes header and signature check', () async {
       final service = UpdateService();
-      final result = await service.verifyApkSignature(mockApkFile);
+      final result = await service.verifyApkSignature(
+        mockApkFile,
+        expectedFingerprint: mockFingerprint,
+      );
 
       expect(result.isValid, isTrue);
       expect(result.certificateFingerprint, isNotNull);

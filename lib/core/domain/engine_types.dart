@@ -26,6 +26,7 @@ class DownloadMetadata {
   final int? torrentId;
   final String? etag;
   final String? lastModified;
+  final int? httpStatus;
 
   bool get isValid => fileName.isNotEmpty || fileSize > 0;
 
@@ -38,6 +39,7 @@ class DownloadMetadata {
     this.torrentId,
     this.etag,
     this.lastModified,
+    this.httpStatus,
   });
 
   DownloadMetadata copyWith({
@@ -49,6 +51,7 @@ class DownloadMetadata {
     int? torrentId,
     String? etag,
     String? lastModified,
+    int? httpStatus,
   }) {
     return DownloadMetadata(
       fileName: fileName ?? this.fileName,
@@ -59,6 +62,7 @@ class DownloadMetadata {
       torrentId: torrentId ?? this.torrentId,
       etag: etag ?? this.etag,
       lastModified: lastModified ?? this.lastModified,
+      httpStatus: httpStatus ?? this.httpStatus,
     );
   }
 }

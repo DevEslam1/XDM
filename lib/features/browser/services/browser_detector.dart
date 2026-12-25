@@ -271,6 +271,13 @@ class BrowserDetector {
       final raw = uri.queryParameters['raw']?.toLowerCase();
       if (dl != '1' && raw != '1') return true;
     }
+    if (host == '1drv.ms' ||
+        host == 'onedrive.live.com' ||
+        host == 'sharepoint.com' ||
+        host.endsWith('.sharepoint.com')) {
+      final dl = uri.queryParameters['download']?.toLowerCase();
+      if (dl != '1' && !path.contains('/download.aspx')) return true;
+    }
     if (host == 'mediafire.com' || host == 'www.mediafire.com') {
       // Actual binary downloads come from download*.mediafire.com
       if (path.startsWith('/file/') || path.startsWith('/folder/')) {

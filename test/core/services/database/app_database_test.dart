@@ -116,8 +116,8 @@ void main() {
       await db.close();
     });
 
-    test('reports schema version 29', () {
-      expect(db.schemaVersion, 29);
+    test('reports schema version 30', () {
+      expect(db.schemaVersion, 30);
     });
 
     test('creates the task summary view', () async {

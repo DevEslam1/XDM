@@ -147,7 +147,7 @@ void main() {
       expect(restored.mirrorGroupId, isNull);
     });
 
-    test('weak etags match and last-modified used when etags absent', () {
+    test('weak etags rejected per RFC 9110 and last-modified used when etags absent', () {
       const a = ResumeIdentity(
         normalizedUrl: 'u',
         etag: 'W/"tag"',
@@ -156,7 +156,11 @@ void main() {
         normalizedUrl: 'u',
         etag: '"tag"',
       );
-      expect(a.validateAgainst(b).isValid, isTrue);
+      expect(a.validateAgainst(b).isValid, isFalse);
+
+      const strongA = ResumeIdentity(normalizedUrl: 'u', etag: '"tag"');
+      const strongB = ResumeIdentity(normalizedUrl: 'u', etag: '"tag"');
+      expect(strongA.validateAgainst(strongB).isValid, isTrue);
 
       const noEtagA = ResumeIdentity(
         normalizedUrl: 'u',

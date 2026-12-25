@@ -34,9 +34,16 @@ class ScriptInjector {
     'streamable.com',
     'mp4upload.com',
     'doodstream',
+    'ds2play.com',
+    'dood',
+    'filemoon',
+    'voe',
+    'vidmoly',
     'fembed',
     'streamtape',
     'mixdrop',
+    'twitter.com',
+    'x.com',
     'upstream',
     'videopress',
     'wistia',
@@ -163,19 +170,38 @@ class ScriptInjector {
         };
       } catch(e) {}
 
-      // 3. Hook Fetch API for HLS / DASH / Media requests
+      var SEGMENT_EXT_RE = /\/[^/?#]+\.(?:ts|m4s)(?:[?#]|$)/i;
+
+      // 3. Hook Fetch API for HLS / DASH / Media requests (including extensionless Content-Type)
       try {
         var origFetch = window.fetch;
         if (typeof origFetch === 'function') {
           window.fetch = function(input, init) {
             var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-            if (url) {
+            var reportedEarly = false;
+            if (url && !url.startsWith('blob:')) {
               var uLower = url.toLowerCase();
-              if (STREAM_EXT_RE.test(uLower) || uLower.indexOf('googlevideo.com') !== -1 || TS_SEGMENT_RE.test(uLower)) {
-                reportMedia(url, uLower.indexOf('.m3u8') !== -1 ? 'application/x-mpegURL' : (uLower.indexOf('.mpd') !== -1 ? 'application/dash+xml' : 'video/mp4'), 'Adaptive Stream');
+              if (!SEGMENT_EXT_RE.test(uLower) && (STREAM_EXT_RE.test(uLower) || MP4_EXT_RE.test(uLower) || uLower.indexOf('googlevideo.com') !== -1)) {
+                reportedEarly = true;
+                reportMedia(url, uLower.indexOf('.m3u8') !== -1 ? 'application/x-mpegURL' : (uLower.indexOf('.mpd') !== -1 ? 'application/dash+xml' : 'video/mp4'), STREAM_EXT_RE.test(uLower) ? 'Adaptive Stream' : 'Direct Media');
               }
             }
-            return origFetch.apply(this, arguments);
+            var promise = origFetch.apply(this, arguments);
+            if (!reportedEarly && promise && typeof promise.then === 'function') {
+              promise.then(function(res) {
+                try {
+                  if (!res || !res.headers) return;
+                  var ct = (res.headers.get('content-type') || '').toLowerCase();
+                  var finalUrl = (res.url || url || '');
+                  if (!finalUrl || finalUrl.startsWith('blob:') || SEGMENT_EXT_RE.test(finalUrl.toLowerCase())) return;
+                  if (ct.indexOf('mpegurl') !== -1 || ct.indexOf('dash+xml') !== -1 || ct.indexOf('video/') === 0 || ct.indexOf('audio/') === 0) {
+                    var lbl = ct.indexOf('mpegurl') !== -1 ? 'HLS Stream' : (ct.indexOf('dash+xml') !== -1 ? 'DASH Stream' : 'Media Stream');
+                    reportMedia(finalUrl, ct.split(';')[0].trim(), lbl);
+                  }
+                } catch(_) {}
+              }).catch(function() {});
+            }
+            return promise;
           };
         }
       } catch(e) {}
@@ -184,10 +210,10 @@ class ScriptInjector {
       try {
         var origOpen = XMLHttpRequest.prototype.open;
         XMLHttpRequest.prototype.open = function(method, url) {
-          if (url && typeof url === 'string') {
+          if (url && typeof url === 'string' && !url.startsWith('blob:')) {
             var uLower = url.toLowerCase();
-            if (STREAM_EXT_RE.test(uLower) || MP4_EXT_RE.test(uLower) || TS_SEGMENT_RE.test(uLower)) {
-              reportMedia(url, 'application/octet-stream', 'XHR Stream');
+            if (!SEGMENT_EXT_RE.test(uLower) && (STREAM_EXT_RE.test(uLower) || MP4_EXT_RE.test(uLower))) {
+              reportMedia(url, uLower.indexOf('.m3u8') !== -1 ? 'application/x-mpegURL' : (uLower.indexOf('.mpd') !== -1 ? 'application/dash+xml' : 'video/mp4'), 'XHR Stream');
             }
           }
           return origOpen.apply(this, arguments);

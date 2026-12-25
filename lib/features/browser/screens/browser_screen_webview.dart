@@ -251,6 +251,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
           final mime = data['mime'] as String? ?? '';
           final label = data['label'] as String? ?? '';
           final title = data['pageTitle'] as String? ?? '';
+          final pageUrl = data['pageUrl'] as String? ?? '';
           if (url.isNotEmpty) {
             if (label == 'HTML5 Video/Audio') {
               tab.isPlayingAudio = true;
@@ -261,6 +262,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
               mime: mime,
               label: label,
               pageTitle: title,
+              pageUrl: pageUrl,
             );
           }
         } catch (e) {

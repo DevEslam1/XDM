@@ -361,7 +361,15 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
           lowerFinal.contains('1fichier') ||
           lowerFinal.contains('github.com') ||
           lowerFinal.contains('drive.google.com') ||
+          lowerFinal.contains('drive.usercontent.google.com') ||
           lowerFinal.contains('dropbox.com') ||
+          lowerFinal.contains('dl.dropboxusercontent.com') ||
+          lowerFinal.contains('onedrive.live.com') ||
+          lowerFinal.contains('1drv.ms') ||
+          lowerFinal.contains('sharepoint.com') ||
+          lowerFinal.contains('wetransfer.com') ||
+          lowerFinal.contains('we.tl') ||
+          lowerFinal.contains('box.com') ||
           lowerFinal.contains('sourceforge.net') ||
           lowerFinal.contains('buzzheavier') ||
           lowerFinal.contains('apkpure.com') ||

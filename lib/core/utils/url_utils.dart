@@ -151,32 +151,79 @@ String? fileNameFromContentDisposition(Headers headers) {
   final value = headers.value('content-disposition');
   if (value == null) return null;
 
-  // Check RFC 5987 filename*=charset'lang'encoded_value
-  final utf8Match = RegExp(
-    r"filename\*=(?:UTF-8|ISO-8859-1)''([^;\s]+)",
+  String? sanitize(String raw) {
+    var cleaned = raw.trim().replaceAll(r'\"', '"');
+    final slashIdx = cleaned.lastIndexOf(RegExp(r'[/\\]'));
+    if (slashIdx != -1) {
+      cleaned = cleaned.substring(slashIdx + 1);
+    }
+    if (cleaned.isEmpty) return null;
+    return safeFileName(cleaned);
+  }
+
+  // Check RFC 5987 filename*=charset'lang'encoded_value (supports optional language tag)
+  final extMatch = RegExp(
+    r"filename\*\s*=\s*([^'\s;]+)'[^']*'([^;\r\n]+)",
     caseSensitive: false,
   ).firstMatch(value);
-  if (utf8Match != null) {
+  if (extMatch != null) {
+    final rawVal = extMatch.group(2)!.trim().replaceAll(RegExp(r'^"|"$'), '');
     try {
-      return safeFileName(Uri.decodeComponent(utf8Match.group(1)!));
+      return sanitize(Uri.decodeComponent(rawVal));
     } catch (e) {
       LoggingService.logger('UrlUtils').info(
         '[UrlUtils] filename decode failed, using raw value: $e',
       );
-      return safeFileName(utf8Match.group(1)!);
+      return sanitize(rawVal);
     }
   }
 
   final quotedMatch = RegExp(
-    r'filename="([^"]+)"|filename=([^";\s]+)',
+    r'filename\s*=\s*"((?:\\.|[^"\\])*)"|filename\s*=\s*([^";\s\r\n]+)',
     caseSensitive: false,
   ).firstMatch(value);
   if (quotedMatch != null) {
     final name = quotedMatch.group(1) ?? quotedMatch.group(2);
-    if (name != null) return safeFileName(name.trim());
+    if (name != null) return sanitize(name);
   }
 
   return null;
+}
+
+const Set<String> _multiPartTlds = {
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk',
+  'com.au', 'net.au', 'org.au',
+  'co.jp', 'ne.jp', 'or.jp',
+  'com.br', 'com.mx', 'com.tr', 'com.cn', 'com.tw', 'com.hk', 'com.sg',
+  'com.eg', 'com.sa', 'com.ua', 'co.in', 'co.za', 'co.nz', 'co.kr',
+};
+
+/// Returns true when [hostA] and [hostB] share the same registrable site (eTLD+1).
+bool isSameSiteHost(String hostA, String hostB) {
+  String norm(String h) {
+    var s = h.trim().toLowerCase();
+    while (s.endsWith('.')) {
+      s = s.substring(0, s.length - 1);
+    }
+    return s;
+  }
+
+  final a = norm(hostA);
+  final b = norm(hostB);
+  if (a.isEmpty || b.isEmpty) return false;
+  if (a == b) return true;
+
+  String baseDomain(String host) {
+    final parts = host.split('.');
+    if (parts.length <= 2) return host;
+    final lastTwo = '${parts[parts.length - 2]}.${parts[parts.length - 1]}';
+    if (_multiPartTlds.contains(lastTwo) && parts.length >= 3) {
+      return '${parts[parts.length - 3]}.$lastTwo';
+    }
+    return lastTwo;
+  }
+
+  return baseDomain(a) == baseDomain(b);
 }
 
 String convertIdnToPunycode(String urlStr) {

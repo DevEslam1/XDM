@@ -8,6 +8,7 @@ import 'package:logging/logging.dart';
 import '../../../core/services/site_intelligence/site_intelligence_service.dart';
 import '../../../core/services/youtube_service.dart';
 import '../models/browser_tab.dart';
+import 'ad_blocker_service.dart';
 import 'browser_detector.dart';
 
 /// Detects downloadable media on browser pages (REFACTOR B extraction from
@@ -525,8 +526,8 @@ class MediaSniffer extends ChangeNotifier {
 
   try {
     var resources = window.performance.getEntriesByType('resource');
-    var maxEntries = Math.min(resources.length, 200);
-    for (var r = 0; r < maxEntries; r++) {
+    var startEntry = Math.max(0, resources.length - 200);
+    for (var r = startEntry; r < resources.length; r++) {
       var entry = resources[r];
       var rUrl = entry.name || '';
       var lr = rUrl.toLowerCase();
@@ -617,17 +618,18 @@ class MediaSniffer extends ChangeNotifier {
               detectedMediaSources[tab.id] = safeSources;
             }
             if (detectedDownloadUrls[tab.id] == null || pageChanged) {
-              // FIX(D11): Prefer known CDN media URLs or adaptive manifests as primary source.
-              final preferred = safeSources.where((e) {
+              // Prefer non-ad master manifests & CDN media over ad/variant playlists.
+              Map<String, dynamic> best = safeSources.first;
+              int bestScore = scoreMediaCandidate(best['src'] as String? ?? '');
+              for (final e in safeSources.skip(1)) {
                 final src = e['src'] as String? ?? '';
-                final lower = src.toLowerCase();
-                return BrowserDetector.isCdnMediaUrl(src) ||
-                    lower.contains('.m3u8') ||
-                    lower.contains('.mpd');
-              }).toList();
-              final primary =
-                  preferred.isNotEmpty ? preferred.first : safeSources.first;
-              detectedDownloadUrls[tab.id] = primary['src'] as String;
+                final s = scoreMediaCandidate(src);
+                if (s > bestScore) {
+                  best = e;
+                  bestScore = s;
+                }
+              }
+              detectedDownloadUrls[tab.id] = best['src'] as String;
             }
           });
         }
@@ -651,6 +653,32 @@ class MediaSniffer extends ChangeNotifier {
     }
   }
 
+  /// Scores a detected media URL so master playlists and real video streams
+  /// outrank ad URLs and secondary chunklist/variant playlists.
+  static int scoreMediaCandidate(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return -1000;
+    if (AdBlockerService.instance.shouldBlockUrl(trimmed)) return -100;
+    final lower = trimmed.toLowerCase();
+    final isManifest = lower.contains('.m3u8') || lower.contains('.mpd');
+    if (isManifest) {
+      final isVariant = lower.contains('chunklist') ||
+          lower.contains('variant') ||
+          lower.contains('audio_only') ||
+          lower.contains('subtitle') ||
+          lower.contains('/ads/') ||
+          lower.contains('preroll') ||
+          lower.contains('midroll');
+      if (isVariant) return 20;
+      final isMaster = lower.contains('master') ||
+          lower.contains('index.m3u8') ||
+          lower.contains('playlist.m3u8');
+      return isMaster ? 100 : 80;
+    }
+    if (BrowserDetector.isCdnMediaUrl(trimmed)) return 60;
+    return 10;
+  }
+
   /// Records a media source detected via real-time JS hook or network interception (1DM parity).
   void recordDetectedMedia(
     String tabId, {
@@ -658,6 +686,8 @@ class MediaSniffer extends ChangeNotifier {
     String mime = '',
     String label = '',
     String pageTitle = '',
+    String pageUrl = '',
+    Map<String, String>? headers,
     int? size,
   }) {
     if (_isDisposed || !isActive() || !isSnifferEnabled()) return;
@@ -712,6 +742,7 @@ class MediaSniffer extends ChangeNotifier {
             : _buildDefaultLabel(trimmedUrl, mime: mime);
         final quality = parseQualityHint(trimmedUrl, label: effectiveLabel);
         final resolvedSize = size ?? parseSizeHint(trimmedUrl);
+        final trimmedPageUrl = pageUrl.trim();
         currentList.add({
           'src': trimmedUrl,
           'label': effectiveLabel,
@@ -719,16 +750,21 @@ class MediaSniffer extends ChangeNotifier {
               _inferMediaType(trimmedUrl, mime: mime, label: effectiveLabel),
           'mime': mime,
           'title': pageTitle,
+          if (trimmedPageUrl.isNotEmpty) 'pageUrl': trimmedPageUrl,
+          if (headers != null && headers.isNotEmpty) 'headers': headers,
           if (quality != null && quality.isNotEmpty) 'quality': quality,
           if (resolvedSize != null && resolvedSize > 0) 'size': resolvedSize,
           'timestamp': DateTime.now().millisecondsSinceEpoch,
         });
         _enforceTabCap(tabId);
 
-        if (detectedDownloadUrls[tabId] == null ||
-            lower.contains('.m3u8') ||
-            lower.contains('.mpd') ||
-            BrowserDetector.isCdnMediaUrl(trimmedUrl)) {
+        final currentBest = detectedDownloadUrls[tabId];
+        final newScore = scoreMediaCandidate(trimmedUrl);
+        if (currentBest == null) {
+          if (newScore >= 0) {
+            detectedDownloadUrls[tabId] = trimmedUrl;
+          }
+        } else if (newScore > scoreMediaCandidate(currentBest)) {
           detectedDownloadUrls[tabId] = trimmedUrl;
         }
       }

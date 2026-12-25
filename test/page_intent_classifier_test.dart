@@ -20,12 +20,12 @@ void main() {
     });
 
     test(
-        'Torrent file URLs are classified as magnetPage and openNewTabWithDownloadSuggestion',
+        'Torrent file URLs are classified as directDownload',
         () {
       final res =
           classifier.classify('https://example.com/files/ubuntu.torrent');
-      expect(res.intent, PageIntent.magnetPage);
-      expect(res.action, PageAction.openNewTabWithDownloadSuggestion);
+      expect(res.intent, PageIntent.directDownload);
+      expect(res.action, PageAction.directDownload);
       expect(res.mediaKind, DetectedMediaKind.torrent);
     });
 
