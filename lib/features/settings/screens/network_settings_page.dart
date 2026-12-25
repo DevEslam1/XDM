@@ -19,6 +19,7 @@ import '../provider/settings_provider.dart';
 import '../widgets/settings_highlight_target.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
+import 'remote_control_screen.dart';
 import 'speed_profiles_screen.dart';
 
 class NetworkSettingsPage extends StatefulWidget {
@@ -810,6 +811,22 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
                     context,
                     MaterialPageRoute<void>(
                       builder: (_) => const SpeedProfilesScreen(),
+                    ),
+                  );
+                },
+              ),
+              ActionTile(
+                accentColor: accent,
+                icon: Icons.language_rounded,
+                title: isRtl ? 'التحكم عن بعد (Web UI)' : 'Remote Web UI',
+                subtitle: isRtl
+                    ? 'إدارة التحميلات من متصفح الكمبيوتر على نفس الشبكة'
+                    : 'Control downloads from a browser on localhost or LAN',
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const RemoteControlScreen(),
                     ),
                   );
                 },

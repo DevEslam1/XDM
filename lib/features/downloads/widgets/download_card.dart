@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/app_theme.dart';
 import '../../../core/domain/download_data_status.dart';
@@ -15,6 +16,7 @@ import '../../../core/services/download_engine.dart';
 import '../../../core/services/performance_monitor.dart';
 import '../../../core/services/power_monitor.dart';
 import '../../../core/services/protocol_cache.dart';
+import '../../../core/services/torrent/torrent_stream_manager.dart';
 import '../../../core/services/torrent_service.dart';
 import '../../../core/services/undo_service.dart';
 import '../../../core/services/youtube_service.dart';

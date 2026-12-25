@@ -588,6 +588,9 @@ class _TorrentFileListSectionState extends State<_TorrentFileListSection>
                       isDark: widget.isDark,
                       accent: widget.accent,
                       isChecking: isChecking, // FIX-B10
+                      task: widget.task,
+                      fileIndex: (entry.value['index'] as num?)?.toInt() ??
+                          entry.key,
                     ),
                   ),
               if (hiddenCount > 0 || _showAllFiles)
@@ -687,6 +690,8 @@ class _TorrentFileRow extends StatelessWidget {
   final bool isDark;
   final Color accent;
   final bool isChecking; // FIX-B10
+  final DownloadTask? task;
+  final int fileIndex;
 
   const _TorrentFileRow({
     super.key,
@@ -694,6 +699,8 @@ class _TorrentFileRow extends StatelessWidget {
     required this.isDark,
     required this.accent,
     this.isChecking = false, // FIX-B10
+    this.task,
+    this.fileIndex = 0,
   });
 
   @override
@@ -872,6 +879,61 @@ class _TorrentFileRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (selected &&
+                task != null &&
+                TorrentStreamManager.isStreamableMedia(name))
+              Builder(
+                builder: (btnCtx) {
+                  final provider = btnCtx.read<DownloadProvider>();
+                  final tid = task!.torrentId ??
+                      TorrentIdResolver.resolve(
+                        task!,
+                        providerMap: provider.providerTorrentIds,
+                      );
+                  if (tid == null || tid < 0) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 4),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () async {
+                        final uri = await TorrentStreamManager.instance
+                            .startStreaming(tid, fileIndex);
+                        if (uri == null) return;
+                        final launched = await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        );
+                        if (!launched && btnCtx.mounted) {
+                          await Clipboard.setData(
+                            ClipboardData(text: uri.toString()),
+                          );
+                          if (btnCtx.mounted) {
+                            ThemedSnackbar.show(
+                              btnCtx,
+                              message:
+                                  'Stream URL copied — open in VLC / MX Player',
+                              color: accent,
+                              icon: Icons.play_circle_outline_rounded,
+                              isDarkMode: isDark,
+                            );
+                          }
+                        }
+                      },
+                      child: Tooltip(
+                        message: 'Stream while downloading',
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.play_circle_outline_rounded,
+                            size: 16,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
             const SizedBox(width: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 96),

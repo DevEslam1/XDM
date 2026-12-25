@@ -25,6 +25,35 @@ class RemoteApiService {
   /// Currently active bearer token, or `null` if not running.
   static String? get activeToken => _bearerToken;
 
+  static bool _allowLan = false;
+
+  /// Whether the embedded Remote API HTTP server is currently running.
+  static bool get isRunning => _server != null;
+
+  /// Whether the currently running server accepts LAN connections.
+  static bool get isLanEnabled => _allowLan;
+
+  /// Returns non-loopback IPv4 addresses of local network interfaces (Wi-Fi/LAN).
+  static Future<List<String>> getLocalLanIps() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      final ips = <String>[];
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          if (!addr.isLoopback && addr.address.isNotEmpty) {
+            ips.add(addr.address);
+          }
+        }
+      }
+      return ips;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static const _tokenFileName = '.xdm_remote_token';
   // FIX-7.3: Rate limiting state. Timestamps are appended in non-decreasing
   // order, so a Queue lets us drop expired entries from the front in O(k)
@@ -114,24 +143,27 @@ class RemoteApiService {
     required Future<void> Function(String id) resumeTask,
     required Future<void> Function(String id) deleteTask,
     Future<String> Function(String url, {String? fileName})? addTask,
+    bool allowLan = false,
   }) async {
     if (!enabled) {
       LoggingService.logger('RemoteApiService')
           .info('Remote API server is disabled by default.');
       return;
     }
-    if (kIsWeb ||
-        (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS)) {
+    if (kIsWeb) {
       return;
     }
 
+    _allowLan = allowLan;
+    final bindAddress =
+        allowLan ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4;
     _bearerToken = _generateToken();
 
     try {
       // FIX(9): bind to port 0 so the OS assigns an ephemeral, guaranteed-free
       // port instead of a fixed port that a stray process could occupy. The
       // actual port is recorded in the token file for consumers.
-      _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      _server = await HttpServer.bind(bindAddress, 0);
       await _writeTokenFile(_bearerToken!, _server!.port);
     } catch (e) {
       // Bind failed (rare with port 0) — discover any live primary through
@@ -151,7 +183,7 @@ class RemoteApiService {
         );
       }
       try {
-        _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        _server = await HttpServer.bind(bindAddress, 0);
         await _writeTokenFile(_bearerToken!, _server!.port);
       } catch (retryError) {
         debugPrint('Remote API: retry bind also failed: $retryError');
@@ -167,8 +199,9 @@ class RemoteApiService {
 
           request.response.headers.contentType = ContentType.json;
 
-          // FIX SEC-2: Reject non-loopback client connections
-          if (request.connectionInfo != null &&
+          // FIX SEC-2: Reject non-loopback client connections unless LAN mode is explicitly enabled
+          if (!_allowLan &&
+              request.connectionInfo != null &&
               !request.connectionInfo!.remoteAddress.isLoopback) {
             request.response.statusCode = 403;
             request.response.write(
@@ -179,20 +212,22 @@ class RemoteApiService {
             return;
           }
 
-          // FIX S-4: DNS rebinding protection via Host header verification
-          final hostHeader = request.headers.value('host') ?? '';
-          final hostName = hostHeader.split(':').first.toLowerCase();
-          if (hostName.isNotEmpty &&
-              hostName != 'localhost' &&
-              hostName != '127.0.0.1' &&
-              hostName != '::1' &&
-              hostName != '[::1]') {
-            request.response.statusCode = 403;
-            request.response.write(
-              jsonEncode({'error': 'Forbidden: invalid host header'}),
-            );
-            await request.response.close();
-            return;
+          // FIX S-4: DNS rebinding protection via Host header verification in loopback mode
+          if (!_allowLan) {
+            final hostHeader = request.headers.value('host') ?? '';
+            final hostName = hostHeader.split(':').first.toLowerCase();
+            if (hostName.isNotEmpty &&
+                hostName != 'localhost' &&
+                hostName != '127.0.0.1' &&
+                hostName != '::1' &&
+                hostName != '[::1]') {
+              request.response.statusCode = 403;
+              request.response.write(
+                jsonEncode({'error': 'Forbidden: invalid host header'}),
+              );
+              await request.response.close();
+              return;
+            }
           }
 
           // FIX-7.3: Request size limits
@@ -488,6 +523,7 @@ class RemoteApiService {
     _server?.close(force: true);
     _server = null;
     _bearerToken = null;
+    _allowLan = false;
   }
 
   static Future<String?> _readBoundedBody(HttpRequest request) async {

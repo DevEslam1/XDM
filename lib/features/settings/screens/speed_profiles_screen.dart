@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/power_automation_coordinator.dart';
 import '../../../core/services/speed_profile_scheduler.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
@@ -36,6 +37,7 @@ class _SpeedProfilesScreenState extends State<SpeedProfilesScreen> {
 
   Future<void> _save(List<SpeedProfile> next) async {
     await _scheduler.saveProfiles(next);
+    await PowerAutomationCoordinator.instance?.applySpeedProfilesNow();
     if (!mounted) return;
     setState(() => _profiles = next);
   }

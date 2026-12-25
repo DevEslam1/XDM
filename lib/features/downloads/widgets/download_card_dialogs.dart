@@ -173,6 +173,21 @@ void _showAdvancedControls(
                     ),
                   if (task.isTorrent)
                     buildActionTile(
+                      icon: Icons.speed_rounded,
+                      iconColor: violetClr,
+                      label: 'Torrent Speed Limit',
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        _showTorrentSpeedLimitDialog(
+                          context,
+                          task,
+                          provider,
+                          isDark,
+                        );
+                      },
+                    ),
+                  if (task.isTorrent)
+                    buildActionTile(
                       icon: Icons.info_outline_rounded,
                       iconColor: amberClr,
                       label: L10n.of(sheetCtx, 'properties'),
@@ -645,3 +660,125 @@ Future<bool?> showDeleteConfirmationDialog(
   });
 }
 
+
+final Map<String, ({int dlKb, int ulKb})> _torrentSpeedLimitsCache = {};
+
+Future<void> _showTorrentSpeedLimitDialog(
+  BuildContext context,
+  DownloadTask task,
+  DownloadProvider provider,
+  bool isDark,
+) async {
+  final tid = task.torrentId ??
+      TorrentIdResolver.resolve(
+        task,
+        providerMap: provider.providerTorrentIds,
+      );
+  if (tid == null || tid < 0) {
+    ThemedSnackbar.show(
+      context,
+      message: 'Torrent engine session is not active for this task',
+      color: AppTheme.neonAmber,
+      icon: Icons.info_outline,
+      isDarkMode: isDark,
+    );
+    return;
+  }
+
+  final prev = _torrentSpeedLimitsCache[task.id] ?? (dlKb: 0, ulKb: 0);
+  final dlCtrl = TextEditingController(text: '${prev.dlKb}');
+  final ulCtrl = TextEditingController(text: '${prev.ulKb}');
+
+  final applied = await showDialog<bool>(
+    context: context,
+    builder: (dlgCtx) => AlertDialog(
+      title: const Text('Per-Torrent Speed Limit'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              task.fileName,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: dlCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Download limit (KB/s, 0 = Unlimited)',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: ulCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Upload limit (KB/s, 0 = Unlimited)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                ActionChip(
+                  label: const Text('Unlimited'),
+                  onPressed: () {
+                    dlCtrl.text = '0';
+                    ulCtrl.text = '0';
+                  },
+                ),
+                ActionChip(
+                  label: const Text('256 KB/s'),
+                  onPressed: () => dlCtrl.text = '256',
+                ),
+                ActionChip(
+                  label: const Text('1 MB/s'),
+                  onPressed: () => dlCtrl.text = '1024',
+                ),
+                ActionChip(
+                  label: const Text('5 MB/s'),
+                  onPressed: () => dlCtrl.text = '5120',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dlgCtx, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dlgCtx, true),
+          child: const Text('Apply'),
+        ),
+      ],
+    ),
+  );
+
+  if (applied != true) return;
+  final dlKb = (int.tryParse(dlCtrl.text.trim()) ?? 0).clamp(0, 1000000);
+  final ulKb = (int.tryParse(ulCtrl.text.trim()) ?? 0).clamp(0, 1000000);
+
+  TorrentService.setTorrentDownloadLimit(tid, dlKb * 1024);
+  TorrentService.setTorrentUploadLimit(tid, ulKb * 1024);
+  _torrentSpeedLimitsCache[task.id] = (dlKb: dlKb, ulKb: ulKb);
+
+  if (context.mounted) {
+    final dlLabel = dlKb == 0 ? 'Unlimited' : '$dlKb KB/s';
+    final ulLabel = ulKb == 0 ? 'Unlimited' : '$ulKb KB/s';
+    ThemedSnackbar.show(
+      context,
+      message: 'Torrent limit set: ↓ $dlLabel · ↑ $ulLabel',
+      color: AppTheme.neonGreen,
+      icon: Icons.speed_rounded,
+      isDarkMode: isDark,
+    );
+  }
+}

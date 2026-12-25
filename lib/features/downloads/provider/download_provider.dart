@@ -22,6 +22,7 @@ import '../../../core/services/engine/http_transfer_job.dart'
 import '../../../core/services/logging_service.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/permission_service.dart';
+import '../../../core/services/power_automation_coordinator.dart';
 import '../../../core/services/power_monitor.dart';
 import '../../../core/services/tick_manager.dart';
 import '../../../core/services/torrent_resume_store.dart';
@@ -120,6 +121,24 @@ class DownloadProvider extends ChangeNotifier
       onScheduledTaskStarted: (taskName, scheduledAt) =>
           _notifications.showScheduledStarted(taskName, scheduledAt),
     );
+    _powerAutomation = PowerAutomationCoordinator(
+      getFallbackDownloadBps: () =>
+          _settingsProvider.effectiveSpeedLimitBytesPerSecond,
+      getFallbackUploadBps: () => 0,
+      onEnqueueDownload: ({
+        required String url,
+        String? name,
+        String? savePath,
+        String? category,
+      }) async {
+        await addDownload(
+          url: url,
+          name: name,
+          savePath: savePath,
+          category: category,
+        );
+      },
+    );
     _orchestrator = DownloadOrchestrator(this);
     _engineAdapter = DownloadEngineAdapter(
       downloadEngine: _downloadEngine,
@@ -176,6 +195,7 @@ class DownloadProvider extends ChangeNotifier
 
   late final NetworkMonitor _networkMonitor;
   late final ScheduleManager _scheduleManager;
+  late final PowerAutomationCoordinator _powerAutomation;
   late final NotificationCoordinator _notifications;
   late final DownloadOrchestrator _orchestrator;
   late final DownloadEngineAdapter _engineAdapter;
@@ -705,6 +725,7 @@ class DownloadProvider extends ChangeNotifier
       // FIX(C-5): ScheduleManager.start() was never invoked anywhere, so the
       // dynamic scheduling tick never ran on any platform.
       _scheduleManager.start();
+      _powerAutomation.start();
       // BG-09: register the OS-level alarm dispatcher so scheduled downloads
       // also fire when the app process is killed (the in-app tick only
       // covers the foreground case).
@@ -2848,6 +2869,7 @@ class DownloadProvider extends ChangeNotifier
     _downloadMetrics.clear();
     _reservedTaskIds.clear();
     _notifications.dispose();
+    _powerAutomation.dispose();
     _scheduleManager.dispose();
     _networkMonitor.dispose();
     _orchestrator.dispose();
