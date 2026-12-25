@@ -669,8 +669,8 @@ class YoutubeService {
       if (map.containsKey('format')) 'format': map['format'],
     };
 
-    if (map.containsKey('audioSrc') && map['audioSrc'] != null) {
-      normalized['audioSrc'] = map['audioSrc'].toString();
+    if (audioUrl != null && audioUrl.isNotEmpty) {
+      normalized['audioSrc'] = audioUrl;
     }
 
     return normalized;
@@ -703,9 +703,6 @@ class YoutubeService {
       if (!seenUrls.add(url)) continue;
 
       final resultEntry = Map<String, dynamic>.from(normalized);
-      if (map.containsKey('audioSrc') && map['audioSrc'] != null) {
-        resultEntry['audioSrc'] = map['audioSrc'].toString();
-      }
       results.add(resultEntry);
     }
 
@@ -1348,7 +1345,7 @@ class YoutubeService {
       if (videoId == null) return null;
 
       try {
-        final streams = await getStreams(downloadPageUrl);
+        final streams = await getStreams(downloadPageUrl, forceRefresh: true);
         if (streams.isNotEmpty) {
           if (preferredType != null) {
             final matched =

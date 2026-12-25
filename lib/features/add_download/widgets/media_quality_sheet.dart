@@ -141,36 +141,57 @@ class _MediaQualitySheetState extends State<MediaQualitySheet> {
       final h = entry.key;
       final v = entry.value;
       final vType = v['type'] as String? ?? 'muxed';
-      if (audio.isNotEmpty &&
-          (vType == 'video_only' ||
-              v['audioSrc'] == null ||
-              v['audioSrc'].toString().isEmpty)) {
+      final needsAudioPairing = vType == 'video_only' ||
+          (vType == 'combined' &&
+              (v['audioSrc'] == null || v['audioSrc'].toString().isEmpty));
+      if (audio.isNotEmpty && needsAudioPairing) {
+        final vExt = (v['ext'] as String? ?? 'mp4').toLowerCase();
+        final compatibleAudios = audio.where((a) {
+          final aExt = (a['ext'] as String? ?? '').toLowerCase();
+          if (vExt == 'mp4') {
+            return aExt == 'm4a' || aExt == 'mp4' || aExt == 'aac';
+          }
+          if (vExt == 'webm') {
+            return aExt == 'webm' || aExt == 'opus';
+          }
+          return true;
+        }).toList();
+        final audioPool = compatibleAudios.isNotEmpty ? compatibleAudios : audio;
         Map<String, dynamic> pairedAudio;
         if (h >= 720) {
-          pairedAudio = audio.first;
+          pairedAudio = audioPool.first;
         } else if (h == 480) {
-          pairedAudio = audio[audio.length ~/ 2];
+          pairedAudio = audioPool[audioPool.length ~/ 2];
         } else {
-          pairedAudio = audio.last;
+          pairedAudio = audioPool.last;
         }
-        final audioUrl = pairedAudio['src'] ??
-            pairedAudio['direct_url'] ??
-            pairedAudio['url'];
-        final aSize = (pairedAudio['size'] as num? ?? 0).toInt() > 0
-            ? (pairedAudio['size'] as num).toInt()
-            : (pairedAudio['audioSize'] as num? ?? 0).toInt();
-        final vSize = (v['videoSize'] as num? ?? 0).toInt() > 0
-            ? (v['videoSize'] as num).toInt()
-            : (v['size'] as num? ?? 0).toInt();
-        v['audioSrc'] = audioUrl?.toString();
-        v['videoSize'] = vSize;
-        v['audioSize'] = aSize;
-        v['size'] = vSize + aSize;
-        v['type'] = 'combined';
+        final audioUrl = (pairedAudio['src'] ??
+                pairedAudio['direct_url'] ??
+                pairedAudio['url'])
+            ?.toString();
+        if (audioUrl != null && audioUrl.isNotEmpty) {
+          final aSize = (pairedAudio['size'] as num? ?? 0).toInt() > 0
+              ? (pairedAudio['size'] as num).toInt()
+              : (pairedAudio['audioSize'] as num? ?? 0).toInt();
+          final vSize = (v['videoSize'] as num? ?? 0).toInt() > 0
+              ? (v['videoSize'] as num).toInt()
+              : (v['size'] as num? ?? 0).toInt();
+          v['audioSrc'] = audioUrl;
+          v['videoSize'] = vSize;
+          v['audioSize'] = aSize;
+          v['size'] = vSize + aSize;
+          v['type'] = 'combined';
+          if (pairedAudio['ext'] != null) v['audioExt'] = pairedAudio['ext'];
+          if (pairedAudio['itag'] != null) v['audioItag'] = pairedAudio['itag'];
+        }
+      }
+      if ((v['type'] == 'muxed' || v['type'] == 'combined') &&
+          (v['label'] as String?)?.isNotEmpty != true) {
         final qLabel = v['quality']?.toString() ?? '';
-        v['label'] = (v['label'] as String?)?.isNotEmpty == true
-            ? v['label']
-            : (qLabel.isNotEmpty ? '$qLabel MP4' : 'Video MP4');
+        if (qLabel.isNotEmpty) {
+          final extLabel = (v['ext'] as String? ?? 'mp4').toUpperCase();
+          v['label'] = '$qLabel $extLabel';
+        }
       }
       return v;
     }).toList()

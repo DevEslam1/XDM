@@ -537,7 +537,15 @@ class FFmpegMuxService {
             } catch (renameErr) {
               _log.info(
                   'Rename across mount points failed, falling back to copy+delete: $renameErr');
-              await tempFile.copy(outputPath);
+              final expectedLen = await tempFile.length();
+              final copied = await tempFile.copy(outputPath);
+              final copiedLen = await copied.length();
+              if (copiedLen != expectedLen) {
+                throw FileSystemException(
+                  'Cross-mount copy truncated ($copiedLen != $expectedLen)',
+                  outputPath,
+                );
+              }
               await tempFile.delete();
             }
             _log.info('Merge strategy $strategy succeeded: $outputPath');

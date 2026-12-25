@@ -1133,10 +1133,11 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
       _startDirectDownload(
         stream['src'] as String,
         suggestedName: '$title.$ext',
-        type: 'video',
+        type: stream['type'] as String? ?? 'video',
         audioUrl: stream['audioSrc'] as String?,
-        videoSize: stream['videoSize'] as int?,
-        audioSize: stream['audioSize'] as int?,
+        videoSize: (stream['videoSize'] as num?)?.toInt(),
+        audioSize: (stream['audioSize'] as num?)?.toInt(),
+        downloadPageUrl: tabUrl,
       );
     }
   }
@@ -1225,10 +1226,11 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                 _startDirectDownload(
                   streamUrl,
                   suggestedName: '$title.$ext',
-                  type: 'video',
+                  type: stream['type'] as String? ?? 'video',
                   audioUrl: stream['audioSrc'] as String?,
-                  videoSize: stream['videoSize'] as int?,
-                  audioSize: stream['audioSize'] as int?,
+                  videoSize: (stream['videoSize'] as num?)?.toInt(),
+                  audioSize: (stream['audioSize'] as num?)?.toInt(),
+                  downloadPageUrl: activeTab.url,
                 );
               }
             }

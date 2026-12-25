@@ -2524,15 +2524,12 @@ class DownloadOrchestrator {
                     (audioExists &&
                         audioLen > 0 &&
                         liveAudioTask.audioProgress >= 1.0) ||
-                    // Unknown size: trust the .dmxstate or progress >= 0.99
+                    // Unknown size: require explicit .dmxdone marker or progress >= 0.99
+                    // (a .dmxstate file exists even for 1% paused downloads, so never treat it as complete).
                     (audioExists &&
                         audioLen > 0 &&
                         liveAudioSize <= 0 &&
-                        (await File(StateStore.pathFor(liveAudioTempPath,
-                                    taskId: liveAudioTask.id))
-                                .exists() ||
-                            await File('$liveAudioTempPath.dmxstate')
-                                .exists() ||
+                        (await File('$liveAudioTempPath.dmxdone').exists() ||
                             liveAudioTask.audioProgress >= 0.99));
             if (isAudioComplete) {
               debugPrint(
@@ -2577,15 +2574,26 @@ class DownloadOrchestrator {
                 if (idx != -1) {
                   _host.providerTasks[idx] = _host.providerTasks[idx].copyWith(
                     audioProgress: 0.0,
+                    audioDownloadedBytes: 0,
                   );
                   _host.updateProgressTask(_host.providerTasks[idx]);
                 }
-                // Delete the corrupted audio file so it's re-downloaded cleanly.
-                try {
-                  await audioFile.delete();
-                } catch (e, st) {
-                  LoggingService.logger('DownloadOrchestrator')
-                      .warning('Operation failed', e, st);
+                // Delete the corrupted audio file and its sidecar state so it's re-downloaded cleanly.
+                for (final stale in [
+                  liveAudioTempPath,
+                  StateStore.pathFor(liveAudioTempPath, taskId: task.id),
+                  StateStore.journalPathFor(liveAudioTempPath, taskId: task.id),
+                  '$liveAudioTempPath.dmxstate',
+                  '$liveAudioTempPath.journal',
+                  '$liveAudioTempPath.dmxdone',
+                ]) {
+                  try {
+                    final sf = File(stale);
+                    if (await sf.exists()) await sf.delete();
+                  } catch (e, st) {
+                    LoggingService.logger('DownloadOrchestrator')
+                        .warning('Audio stale cleanup failed', e, st);
+                  }
                 }
               }
             }
@@ -2759,10 +2767,9 @@ class DownloadOrchestrator {
                 final lastSave = _lastAudioStateSaveMs[task.id] ?? 0;
                 if (audioNow - lastSave >= 2000) {
                   _lastAudioStateSaveMs[task.id] = audioNow;
-                  unawaited(_persistAudioState(
-                          liveAudioTempPath, progress.downloadedBytes, size)
-                      .catchError((e) =>
-                          debugPrint('[DMX] persistAudioState failed: $e')));
+                  // HttpTransferJob already persists authoritative multi-thread chunk state
+                  // to task-scoped StateStore; only persist the task row to DB here so we
+                  // never clobber multi-thread resume metadata with a legacy single-thread sidecar.
                   // FIX-AUDIO-DB: also persist the task row so a crash does not
                   // lose audioDownloadedBytes/audioProgress in the DB.
                   final audioDbIdx =
@@ -2816,26 +2823,31 @@ class DownloadOrchestrator {
               return;
             }
 
-            // Only mark 1.0 when we can confirm completeness
-            audioDone = true;
-            // FIX-AUDIO-SYNC: push audioBytesSoFar to the authoritative full size so
-            // pushCombinedProgress computes audioProgress == 1.0 and the combined
-            // denominator is correct immediately.
-            audioBytesSoFar = max(
-              audioBytesSoFar,
-              task.audioSize > 0 ? task.audioSize : downloadedAudioLen,
-            );
+            // Only mark audioDone = true when disk length confirms completeness;
+            // never mark truncated audio complete or inflate its byte count.
             if (task.audioSize > 0 && downloadedAudioLen < task.audioSize) {
+              audioDone = false;
+              audioBytesSoFar = downloadedAudioLen;
               final frac =
                   (downloadedAudioLen / task.audioSize).clamp(0.0, 1.0);
               final idx =
                   _host.providerTasks.indexWhere((x) => x.id == task.id);
               if (idx != -1) {
-                _host.providerTasks[idx] =
-                    _host.providerTasks[idx].copyWith(audioProgress: frac);
+                _host.providerTasks[idx] = _host.providerTasks[idx].copyWith(
+                  audioProgress: frac,
+                  audioDownloadedBytes: downloadedAudioLen,
+                );
                 _host.updateProgressTask(_host.providerTasks[idx]);
               }
+              throw Exception(
+                'Audio stream truncated ($downloadedAudioLen / ${task.audioSize} bytes)',
+              );
             } else {
+              audioDone = true;
+              audioBytesSoFar = max(
+                audioBytesSoFar,
+                task.audioSize > 0 ? task.audioSize : downloadedAudioLen,
+              );
               final idx =
                   _host.providerTasks.indexWhere((x) => x.id == task.id);
               if (idx != -1) {
@@ -2963,19 +2975,21 @@ class DownloadOrchestrator {
                   final idx =
                       _host.providerTasks.indexWhere((t) => t.id == task.id);
                   if (idx != -1) {
-                    _host.providerTasks[idx] =
-                        _host.providerTasks[idx].copyWith(
+                    final prevTask = _host.providerTasks[idx];
+                    final nextFileSize = progress.fileSize > 0
+                        ? (prevTask.hasMergedAudio && prevTask.audioSize > 0
+                            ? progress.fileSize + prevTask.audioSize
+                            : progress.fileSize)
+                        : prevTask.fileSize;
+                    _host.providerTasks[idx] = prevTask.copyWith(
                       videoStreamSize: progress.fileSize > 0
                           ? progress.fileSize
-                          : _host.providerTasks[idx].videoStreamSize,
-                      fileSize: progress.fileSize > 0
-                          ? progress.fileSize
-                          : _host.providerTasks[idx].fileSize,
+                          : prevTask.videoStreamSize,
+                      fileSize: nextFileSize,
                       downloadedBytes: progress.downloadedBytes,
                       torrentFiles: progress.torrentFiles ??
-                          _host.providerTasks[idx].torrentFiles,
-                      torrentId: progress.torrentId ??
-                          _host.providerTasks[idx].torrentId,
+                          prevTask.torrentFiles,
+                      torrentId: progress.torrentId ?? prevTask.torrentId,
                     );
                     _host.updateProgressTask(_host.providerTasks[idx]);
                   }
@@ -3603,25 +3617,38 @@ class DownloadOrchestrator {
                 final identityChanged =
                     DownloadProvider.youtubeStreamIdentityChanged(
                         task.url, refreshedUrl);
-                if (identityChanged) {
+                final audioIdentityChanged = refreshedAudioUrl != null &&
+                    task.mergedAudioUrl != null &&
+                    DownloadProvider.youtubeStreamIdentityChanged(
+                        task.mergedAudioUrl!, refreshedAudioUrl);
+                if (identityChanged || audioIdentityChanged) {
                   debugPrint(
                       '[DMX] FIX-3: Stream identity changed during inline '
-                      'refresh (${task.id}). Resetting all progress.');
-                  for (final path in [
-                    task.tempFilePath,
-                    StateStore.pathFor(task.tempFilePath, taskId: task.id),
-                    '${StateStore.pathFor(task.tempFilePath, taskId: task.id)}.tmp',
-                    '${task.tempFilePath}.dmxstate',
-                    '${task.tempFilePath}.dmxstate.tmp',
-                    '${task.tempFilePath}.journal',
-                    '${task.tempFilePath}.audio',
-                    StateStore.pathFor('${task.tempFilePath}.audio',
-                        taskId: task.id),
-                    '${StateStore.pathFor('${task.tempFilePath}.audio', taskId: task.id)}.tmp',
-                    '${task.tempFilePath}.audio.dmxstate',
-                    '${task.tempFilePath}.audio.journal',
-                    '${task.tempFilePath}.audio.itag',
-                  ]) {
+                      'refresh (${task.id}, video=$identityChanged, audio=$audioIdentityChanged).');
+                  final pathsToClean = <String>[
+                    if (identityChanged) ...[
+                      task.tempFilePath,
+                      StateStore.pathFor(task.tempFilePath, taskId: task.id),
+                      StateStore.journalPathFor(task.tempFilePath, taskId: task.id),
+                      '${StateStore.pathFor(task.tempFilePath, taskId: task.id)}.tmp',
+                      '${task.tempFilePath}.dmxstate',
+                      '${task.tempFilePath}.dmxstate.tmp',
+                      '${task.tempFilePath}.journal',
+                    ],
+                    if (audioIdentityChanged) ...[
+                      '${task.tempFilePath}.audio',
+                      StateStore.pathFor('${task.tempFilePath}.audio',
+                          taskId: task.id),
+                      StateStore.journalPathFor('${task.tempFilePath}.audio',
+                          taskId: task.id),
+                      '${StateStore.pathFor('${task.tempFilePath}.audio', taskId: task.id)}.tmp',
+                      '${task.tempFilePath}.audio.dmxstate',
+                      '${task.tempFilePath}.audio.journal',
+                      '${task.tempFilePath}.audio.itag',
+                      '${task.tempFilePath}.audio.dmxdone',
+                    ],
+                  ];
+                  for (final path in pathsToClean) {
                     try {
                       final f = File(path);
                       if (await f.exists()) await f.delete();
@@ -3629,10 +3656,14 @@ class DownloadOrchestrator {
                       debugPrint('[DMX] FIX-3 cleanup failed for $path: $e');
                     }
                   }
-                  videoBytesSoFar = 0;
-                  audioBytesSoFar = 0;
-                  videoSizeSoFar = 0;
-                  audioDone = false;
+                  if (identityChanged) {
+                    videoBytesSoFar = 0;
+                    videoSizeSoFar = 0;
+                  }
+                  if (audioIdentityChanged) {
+                    audioBytesSoFar = 0;
+                    audioDone = false;
+                  }
                   task = task.copyWith(
                     url: refreshedUrl,
                     mergedAudioUrl: refreshedAudioUrl ?? task.mergedAudioUrl,
@@ -5744,74 +5775,4 @@ class DownloadOrchestrator {
 
   // FIX-AUDIT-A1: Audio state persistence helper
   final Map<String, int> _lastAudioStateSaveMs = {};
-
-  Future<void> _persistAudioState(
-      String audioPath, int downloaded, int totalSize) async {
-    // Throttle: write at most every 5 seconds
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final lastWrite = _lastAudioStateSaveMs[audioPath] ?? 0;
-    if (now - lastWrite < 5000) return;
-    if (_lastAudioStateSaveMs.length > 100) {
-      final sortedKeys = _lastAudioStateSaveMs.keys.toList()
-        ..sort((a, b) =>
-            _lastAudioStateSaveMs[a]!.compareTo(_lastAudioStateSaveMs[b]!));
-      for (int i = 0; i < min(20, sortedKeys.length); i++) {
-        _lastAudioStateSaveMs.remove(sortedKeys[i]);
-      }
-    }
-    _lastAudioStateSaveMs[audioPath] = now;
-
-    try {
-      final statePath = '$audioPath.dmxstate';
-      final state = {
-        'version': 3,
-        'v': 3,
-        'totalSize': totalSize,
-        'threadCount': 1,
-        'progress': [downloaded],
-        'status': 'active',
-        'updatedAt': now,
-        'chunks': [
-          {
-            'start': 0,
-            'end': totalSize > 0 ? totalSize - 1 : -1,
-            'downloaded': downloaded
-          }
-        ],
-      };
-      final tmpPath = '$statePath.tmp';
-      final tmp = File(tmpPath);
-      await tmp.writeAsString(jsonEncode(state), flush: true);
-      try {
-        await tmp.rename(statePath);
-      } catch (e) {
-        final tmp2 = File('$statePath.tmp2');
-        try {
-          final bytes = await tmp.readAsBytes();
-          await tmp2.writeAsBytes(bytes, flush: true);
-          final targetFile = File(statePath);
-          if (await targetFile.exists()) {
-            try {
-              await targetFile.delete();
-            } catch (_) {}
-          }
-          await tmp2.rename(statePath);
-        } catch (e2) {
-          final bytes = await tmp.readAsBytes();
-          await File(statePath).writeAsBytes(bytes, flush: true);
-        } finally {
-          try {
-            if (await tmp2.exists()) await tmp2.delete();
-          } catch (_) {}
-        }
-      } finally {
-        try {
-          if (await tmp.exists()) await tmp.delete();
-        } catch (_) {}
-      }
-    } catch (e, st) {
-      LoggingService.logger('DownloadOrchestrator')
-          .warning('Operation failed', e, st);
-    }
-  }
 }
