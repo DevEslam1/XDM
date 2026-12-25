@@ -250,14 +250,20 @@ class MediaSniffer extends ChangeNotifier {
     if (list != null && list.length > maxSourcesPerTab) {
       list.removeRange(0, list.length - maxSourcesPerTab);
     }
-    if (detectedMediaSources.length > maxTrackedTabs) {
-      final oldestTab = detectedMediaSources.keys.firstWhere(
+    final trackedTabIds = <String>{
+      ...detectedMediaSources.keys,
+      ...detectedDownloadUrls.keys,
+      ..._tabUrls.keys,
+      ...mediaScanFailed.keys,
+    };
+    while (trackedTabIds.length > maxTrackedTabs) {
+      final oldestTab = trackedTabIds.firstWhere(
         (k) => k != tabId,
         orElse: () => '',
       );
-      if (oldestTab.isNotEmpty) {
-        cleanupTab(oldestTab);
-      }
+      if (oldestTab.isEmpty) break;
+      trackedTabIds.remove(oldestTab);
+      cleanupTab(oldestTab);
     }
   }
 
@@ -332,7 +338,7 @@ class MediaSniffer extends ChangeNotifier {
     mediaScanTimers[tab.id] = Timer(const Duration(milliseconds: 800), () {
       mediaScanTimers.remove(tab.id);
       if (_isDisposed) return;
-      scanPageMedia(tab, tabs: tabs ?? [tab]);
+      scanPageMedia(tab, tabs: tabs ?? [tab], pruneStale: tabs != null);
     });
   }
 
@@ -358,6 +364,7 @@ class MediaSniffer extends ChangeNotifier {
   Future<void> scanPageMedia(
     BrowserTab tab, {
     required List<BrowserTab> tabs,
+    bool pruneStale = true,
   }) async {
     if (_isDisposed ||
         !isActive() ||
@@ -400,18 +407,20 @@ class MediaSniffer extends ChangeNotifier {
           'Specialized media sniffing active for ${analysis.profile?.displayName ?? scannedUrl}');
     }
 
-    final activeIds = tabs.map((t) => t.id).toSet();
-    final staleKeys = detectedMediaSources.keys
-        .where((key) => !activeIds.contains(key))
-        .toList();
-    for (final key in staleKeys) {
-      detectedMediaSources.remove(key);
-      detectedDownloadUrls.remove(key);
-      detectedPlaylistUrls.remove(key);
-      mediaScanFailed.remove(key);
-      lastYoutubeAuthTimes.remove(key);
-      _lastTabPageUrl.remove(key);
-      _tabUrls.remove(key);
+    if (pruneStale) {
+      final activeIds = tabs.map((t) => t.id).toSet();
+      final staleKeys = detectedMediaSources.keys
+          .where((key) => !activeIds.contains(key))
+          .toList();
+      for (final key in staleKeys) {
+        detectedMediaSources.remove(key);
+        detectedDownloadUrls.remove(key);
+        detectedPlaylistUrls.remove(key);
+        mediaScanFailed.remove(key);
+        lastYoutubeAuthTimes.remove(key);
+        _lastTabPageUrl.remove(key);
+        _tabUrls.remove(key);
+      }
     }
 
     try {
@@ -557,7 +566,9 @@ class MediaSniffer extends ChangeNotifier {
             }
           }
         }
-        final List<dynamic> parsed = jsonDecode(cleanResult);
+        final decoded = jsonDecode(cleanResult);
+        if (decoded is! List) return;
+        final List<dynamic> parsed = decoded;
         final seenUrls = <String>{};
         final safeSources = <Map<String, dynamic>>[];
 

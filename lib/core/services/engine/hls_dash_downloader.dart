@@ -1,0 +1,1080 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:dmx/core/domain/engine_types.dart';
+import 'package:dmx/core/services/engine/engine_utils.dart';
+import 'package:dmx/core/services/ffmpeg_mux_service.dart';
+import 'package:encrypt/encrypt.dart' as enc;
+import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+
+// ---------------------------------------------------------------------------
+// Data Models
+// ---------------------------------------------------------------------------
+
+class HlsVariant {
+  const HlsVariant({
+    required this.uri,
+    required this.bandwidth,
+    this.width,
+    this.height,
+    this.codecs,
+  });
+
+  final Uri uri;
+  final int bandwidth;
+  final int? width;
+  final int? height;
+  final String? codecs;
+
+  int get pixelCount => (width ?? 0) * (height ?? 0);
+}
+
+class HlsKeyInfo {
+  const HlsKeyInfo({
+    required this.method,
+    this.uri,
+    this.ivHex,
+  });
+
+  final String method; // NONE | AES-128 | SAMPLE-AES
+  final Uri? uri;
+  final String? ivHex;
+
+  bool get isAes128 => method.toUpperCase() == 'AES-128' && uri != null;
+}
+
+class HlsSegment {
+  const HlsSegment({
+    required this.uri,
+    required this.sequenceNumber,
+    this.durationSeconds = 0.0,
+    this.key,
+    this.initUri,
+  });
+
+  final Uri uri;
+  final int sequenceNumber;
+  final double durationSeconds;
+  final HlsKeyInfo? key;
+  final Uri? initUri;
+}
+
+class HlsMediaPlaylist {
+  const HlsMediaPlaylist({
+    required this.segments,
+    this.initSegmentUri,
+    this.targetDurationSeconds = 0.0,
+    this.totalDurationSeconds = 0.0,
+    this.isEndList = true,
+  });
+
+  final List<HlsSegment> segments;
+  final Uri? initSegmentUri;
+  final double targetDurationSeconds;
+  final double totalDurationSeconds;
+  final bool isEndList;
+}
+
+class DashRepresentation {
+  const DashRepresentation({
+    required this.id,
+    required this.mimeType,
+    required this.bandwidth,
+    required this.segmentUris,
+    this.initUri,
+    this.width,
+    this.height,
+    this.codecs,
+  });
+
+  final String id;
+  final String mimeType;
+  final int bandwidth;
+  final List<Uri> segmentUris;
+  final Uri? initUri;
+  final int? width;
+  final int? height;
+  final String? codecs;
+
+  bool get isVideo =>
+      mimeType.startsWith('video/') ||
+      (width != null && width! > 0) ||
+      (height != null && height! > 0);
+  bool get isAudio => mimeType.startsWith('audio/');
+}
+
+class DashManifest {
+  const DashManifest({
+    this.video,
+    this.audio,
+    this.duration,
+  });
+
+  final DashRepresentation? video;
+  final DashRepresentation? audio;
+  final Duration? duration;
+}
+
+// ---------------------------------------------------------------------------
+// Downloader
+// ---------------------------------------------------------------------------
+
+class HlsDashDownloader {
+  HlsDashDownloader({
+    Dio? dio,
+    this.concurrency = 4,
+    this.maxSegmentRetries = 3,
+    this.enableFfmpegRemux = true,
+  }) : _injectedDio = dio;
+
+  static final _log = Logger('HlsDashDownloader');
+
+  final Dio? _injectedDio;
+  final int concurrency;
+  final int maxSegmentRetries;
+  final bool enableFfmpegRemux;
+
+  /// Returns `true` if [url] or [contentType] identifies an HLS (`.m3u8`) or
+  /// MPEG-DASH (`.mpd`) manifest.
+  static bool isHlsOrDashUrl(String url, {String? contentType}) {
+    final ct = contentType?.toLowerCase() ?? '';
+    if (ct.contains('application/vnd.apple.mpegurl') ||
+        ct.contains('application/x-mpegurl') ||
+        ct.contains('audio/mpegurl') ||
+        ct.contains('audio/x-mpegurl') ||
+        ct.contains('application/dash+xml')) {
+      return true;
+    }
+    final uri = Uri.tryParse(url);
+    final path =
+        (uri?.path ?? url.split('?').first.split('#').first).toLowerCase();
+    return path.endsWith('.m3u8') || path.endsWith('.mpd');
+  }
+
+  /// Builds normalized request headers so `Referer`, `Origin`, `Cookie`,
+  /// `User-Agent`, and custom headers are propagated to every manifest, key,
+  /// init, and segment request.
+  static Map<String, String> buildEffectiveHeaders({
+    String? customUserAgent,
+    String? referer,
+    String? cookies,
+    Map<String, String>? customHeaders,
+  }) {
+    final merged = <String, String>{};
+    if (customUserAgent != null && customUserAgent.trim().isNotEmpty) {
+      merged['User-Agent'] = customUserAgent.trim();
+    }
+    if (referer != null && referer.trim().isNotEmpty) {
+      final ref = referer.trim();
+      merged['Referer'] = ref;
+      final refUri = Uri.tryParse(ref);
+      if (refUri != null && refUri.hasScheme && refUri.host.isNotEmpty) {
+        final hasDefaultPort =
+            (refUri.scheme == 'https' && refUri.port == 443) ||
+                (refUri.scheme == 'http' && refUri.port == 80) ||
+                !refUri.hasPort;
+        merged['Origin'] = hasDefaultPort
+            ? '${refUri.scheme}://${refUri.host}'
+            : '${refUri.scheme}://${refUri.host}:${refUri.port}';
+      }
+    }
+    if (cookies != null && cookies.trim().isNotEmpty) {
+      merged['Cookie'] = cookies.trim();
+    }
+    if (customHeaders != null) {
+      customHeaders.forEach((k, v) {
+        final key = k.trim();
+        if (key.isEmpty) return;
+        merged.removeWhere((ek, _) => ek.toLowerCase() == key.toLowerCase());
+        merged[key] = v;
+      });
+    }
+    return merged;
+  }
+
+  // -------------------------------------------------------------------------
+  // Public Entry Point
+  // -------------------------------------------------------------------------
+
+  Future<void> download({
+    required String url,
+    required String tempFilePath,
+    required String localFilePath,
+    required CancelToken cancelToken,
+    required ValueChangedProgress onProgress,
+    String? customUserAgent,
+    String? referer,
+    String? cookies,
+    String? oauthToken,
+    String? authUsername,
+    String? authPassword,
+    Map<String, String>? customHeaders,
+    bool httpsOnly = false,
+    String? proxyType,
+    String? proxyHost,
+    int? proxyPort,
+    String? proxyUsername,
+    String? proxyPassword,
+  }) async {
+    final effectiveHeaders = buildEffectiveHeaders(
+      customUserAgent: customUserAgent,
+      referer: referer,
+      cookies: cookies,
+      customHeaders: customHeaders,
+    );
+
+    final dio = _injectedDio ??
+        buildTransferDio(
+          url: url,
+          customUserAgent: customUserAgent,
+          referer: referer,
+          cookies: cookies,
+          oauthToken: oauthToken,
+          authUsername: authUsername,
+          authPassword: authPassword,
+          customHeaders: effectiveHeaders,
+          httpsOnly: httpsOnly,
+          proxyType: proxyType,
+          proxyHost: proxyHost,
+          proxyPort: proxyPort,
+          proxyUsername: proxyUsername,
+          proxyPassword: proxyPassword,
+        );
+
+    final workDir = Directory('${tempFilePath}_hls_dash_segs');
+    if (await workDir.exists()) {
+      await workDir.delete(recursive: true);
+    }
+    await workDir.create(recursive: true);
+
+    try {
+      final manifestUri = Uri.parse(url);
+      final manifestResp = await dio.get<String>(
+        manifestUri.toString(),
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: effectiveHeaders,
+        ),
+      );
+      final body = manifestResp.data ?? '';
+      final ct = manifestResp.headers.value('content-type');
+      final isDash = ct?.toLowerCase().contains('dash+xml') == true ||
+          manifestUri.path.toLowerCase().endsWith('.mpd') ||
+          (body.trimLeft().startsWith('<?xml') && body.contains('<MPD'));
+
+      if (isDash) {
+        await _downloadDash(
+          dio: dio,
+          manifestUri: manifestUri,
+          manifestXml: body,
+          workDir: workDir,
+          localFilePath: localFilePath,
+          headers: effectiveHeaders,
+          cancelToken: cancelToken,
+          onProgress: onProgress,
+        );
+      } else {
+        await _downloadHls(
+          dio: dio,
+          manifestUri: manifestUri,
+          manifestText: body,
+          workDir: workDir,
+          localFilePath: localFilePath,
+          headers: effectiveHeaders,
+          cancelToken: cancelToken,
+          onProgress: onProgress,
+        );
+      }
+    } finally {
+      if (_injectedDio == null) {
+        dio.close(force: false);
+      }
+      try {
+        if (await workDir.exists()) {
+          await workDir.delete(recursive: true);
+        }
+      } catch (e) {
+        _log.fine('Temp segment cleanup skipped: $e');
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // HLS Download Flow
+  // -------------------------------------------------------------------------
+
+  Future<void> _downloadHls({
+    required Dio dio,
+    required Uri manifestUri,
+    required String manifestText,
+    required Directory workDir,
+    required String localFilePath,
+    required Map<String, String> headers,
+    required CancelToken cancelToken,
+    required ValueChangedProgress onProgress,
+  }) async {
+    Uri mediaUri = manifestUri;
+    String mediaText = manifestText;
+
+    if (isHlsMasterPlaylist(mediaText)) {
+      final variants = parseHlsMasterPlaylist(mediaText, manifestUri);
+      if (variants.isEmpty) {
+        throw const FormatException('HLS master playlist has no variants');
+      }
+      mediaUri = variants.first.uri;
+      final resp = await dio.get<String>(
+        mediaUri.toString(),
+        cancelToken: cancelToken,
+        options: Options(responseType: ResponseType.plain, headers: headers),
+      );
+      mediaText = resp.data ?? '';
+    }
+
+    final playlist = parseHlsMediaPlaylist(mediaText, mediaUri);
+    if (playlist.segments.isEmpty) {
+      throw const FormatException('HLS media playlist has no segments');
+    }
+
+    final totalSegments =
+        playlist.segments.length + (playlist.initSegmentUri != null ? 1 : 0);
+    final keyCache = <String, Uint8List>{};
+    final tracker = _ProgressTracker(
+      totalItems: totalSegments,
+      onProgress: onProgress,
+    );
+
+    final orderedPaths = <String>[];
+
+    String? initPath;
+    if (playlist.initSegmentUri != null) {
+      initPath = p.join(workDir.path, 'init.mp4');
+      final bytes = await _fetchBytesWithRetry(
+        dio: dio,
+        uri: playlist.initSegmentUri!,
+        headers: headers,
+        cancelToken: cancelToken,
+      );
+      await File(initPath).writeAsBytes(bytes, flush: false);
+      orderedPaths.add(initPath);
+      tracker.markItemDone(bytes.length);
+    }
+
+    final segPaths = List<String?>.filled(playlist.segments.length, null);
+    await _runConcurrentPool(
+      itemCount: playlist.segments.length,
+      workers: concurrency,
+      cancelToken: cancelToken,
+      task: (index) async {
+        final seg = playlist.segments[index];
+        var bytes = await _fetchBytesWithRetry(
+          dio: dio,
+          uri: seg.uri,
+          headers: headers,
+          cancelToken: cancelToken,
+        );
+        if (seg.key != null && seg.key!.isAes128) {
+          final keyUriStr = seg.key!.uri!.toString();
+          final keyBytes = keyCache[keyUriStr] ??
+              await _fetchBytesWithRetry(
+                dio: dio,
+                uri: seg.key!.uri!,
+                headers: headers,
+                cancelToken: cancelToken,
+              );
+          keyCache[keyUriStr] = keyBytes;
+          final iv = resolveHlsIv(seg.key!.ivHex, seg.sequenceNumber);
+          bytes = decryptAes128Cbc(bytes, keyBytes, iv);
+        }
+        final ext = initPath != null ? 'm4s' : 'ts';
+        final segFile = File(
+          p.join(workDir.path, 'seg_${index.toString().padLeft(6, '0')}.$ext'),
+        );
+        await segFile.writeAsBytes(bytes, flush: false);
+        segPaths[index] = segFile.path;
+        tracker.markItemDone(bytes.length);
+      },
+    );
+
+    orderedPaths.addAll(segPaths.whereType<String>());
+    final rawPath = p.join(
+      workDir.path,
+      initPath != null ? 'combined.mp4' : 'combined.ts',
+    );
+    await _concatenateFiles(orderedPaths, rawPath);
+
+    onProgress(DownloadProgress(
+      downloadedBytes: tracker.downloadedBytes,
+      fileSize: tracker.downloadedBytes,
+      speed: 0,
+      eta: 0,
+      statusMessage: 'Finalizing media…',
+      totalChunks: totalSegments,
+      completedChunks: totalSegments,
+    ));
+
+    await _finalizeSingleStream(
+      inputPath: rawPath,
+      outputPath: localFilePath,
+      isFragmentedMp4: initPath != null,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // DASH Download Flow
+  // -------------------------------------------------------------------------
+
+  Future<void> _downloadDash({
+    required Dio dio,
+    required Uri manifestUri,
+    required String manifestXml,
+    required Directory workDir,
+    required String localFilePath,
+    required Map<String, String> headers,
+    required CancelToken cancelToken,
+    required ValueChangedProgress onProgress,
+  }) async {
+    final manifest = parseDashMpd(manifestXml, manifestUri);
+    final video = manifest.video;
+    final audio = manifest.audio;
+    if (video == null && audio == null) {
+      throw const FormatException('DASH MPD has no playable representations');
+    }
+
+    final totalItems = (video?.segmentUris.length ?? 0) +
+        (video?.initUri != null ? 1 : 0) +
+        (audio?.segmentUris.length ?? 0) +
+        (audio?.initUri != null ? 1 : 0);
+
+    final tracker = _ProgressTracker(
+      totalItems: totalItems,
+      onProgress: onProgress,
+    );
+
+    Future<String> downloadRep(DashRepresentation rep, String prefix) async {
+      final parts = <String>[];
+      if (rep.initUri != null) {
+        final initFile = File(p.join(workDir.path, '${prefix}_init.mp4'));
+        final bytes = await _fetchBytesWithRetry(
+          dio: dio,
+          uri: rep.initUri!,
+          headers: headers,
+          cancelToken: cancelToken,
+        );
+        await initFile.writeAsBytes(bytes, flush: false);
+        parts.add(initFile.path);
+        tracker.markItemDone(bytes.length);
+      }
+
+      final segPaths = List<String?>.filled(rep.segmentUris.length, null);
+      await _runConcurrentPool(
+        itemCount: rep.segmentUris.length,
+        workers: concurrency,
+        cancelToken: cancelToken,
+        task: (index) async {
+          final bytes = await _fetchBytesWithRetry(
+            dio: dio,
+            uri: rep.segmentUris[index],
+            headers: headers,
+            cancelToken: cancelToken,
+          );
+          final file = File(p.join(
+            workDir.path,
+            '${prefix}_${index.toString().padLeft(6, '0')}.m4s',
+          ));
+          await file.writeAsBytes(bytes, flush: false);
+          segPaths[index] = file.path;
+          tracker.markItemDone(bytes.length);
+        },
+      );
+      parts.addAll(segPaths.whereType<String>());
+      final outPath = p.join(workDir.path, '${prefix}_combined.mp4');
+      await _concatenateFiles(parts, outPath);
+      return outPath;
+    }
+
+    String? videoPath;
+    String? audioPath;
+    if (video != null) videoPath = await downloadRep(video, 'video');
+    if (audio != null) audioPath = await downloadRep(audio, 'audio');
+
+    if (videoPath != null && audioPath != null) {
+      await _ensureParentDir(localFilePath);
+      var muxed = false;
+      if (enableFfmpegRemux) {
+        try {
+          muxed = await FFmpegMuxService.mergeVideoAudio(
+            videoPath,
+            audioPath,
+            localFilePath,
+            deleteInputsIfTemp: false,
+            expectedDuration: manifest.duration,
+          );
+        } catch (e) {
+          _log.warning('FFmpeg DASH mux failed, falling back to video track: $e');
+        }
+      }
+      if (!muxed) {
+        await _copyOrReplace(videoPath, localFilePath);
+      }
+    } else {
+      final onlyPath = videoPath ?? audioPath!;
+      await _finalizeSingleStream(
+        inputPath: onlyPath,
+        outputPath: localFilePath,
+        isFragmentedMp4: true,
+      );
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // HLS Parsers (pure static for unit testing)
+  // -------------------------------------------------------------------------
+
+  static bool isHlsMasterPlaylist(String text) =>
+      text.contains('#EXT-X-STREAM-INF');
+
+  static List<HlsVariant> parseHlsMasterPlaylist(String text, Uri baseUri) {
+    final lines = const LineSplitter().convert(text);
+    final variants = <HlsVariant>[];
+
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i].trim();
+      if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+      final attrs =
+          _parseAttributeList(line.substring('#EXT-X-STREAM-INF:'.length));
+      final bw = int.tryParse(
+              attrs['BANDWIDTH'] ?? attrs['AVERAGE-BANDWIDTH'] ?? '') ??
+          0;
+      int? width;
+      int? height;
+      final res = attrs['RESOLUTION'];
+      if (res != null && res.contains('x')) {
+        final parts = res.split('x');
+        width = int.tryParse(parts[0]);
+        height = int.tryParse(parts[1]);
+      }
+
+      for (var j = i + 1; j < lines.length; j++) {
+        final next = lines[j].trim();
+        if (next.isEmpty || next.startsWith('#')) continue;
+        variants.add(HlsVariant(
+          uri: baseUri.resolve(next),
+          bandwidth: bw,
+          width: width,
+          height: height,
+          codecs: attrs['CODECS'],
+        ));
+        i = j;
+        break;
+      }
+    }
+
+    variants.sort((a, b) {
+      final bwCmp = b.bandwidth.compareTo(a.bandwidth);
+      if (bwCmp != 0) return bwCmp;
+      return b.pixelCount.compareTo(a.pixelCount);
+    });
+    return variants;
+  }
+
+  static HlsMediaPlaylist parseHlsMediaPlaylist(String text, Uri baseUri) {
+    final lines = const LineSplitter().convert(text);
+    var mediaSequence = 0;
+    var targetDuration = 0.0;
+    var totalDuration = 0.0;
+    var isEndList = false;
+    Uri? initUri;
+    HlsKeyInfo? currentKey;
+    double pendingDuration = 0.0;
+    final segments = <HlsSegment>[];
+
+    for (final raw in lines) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+
+      if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+        mediaSequence = int.tryParse(
+                line.substring('#EXT-X-MEDIA-SEQUENCE:'.length).trim()) ??
+            0;
+      } else if (line.startsWith('#EXT-X-TARGETDURATION:')) {
+        targetDuration = double.tryParse(
+                line.substring('#EXT-X-TARGETDURATION:'.length).trim()) ??
+            0.0;
+      } else if (line.startsWith('#EXT-X-MAP:')) {
+        final attrs = _parseAttributeList(line.substring('#EXT-X-MAP:'.length));
+        final uriAttr = attrs['URI'];
+        if (uriAttr != null && uriAttr.isNotEmpty) {
+          initUri = baseUri.resolve(uriAttr);
+        }
+      } else if (line.startsWith('#EXT-X-KEY:')) {
+        final attrs = _parseAttributeList(line.substring('#EXT-X-KEY:'.length));
+        final method = (attrs['METHOD'] ?? 'NONE').toUpperCase();
+        final uriAttr = attrs['URI'];
+        currentKey = method == 'NONE'
+            ? null
+            : HlsKeyInfo(
+                method: method,
+                uri: uriAttr != null && uriAttr.isNotEmpty
+                    ? baseUri.resolve(uriAttr)
+                    : null,
+                ivHex: attrs['IV'],
+              );
+      } else if (line.startsWith('#EXTINF:')) {
+        final durPart =
+            line.substring('#EXTINF:'.length).split(',').first.trim();
+        pendingDuration = double.tryParse(durPart) ?? 0.0;
+      } else if (line == '#EXT-X-ENDLIST') {
+        isEndList = true;
+      } else if (!line.startsWith('#')) {
+        segments.add(HlsSegment(
+          uri: baseUri.resolve(line),
+          sequenceNumber: mediaSequence + segments.length,
+          durationSeconds: pendingDuration,
+          key: currentKey,
+          initUri: initUri,
+        ));
+        totalDuration += pendingDuration;
+        pendingDuration = 0.0;
+      }
+    }
+
+    return HlsMediaPlaylist(
+      segments: segments,
+      initSegmentUri: initUri,
+      targetDurationSeconds: targetDuration,
+      totalDurationSeconds: totalDuration,
+      isEndList: isEndList,
+    );
+  }
+
+  /// Resolves an AES-128 IV from explicit hex (`0x...`) or falls back to the
+  /// 128-bit big-endian encoding of [sequenceNumber] per RFC 8216 §5.2.
+  static Uint8List resolveHlsIv(String? ivHex, int sequenceNumber) {
+    final iv = Uint8List(16);
+    if (ivHex != null && ivHex.trim().isNotEmpty) {
+      var clean = ivHex.trim();
+      if (clean.toLowerCase().startsWith('0x')) {
+        clean = clean.substring(2);
+      }
+      clean = clean.padLeft(32, '0');
+      for (var i = 0; i < 16; i++) {
+        iv[i] = int.parse(clean.substring(i * 2, i * 2 + 2), radix: 16);
+      }
+      return iv;
+    }
+    final bd = ByteData.sublistView(iv);
+    bd.setUint64(8, sequenceNumber, Endian.big);
+    return iv;
+  }
+
+  static Uint8List decryptAes128Cbc(
+    Uint8List cipherText,
+    Uint8List keyBytes,
+    Uint8List ivBytes,
+  ) {
+    final key = enc.Key(keyBytes);
+    final iv = enc.IV(ivBytes);
+    final encrypter = enc.Encrypter(
+      enc.AES(key, mode: enc.AESMode.cbc, padding: 'PKCS7'),
+    );
+    return Uint8List.fromList(
+      encrypter.decryptBytes(enc.Encrypted(cipherText), iv: iv),
+    );
+  }
+
+  static Map<String, String> _parseAttributeList(String input) {
+    final result = <String, String>{};
+    final re = RegExp(r'([A-Z0-9\-]+)=("([^"]*)"|[^,]*)');
+    for (final m in re.allMatches(input)) {
+      final k = m.group(1)!;
+      final v = m.group(3) ?? m.group(2) ?? '';
+      result[k] = v;
+    }
+    return result;
+  }
+
+  // -------------------------------------------------------------------------
+  // DASH MPD Parser (pure Dart, no external xml package)
+  // -------------------------------------------------------------------------
+
+  static DashManifest parseDashMpd(String xml, Uri manifestUri) {
+    final mpdAttrs = _extractTagAttrs(xml, 'MPD');
+    final duration = _parseIsoDuration(mpdAttrs['mediaPresentationDuration']);
+    final mpdBase = _resolveBaseUrl(xml, manifestUri);
+
+    final videoReps = <DashRepresentation>[];
+    final audioReps = <DashRepresentation>[];
+
+    final adaptationRe = RegExp(
+      r'<AdaptationSet\b([^>]*)>([\s\S]*?)</AdaptationSet>',
+      caseSensitive: false,
+    );
+
+    for (final aMatch in adaptationRe.allMatches(xml)) {
+      final aAttrs = _parseXmlAttrs(aMatch.group(1) ?? '');
+      final aBody = aMatch.group(2) ?? '';
+      final aMime = aAttrs['mimeType'] ?? '';
+      final aBase = _resolveBaseUrl(aBody, mpdBase);
+      final aTemplate = _extractTagAttrs(aBody, 'SegmentTemplate');
+      final aSegListMatch = RegExp(
+        r'<SegmentList\b([^>]*)>([\s\S]*?)</SegmentList>',
+        caseSensitive: false,
+      ).firstMatch(aBody);
+
+      final repRe = RegExp(
+        r'<Representation\b([^>]*)(?:/>|>([\s\S]*?)</Representation>)',
+        caseSensitive: false,
+      );
+
+      for (final rMatch in repRe.allMatches(aBody)) {
+        final rAttrs = _parseXmlAttrs(rMatch.group(1) ?? '');
+        final rBody = rMatch.group(2) ?? '';
+        final id = rAttrs['id'] ?? '';
+        final mime = rAttrs['mimeType'] ?? aMime;
+        final bw = int.tryParse(rAttrs['bandwidth'] ?? '') ?? 0;
+        final width = int.tryParse(rAttrs['width'] ?? '');
+        final height = int.tryParse(rAttrs['height'] ?? '');
+        final codecs = rAttrs['codecs'];
+        final rBase = _resolveBaseUrl(rBody, aBase);
+
+        Uri? initUri;
+        final segUris = <Uri>[];
+
+        // 1) SegmentTemplate (Representation overrides AdaptationSet)
+        final rTemplate = _extractTagAttrs(rBody, 'SegmentTemplate');
+        final tpl =
+            rTemplate.isNotEmpty ? {...aTemplate, ...rTemplate} : aTemplate;
+
+        if (tpl.isNotEmpty && tpl['media'] != null) {
+          final initTpl = tpl['initialization'];
+          if (initTpl != null && initTpl.isNotEmpty) {
+            initUri = rBase.resolve(
+              _applyDashTemplate(initTpl, representationId: id),
+            );
+          }
+          final startNum = int.tryParse(tpl['startNumber'] ?? '') ?? 1;
+          final timescale = int.tryParse(tpl['timescale'] ?? '') ?? 1;
+          final segDur = int.tryParse(tpl['duration'] ?? '') ?? 0;
+          final totalSecs = duration != null ? duration.inMilliseconds / 1000.0 : 0.0;
+          final count = (segDur > 0 && timescale > 0 && totalSecs > 0)
+              ? (totalSecs * timescale / segDur).ceil()
+              : 0;
+          for (var n = 0; n < count; n++) {
+            final numVal = startNum + n;
+            segUris.add(
+              rBase.resolve(
+                _applyDashTemplate(
+                  tpl['media']!,
+                  representationId: id,
+                  number: numVal,
+                ),
+              ),
+            );
+          }
+        } else {
+          // 2) SegmentList
+          final rSegListMatch = RegExp(
+            r'<SegmentList\b([^>]*)>([\s\S]*?)</SegmentList>',
+            caseSensitive: false,
+          ).firstMatch(rBody);
+          final listMatch = rSegListMatch ?? aSegListMatch;
+          if (listMatch != null) {
+            final listBody = listMatch.group(2) ?? '';
+            final initAttrs = _extractTagAttrs(listBody, 'Initialization');
+            final initSrc = initAttrs['sourceURL'];
+            if (initSrc != null && initSrc.isNotEmpty) {
+              initUri = rBase.resolve(initSrc);
+            }
+            final segUrlRe = RegExp(
+              r'<SegmentURL\b([^>]*)/?>',
+              caseSensitive: false,
+            );
+            for (final sm in segUrlRe.allMatches(listBody)) {
+              final sAttrs = _parseXmlAttrs(sm.group(1) ?? '');
+              final mediaAttr = sAttrs['media'];
+              if (mediaAttr != null && mediaAttr.isNotEmpty) {
+                segUris.add(rBase.resolve(mediaAttr));
+              }
+            }
+          } else if (rBase != manifestUri) {
+            // 3) Single-file BaseURL representation
+            segUris.add(rBase);
+          }
+        }
+
+        if (segUris.isEmpty) continue;
+        final rep = DashRepresentation(
+          id: id,
+          mimeType: mime,
+          bandwidth: bw,
+          segmentUris: segUris,
+          initUri: initUri,
+          width: width,
+          height: height,
+          codecs: codecs,
+        );
+        if (rep.isVideo) {
+          videoReps.add(rep);
+        } else if (rep.isAudio) {
+          audioReps.add(rep);
+        }
+      }
+    }
+
+    videoReps.sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+    audioReps.sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+
+    return DashManifest(
+      video: videoReps.isNotEmpty ? videoReps.first : null,
+      audio: audioReps.isNotEmpty ? audioReps.first : null,
+      duration: duration,
+    );
+  }
+
+  static String _applyDashTemplate(
+    String template, {
+    required String representationId,
+    int? number,
+  }) {
+    var out = template.replaceAll(r'$RepresentationID$', representationId);
+    if (number != null) {
+      out = out.replaceAllMapped(
+        RegExp(r'\$Number(?:%0(\d+)d)?\$'),
+        (m) {
+          final pad = int.tryParse(m.group(1) ?? '');
+          return pad != null ? number.toString().padLeft(pad, '0') : '$number';
+        },
+      );
+    }
+    return out;
+  }
+
+  static Uri _resolveBaseUrl(String xmlFragment, Uri fallback) {
+    final m = RegExp(r'<BaseURL\b[^>]*>([^<]+)</BaseURL>', caseSensitive: false)
+        .firstMatch(xmlFragment);
+    if (m == null) return fallback;
+    final raw = m.group(1)?.trim() ?? '';
+    if (raw.isEmpty) return fallback;
+    return fallback.resolve(raw);
+  }
+
+  static Map<String, String> _extractTagAttrs(String xml, String tagName) {
+    final m = RegExp('<$tagName\\b([^>]*)/?>', caseSensitive: false)
+        .firstMatch(xml);
+    if (m == null) return const {};
+    return _parseXmlAttrs(m.group(1) ?? '');
+  }
+
+  static Map<String, String> _parseXmlAttrs(String raw) {
+    final result = <String, String>{};
+    final re = RegExp(r'''([A-Za-z0-9_:\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')''');
+    for (final m in re.allMatches(raw)) {
+      result[m.group(1)!] = m.group(2) ?? m.group(3) ?? '';
+    }
+    return result;
+  }
+
+  static Duration? _parseIsoDuration(String? iso) {
+    if (iso == null || iso.trim().isEmpty) return null;
+    final m = RegExp(
+      r'^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$',
+      caseSensitive: false,
+    ).firstMatch(iso.trim());
+    if (m == null) return null;
+    final hours = double.tryParse(m.group(1) ?? '') ?? 0.0;
+    final mins = double.tryParse(m.group(2) ?? '') ?? 0.0;
+    final secs = double.tryParse(m.group(3) ?? '') ?? 0.0;
+    final totalMs = ((hours * 3600 + mins * 60 + secs) * 1000).round();
+    return totalMs > 0 ? Duration(milliseconds: totalMs) : null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Networking, Pooling & File Assembly Helpers
+  // -------------------------------------------------------------------------
+
+  Future<Uint8List> _fetchBytesWithRetry({
+    required Dio dio,
+    required Uri uri,
+    required Map<String, String> headers,
+    required CancelToken cancelToken,
+  }) async {
+    Object? lastError;
+    for (var attempt = 0; attempt <= maxSegmentRetries; attempt++) {
+      if (cancelToken.isCancelled) {
+        throw DioException(
+          requestOptions: RequestOptions(path: uri.toString()),
+          type: DioExceptionType.cancel,
+        );
+      }
+      try {
+        final resp = await dio.get<List<int>>(
+          uri.toString(),
+          cancelToken: cancelToken,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: headers,
+          ),
+        );
+        final data = resp.data;
+        if (data == null || data.isEmpty) {
+          throw StateError('Empty segment response from $uri');
+        }
+        return Uint8List.fromList(data);
+      } catch (e) {
+        if (cancelToken.isCancelled) rethrow;
+        lastError = e;
+        if (attempt < maxSegmentRetries) {
+          await Future<void>.delayed(
+            Duration(milliseconds: 300 * (1 << attempt)),
+          );
+        }
+      }
+    }
+    throw lastError ?? StateError('Failed to fetch segment $uri');
+  }
+
+  Future<void> _runConcurrentPool({
+    required int itemCount,
+    required int workers,
+    required CancelToken cancelToken,
+    required Future<void> Function(int index) task,
+  }) async {
+    var nextIndex = 0;
+    Object? firstError;
+    StackTrace? firstStack;
+
+    Future<void> worker() async {
+      while (true) {
+        if (firstError != null || cancelToken.isCancelled) return;
+        final current = nextIndex++;
+        if (current >= itemCount) return;
+        try {
+          await task(current);
+        } catch (e, st) {
+          firstError ??= e;
+          firstStack ??= st;
+          return;
+        }
+      }
+    }
+
+    final count = math.max(1, math.min(workers, itemCount));
+    await Future.wait(List.generate(count, (_) => worker()));
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError!, firstStack ?? StackTrace.current);
+    }
+  }
+
+  Future<void> _concatenateFiles(List<String> inputs, String outputPath) async {
+    final outFile = File(outputPath);
+    final sink = outFile.openWrite();
+    try {
+      for (final path in inputs) {
+        final f = File(path);
+        if (await f.exists()) {
+          await sink.addStream(f.openRead());
+        }
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+  }
+
+  Future<void> _finalizeSingleStream({
+    required String inputPath,
+    required String outputPath,
+    required bool isFragmentedMp4,
+  }) async {
+    await _ensureParentDir(outputPath);
+    var remuxed = false;
+    if (enableFfmpegRemux && outputPath.toLowerCase().endsWith('.mp4')) {
+      try {
+        final args = <String>[
+          '-y',
+          '-i',
+          inputPath,
+          '-c',
+          'copy',
+          if (!isFragmentedMp4) ...['-bsf:a', 'aac_adtstoasc'],
+          '-movflags',
+          '+faststart',
+          outputPath,
+        ];
+        final session = await FFmpegKit.executeWithArguments(args);
+        final rc = await session.getReturnCode();
+        remuxed = ReturnCode.isSuccess(rc) && await File(outputPath).exists();
+      } catch (e) {
+        _log.warning('FFmpeg remux unavailable/failed, using raw output: $e');
+      }
+    }
+    if (!remuxed) {
+      await _copyOrReplace(inputPath, outputPath);
+    }
+  }
+
+  Future<void> _ensureParentDir(String filePath) async {
+    final dir = Directory(p.dirname(filePath));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+  }
+
+  Future<void> _copyOrReplace(String sourcePath, String destPath) async {
+    final dest = File(destPath);
+    if (await dest.exists()) {
+      await dest.delete();
+    }
+    try {
+      await File(sourcePath).rename(destPath);
+    } catch (_) {
+      await File(sourcePath).copy(destPath);
+    }
+  }
+}
+
+class _ProgressTracker {
+  _ProgressTracker({
+    required this.totalItems,
+    required this.onProgress,
+  }) : _startTime = DateTime.now();
+
+  final int totalItems;
+  final ValueChangedProgress onProgress;
+  final DateTime _startTime;
+
+  int completedItems = 0;
+  int downloadedBytes = 0;
+
+  void markItemDone(int bytes) {
+    completedItems++;
+    downloadedBytes += bytes;
+    final elapsedSecs =
+        math.max(0.1, DateTime.now().difference(_startTime).inMilliseconds / 1000.0);
+    final speed = downloadedBytes / elapsedSecs;
+    final avgPerItem = completedItems > 0 ? downloadedBytes / completedItems : 0.0;
+    final estimatedTotal =
+        math.max(downloadedBytes, (avgPerItem * totalItems).round());
+    final remainingBytes = math.max(0, estimatedTotal - downloadedBytes);
+    final eta = speed > 0 ? (remainingBytes / speed).round() : null;
+
+    onProgress(DownloadProgress(
+      downloadedBytes: downloadedBytes,
+      fileSize: estimatedTotal,
+      speed: speed,
+      eta: eta,
+      statusMessage: 'Downloading segment $completedItems/$totalItems',
+      totalChunks: totalItems,
+      completedChunks: completedItems,
+      supportsResume: false,
+    ));
+  }
+}

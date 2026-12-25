@@ -278,8 +278,7 @@ class DownloadInterceptor {
     final created = Dio(BaseOptions(
       connectTimeout: const Duration(milliseconds: 2500),
       receiveTimeout: const Duration(milliseconds: 2500),
-      followRedirects: true,
-      maxRedirects: 8,
+      followRedirects: false,
       validateStatus: (s) => true,
     ));
     _dioInstance = created;
@@ -294,6 +293,14 @@ class DownloadInterceptor {
     String? referer,
     Duration timeout = const Duration(seconds: 2),
   }) async {
+    if (_isDisposed) {
+      return ContentCheckResult(
+        finalUrl: url,
+        contentType: '',
+        contentDisposition: '',
+        isInconclusive: true,
+      );
+    }
     final trimmed = sanitizeDownloadUrl(url);
     final parsedUri = Uri.tryParse(trimmed);
     if (parsedUri == null ||
@@ -390,25 +397,61 @@ class DownloadInterceptor {
         return 0;
       }
 
+      Future<({Response<T> response, String resolvedUrl})> requestWithSafeRedirects<T>(
+        String initialUrl, {
+        required Future<Response<T>> Function(String targetUrl, Map<String, String> reqHeaders) send,
+        required Map<String, String> initialHeaders,
+      }) async {
+        const redirectCodes = {301, 302, 303, 307, 308};
+        var currentUrl = initialUrl;
+        final currentHeaders = Map<String, String>.from(initialHeaders);
+        for (int hop = 0; hop < 8; hop++) {
+          final resp = await send(currentUrl, currentHeaders);
+          final code = resp.statusCode ?? 0;
+          final loc = resp.headers.value('location');
+          if (!redirectCodes.contains(code) || loc == null || loc.isEmpty) {
+            return (response: resp, resolvedUrl: currentUrl);
+          }
+          final currentUri = Uri.tryParse(currentUrl);
+          final nextUri = currentUri != null
+              ? currentUri.resolve(loc)
+              : Uri.tryParse(loc);
+          if (nextUri == null ||
+              (nextUri.scheme != 'http' && nextUri.scheme != 'https') ||
+              nextUri.host.isEmpty) {
+            return (response: resp, resolvedUrl: currentUrl);
+          }
+          if (currentUri != null &&
+              !AdBlockerService.isSameSite(currentUri.host, nextUri.host)) {
+            currentHeaders.remove('Cookie');
+            currentHeaders.remove('Origin');
+          }
+          currentUrl = nextUri.toString();
+        }
+        final finalResp = await send(currentUrl, currentHeaders);
+        return (response: finalResp, resolvedUrl: currentUrl);
+      }
+
       bool headSucceeded = false;
       try {
-        final response = await dio.head<void>(
+        final result = await requestWithSafeRedirects<void>(
           trimmed,
-          options: Options(
-            responseType: ResponseType.bytes,
-            headers: headers,
-            sendTimeout: timeout,
-            receiveTimeout: timeout,
+          initialHeaders: headers,
+          send: (targetUrl, reqHeaders) => dio.head<void>(
+            targetUrl,
+            options: Options(
+              responseType: ResponseType.bytes,
+              headers: reqHeaders,
+              sendTimeout: timeout,
+              receiveTimeout: timeout,
+            ),
           ),
         );
+        final response = result.response;
         statusCode = response.statusCode ?? 0;
         if (statusCode > 0 && statusCode < 400) {
           headSucceeded = true;
-          finalUrl = response.realUri.toString().isNotEmpty
-              ? response.realUri.toString()
-              : (response.redirects.isNotEmpty
-                  ? response.redirects.last.location.toString()
-                  : trimmed);
+          finalUrl = result.resolvedUrl;
           contentType =
               (response.headers.value('content-type') ?? '').toLowerCase();
           // Preserve original casing so filenames in Content-Disposition aren't lowercased.
@@ -433,26 +476,27 @@ class DownloadInterceptor {
       if (needsStreamedGet) {
         final cancelToken = CancelToken();
         try {
-          final response = await dio.get<ResponseBody>(
+          final result = await requestWithSafeRedirects<ResponseBody>(
             trimmed,
-            cancelToken: cancelToken,
-            options: Options(
-              responseType: ResponseType.stream,
-              headers: {
-                ...headers,
-                'Range': 'bytes=0-1023',
-              },
-              sendTimeout: timeout,
-              receiveTimeout: timeout,
+            initialHeaders: {
+              ...headers,
+              'Range': 'bytes=0-1023',
+            },
+            send: (targetUrl, reqHeaders) => dio.get<ResponseBody>(
+              targetUrl,
+              cancelToken: cancelToken,
+              options: Options(
+                responseType: ResponseType.stream,
+                headers: reqHeaders,
+                sendTimeout: timeout,
+                receiveTimeout: timeout,
+              ),
             ),
           );
+          final response = result.response;
           final getStatus = response.statusCode ?? 0;
           statusCode = getStatus;
-          finalUrl = response.realUri.toString().isNotEmpty
-              ? response.realUri.toString()
-              : (response.redirects.isNotEmpty
-                  ? response.redirects.last.location.toString()
-                  : trimmed);
+          finalUrl = result.resolvedUrl;
           contentType =
               (response.headers.value('content-type') ?? '').toLowerCase();
           contentDisposition =
@@ -807,6 +851,12 @@ class DownloadInterceptor {
     String? categoryOverride,
     String? savePathOverride,
   }) async {
+    if (_isDisposed) {
+      return const InterceptDownloadResult(
+        InterceptDownloadStatus.failed,
+        'Interceptor disposed',
+      );
+    }
     final trimmedUrl = sanitizeDownloadUrl(url);
     if (!isSupportedDownloadScheme(trimmedUrl)) {
       return const InterceptDownloadResult(

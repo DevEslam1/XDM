@@ -116,6 +116,15 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
     final settings = widget.state._settings;
     final isDark = settings.isDarkMode;
     final isRtl = L10n.isRtl(context);
+    var popupClosed = false;
+    void closePopup(BuildContext ctx) {
+      if (popupClosed) return;
+      popupClosed = true;
+      if (ctx.mounted) {
+        Navigator.of(ctx).maybePop();
+      }
+    }
+
     await showDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -164,7 +173,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           size: 20,
                           color: AppTheme.textSecondaryOf(isDark),
                         ),
-                        onPressed: () => Navigator.of(dialogContext).maybePop(),
+                        onPressed: () => closePopup(dialogContext),
                       ),
                     ],
                   ),
@@ -192,11 +201,27 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                     ),
                     onReceivedHttpAuthRequest: (controller, challenge) =>
                         widget.state._promptHttpAuth(parentTab, challenge),
-                    onCloseWindow: (_) {
-                      if (dialogContext.mounted) {
-                        Navigator.of(dialogContext).maybePop();
+                    onReceivedServerTrustAuthRequest:
+                        (controller, challenge) async =>
+                            ServerTrustAuthResponse(
+                              action: ServerTrustAuthResponseAction.CANCEL,
+                            ),
+                    onDownloadStartRequest:
+                        (controller, downloadStartRequest) async {
+                      final dlUrl = downloadStartRequest.url.toString();
+                      if (DownloadInterceptor.isSupportedDownloadScheme(dlUrl)) {
+                        await widget.state._interceptor.startDirectDownload(
+                          dlUrl,
+                          downloadPageUrl: parentTab.url,
+                          suggestedName: downloadStartRequest.suggestedFilename,
+                          mimeType: downloadStartRequest.mimeType,
+                          contentLength: downloadStartRequest.contentLength,
+                          contentDisposition:
+                              downloadStartRequest.contentDisposition,
+                        );
                       }
                     },
+                    onCloseWindow: (_) => closePopup(dialogContext),
                   ),
                 ),
               ],
@@ -802,7 +827,10 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                       suggestedLower.endsWith('.html') ||
                                       suggestedLower.endsWith('.htm') ||
                                       suggestedLower.endsWith('.xhtml'));
-                          if (isNonAttachmentWebPage) {
+                          final reqScheme =
+                              downloadStartRequest.url.scheme.toLowerCase();
+                          if (isNonAttachmentWebPage &&
+                              (reqScheme == 'http' || reqScheme == 'https')) {
                             widget.state._log.info(
                                 '[Browser] Loading web page instead of downloading: $url');
                             widget.state._interceptor.addBypass(url);

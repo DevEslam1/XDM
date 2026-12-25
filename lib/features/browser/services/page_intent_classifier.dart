@@ -394,54 +394,55 @@ class PageIntentClassifier {
       }
       final classification = classify(targetUrl);
       if (classification.intent == PageIntent.adPage) {
-        final lowerTarget = targetUrl.toLowerCase();
-        final isFileHost = lowerTarget.contains('dlhaven') ||
-            lowerTarget.contains('mediafire') ||
-            lowerTarget.contains('pixeldrain') ||
-            lowerTarget.contains('gofile') ||
-            lowerTarget.contains('mega.nz') ||
-            lowerTarget.contains('github.com') ||
-            lowerTarget.contains('sourceforge.net') ||
-            lowerTarget.contains('buzzheavier') ||
-            lowerTarget.contains('1fichier') ||
-            lowerTarget.contains('apkpure.com') ||
-            lowerTarget.contains('apkpure.net') ||
-            lowerTarget.contains('apkmirror.com') ||
-            lowerTarget.contains('uptodown.com') ||
-            lowerTarget.contains('uptodown.net') ||
-            lowerTarget.contains('softpedia.com') ||
-            lowerTarget.contains('filecr.com') ||
-            lowerTarget.contains('a2zapk.') ||
-            lowerTarget.contains('liteapks.') ||
-            lowerTarget.contains('uploadrar.') ||
-            lowerTarget.contains('devuploads.') ||
-            lowerTarget.contains('dgdrive.') ||
-            lowerTarget.contains('apkadmin.') ||
-            lowerTarget.contains('dropapk.') ||
-            lowerTarget.contains('itorrents.org') ||
-            lowerTarget.contains('torrage.info') ||
-            lowerTarget.contains('btcache.me') ||
-            lowerTarget.contains('watercache.nanobytes.org') ||
-            lowerTarget.contains('zoink.ch') ||
-            lowerTarget.contains('torcache.net') ||
-            lowerTarget.contains('fuckingfast.co') ||
-            lowerTarget.contains('datanodes.to') ||
-            lowerTarget.contains('multiup.io') ||
-            lowerTarget.contains('paste.fitgirl-repacks.site') ||
-            lowerTarget.contains('sendfile.su') ||
-            lowerTarget.contains('rutor.info') ||
-            lowerTarget.contains('tapochek.net') ||
-            lowerTarget.contains('drive.google.com') ||
-            lowerTarget.contains('drive.usercontent.google.com') ||
-            lowerTarget.contains('dropbox.com') ||
-            lowerTarget.contains('dl.dropboxusercontent.com') ||
-            lowerTarget.contains('onedrive.live.com') ||
-            lowerTarget.contains('1drv.ms') ||
-            lowerTarget.contains('sharepoint.com') ||
-            lowerTarget.contains('wetransfer.com') ||
-            lowerTarget.contains('we.tl') ||
-            lowerTarget.contains('box.com') ||
-            lowerTarget.contains('archive.org');
+        final targetHost = (Uri.tryParse(targetUrl)?.host ?? '').toLowerCase();
+        bool matchesHost(String domain) =>
+            targetHost == domain || targetHost.endsWith('.$domain');
+        final isFileHost = targetHost.isNotEmpty &&
+            (const <String>[
+                  'dlhaven.com',
+                  'mediafire.com',
+                  'pixeldrain.com',
+                  'gofile.io',
+                  'mega.nz',
+                  'github.com',
+                  'sourceforge.net',
+                  'buzzheavier.com',
+                  '1fichier.com',
+                  'apkpure.com',
+                  'apkpure.net',
+                  'apkmirror.com',
+                  'uptodown.com',
+                  'uptodown.net',
+                  'softpedia.com',
+                  'filecr.com',
+                  'itorrents.org',
+                  'torrage.info',
+                  'btcache.me',
+                  'watercache.nanobytes.org',
+                  'zoink.ch',
+                  'torcache.net',
+                  'fuckingfast.co',
+                  'datanodes.to',
+                  'multiup.io',
+                  'paste.fitgirl-repacks.site',
+                  'sendfile.su',
+                  'rutor.info',
+                  'tapochek.net',
+                  'drive.google.com',
+                  'drive.usercontent.google.com',
+                  'dropbox.com',
+                  'dl.dropboxusercontent.com',
+                  'onedrive.live.com',
+                  '1drv.ms',
+                  'sharepoint.com',
+                  'wetransfer.com',
+                  'we.tl',
+                  'box.com',
+                  'archive.org',
+                ].any(matchesHost) ||
+                RegExp(
+                  r'(?:^|\.)(dlhaven|mediafire|pixeldrain|gofile|buzzheavier|1fichier|a2zapk|liteapks|uploadrar|devuploads|dgdrive|apkadmin|dropapk)\.',
+                ).hasMatch(targetHost));
 
         if (isFileHost ||
             BrowserDetector.isAutoDownloadable(targetUrl) ||

@@ -106,6 +106,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
   @override
   void didHaveMemoryPressure() {
     super.didHaveMemoryPressure();
+    _tabManager.onMemoryPressure();
     _onInactivityTimeout();
     if (mounted && _tabs.isNotEmpty) {
       setState(() {
@@ -213,9 +214,6 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
               .catchError((_) => null);
         } catch (_) {/* ignore: clearing storage on close */}
       }
-      try {
-        tab.dispose();
-      } catch (_) {/* ignore: disposing tab may already be disposed */}
     }
 
     for (final notifier in _blockedAdsNotifiers.values) {
@@ -589,15 +587,9 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
     _lastYoutubeAuthTimes.clear();
 
     for (final tab in _tabs) {
-      // Fix #1: Clean up per-tab state (clears incognito cache/localStorage/
-      // sessionStorage/cookies) before disposing the tab's progressNotifier.
+      // Clean up per-tab state (clears incognito cache/localStorage/
+      // sessionStorage/cookies); _tabManager.clearAllTabs() disposes each tab.
       _cleanupTabState(tab.id);
-      try {
-        tab.dispose();
-      } catch (e, st) {
-        Logger('browser_screen')
-            .warning('[browser_screen] operation failed', e, st);
-      }
     }
     _tabThumbnailCache.clear();
     _tabManager.clearAllTabs();

@@ -4522,10 +4522,14 @@ class DownloadOrchestrator {
       // Torrents always reconcile: the guessed name (magnet `dn`) may differ from
       // the real torrent name reported after metadata, and the task's paths must
       // point at the folder libtorrent actually uses so resume stays consistent.
+      final baseFileName = task.fileName
+          .replaceFirst(RegExp(r'(?:_\d+|\s\(\d+\))(?=\.[^.]+$|$)'), '');
+      final urlFileName = fileNameFromUrl(task.url);
       final isAutoName = task.isTorrent ||
           task.fileName == 'torrent_download.zip' ||
           task.fileName.isEmpty ||
-          task.fileName == fileNameFromUrl(task.url) ||
+          task.fileName == urlFileName ||
+          baseFileName == urlFileName ||
           task.fileName.startsWith('download_');
 
       final hasAudio = !task.isTorrent &&

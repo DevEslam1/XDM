@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/app_theme.dart';
 import '../../../core/domain/download_data_status.dart';
@@ -2086,6 +2087,45 @@ class _FileCard extends StatelessWidget with HapticHelper {
                   task.recoveryHint != null &&
                   task.recoveryHint!.isNotEmpty)
                 _RecoveryHintRow(text: task.recoveryHint!, isDark: isDark),
+              if (task.pauseReason == PauseReason.urlExpired &&
+                  task.downloadPageUrl != null &&
+                  task.downloadPageUrl!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor:
+                            isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+                      ),
+                      icon: const Icon(Icons.open_in_browser_rounded, size: 15),
+                      label: Text(
+                        L10n.isRtl(context)
+                            ? 'فتح صفحة المصدر'
+                            : 'Open source page',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onPressed: () {
+                        final uri = Uri.tryParse(task.downloadPageUrl!);
+                        if (uri != null &&
+                            (uri.scheme == 'http' || uri.scheme == 'https')) {
+                          unawaited(
+                            launchUrl(uri, mode: LaunchMode.externalApplication),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ),
               if (task.status == DownloadStatus.downloading)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -2363,6 +2403,45 @@ class _MediaCard extends StatelessWidget with HapticHelper {
                   task.recoveryHint != null &&
                   task.recoveryHint!.isNotEmpty)
                 _RecoveryHintRow(text: task.recoveryHint!, isDark: isDark),
+              if (task.pauseReason == PauseReason.urlExpired &&
+                  task.downloadPageUrl != null &&
+                  task.downloadPageUrl!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor:
+                            isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
+                      ),
+                      icon: const Icon(Icons.open_in_browser_rounded, size: 15),
+                      label: Text(
+                        L10n.isRtl(context)
+                            ? 'فتح صفحة المصدر'
+                            : 'Open source page',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onPressed: () {
+                        final uri = Uri.tryParse(task.downloadPageUrl!);
+                        if (uri != null &&
+                            (uri.scheme == 'http' || uri.scheme == 'https')) {
+                          unawaited(
+                            launchUrl(uri, mode: LaunchMode.externalApplication),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

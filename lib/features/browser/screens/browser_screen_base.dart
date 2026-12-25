@@ -694,37 +694,50 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
                   CheckboxListTile(
                     dense: true,
                     value: cache,
-                    title: const Text('Cache', style: TextStyle(fontSize: 13)),
+                    title: Text(
+                      isRtl ? 'ذاكرة التخزين المؤقت' : 'Cache',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                     onChanged: (v) => setDialogState(() => cache = v ?? true),
                   ),
                   CheckboxListTile(
                     dense: true,
                     value: cookies,
-                    title: const Text('Cookies & site data',
-                        style: TextStyle(fontSize: 13)),
+                    title: Text(
+                      isRtl ? 'ملفات الارتباط وبيانات المواقع' : 'Cookies & site data',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                     onChanged: (v) => setDialogState(() => cookies = v ?? true),
                   ),
                   CheckboxListTile(
                     dense: true,
                     value: history,
-                    title: const Text('Browsing history',
-                        style: TextStyle(fontSize: 13)),
+                    title: Text(
+                      isRtl ? 'سجل التصفح' : 'Browsing history',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                     onChanged: (v) =>
                         setDialogState(() => history = v ?? false),
                   ),
                   CheckboxListTile(
                     dense: true,
                     value: formData,
-                    title: const Text('Autofill form data',
-                        style: TextStyle(fontSize: 13)),
+                    title: Text(
+                      isRtl ? 'بيانات الملء التلقائي' : 'Autofill form data',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                     onChanged: (v) =>
                         setDialogState(() => formData = v ?? true),
                   ),
                   CheckboxListTile(
                     dense: true,
                     value: downloads,
-                    title: const Text('Completed downloads (DB records)',
-                        style: TextStyle(fontSize: 13)),
+                    title: Text(
+                      isRtl
+                          ? 'التنزيلات المكتملة (سجلات قاعدة البيانات)'
+                          : 'Completed downloads (DB records)',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                     onChanged: (v) =>
                         setDialogState(() => downloads = v ?? false),
                   ),

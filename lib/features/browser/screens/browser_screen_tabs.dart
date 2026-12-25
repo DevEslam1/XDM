@@ -1093,9 +1093,10 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                                   children: [
                                                     Container(
                                                       padding:
-                                                          const EdgeInsets.only(
-                                                        left: 10,
-                                                        right: 4,
+                                                          const EdgeInsetsDirectional
+                                                              .only(
+                                                        start: 10,
+                                                        end: 4,
                                                         top: 4,
                                                         bottom: 4,
                                                       ),

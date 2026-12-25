@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
@@ -42,9 +43,15 @@ class ProfessionalRetryInterceptor extends Interceptor {
       return;
     }
 
-    final backoff = Duration(
-      milliseconds: min(30000, (1 << attempt) * 800 + _rng.nextInt(400)),
-    );
+    Duration? retryAfterDelay;
+    final statusCode = err.response?.statusCode;
+    if (statusCode == 429 || statusCode == 503) {
+      retryAfterDelay = parseRetryAfter(err.response?.headers.value('retry-after'));
+    }
+    final backoff = retryAfterDelay ??
+        Duration(
+          milliseconds: min(30000, (1 << attempt) * 800 + _rng.nextInt(400)),
+        );
     await Future<void>.delayed(backoff);
 
     if (err.requestOptions.cancelToken?.isCancelled == true) {
@@ -58,6 +65,28 @@ class ProfessionalRetryInterceptor extends Interceptor {
       handler.resolve(response);
     } on DioException catch (e) {
       handler.next(e);
+    }
+  }
+
+  /// Parses an HTTP `Retry-After` header (delta-seconds or HTTP-date),
+  /// clamped to [1s, 60s]. Returns null if absent or unparseable.
+  static Duration? parseRetryAfter(String? raw, {DateTime? now}) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    final seconds = int.tryParse(trimmed);
+    if (seconds != null) {
+      return Duration(seconds: seconds.clamp(1, 60));
+    }
+
+    try {
+      final target = HttpDate.parse(trimmed);
+      final diffMs =
+          target.difference((now ?? DateTime.now()).toUtc()).inMilliseconds;
+      return Duration(milliseconds: diffMs.clamp(1000, 60000));
+    } catch (_) {
+      return null;
     }
   }
 }

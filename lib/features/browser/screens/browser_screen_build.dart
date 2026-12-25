@@ -656,8 +656,8 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                         ),
                                                         if (_tabs.length >=
                                                             settings.maxTabs)
-                                                          Positioned(
-                                                            right: -4,
+                                                          PositionedDirectional(
+                                                            end: -4,
                                                             top: -4,
                                                             child: Icon(
                                                                 Icons

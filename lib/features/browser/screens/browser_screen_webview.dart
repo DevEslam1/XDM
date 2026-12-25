@@ -1221,6 +1221,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
     if (tab.isHome || tab.isIncognito) return;
     final controller = tab.controller;
     if (controller == null) return;
+    final reqUrl = tab.url;
     String? faviconUrl;
     try {
       final favicons = await controller.getFavicons();
@@ -1254,8 +1255,12 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         }
       } catch (_) {}
     }
-    if (faviconUrl == null || faviconUrl.isEmpty || tab.isDisposed) return;
-    final reqUrl = tab.url;
+    if (faviconUrl == null ||
+        faviconUrl.isEmpty ||
+        tab.isDisposed ||
+        tab.url != reqUrl) {
+      return;
+    }
     tab.faviconUrl = faviconUrl;
     try {
       final req = await _faviconHttpClient.getUrl(Uri.parse(faviconUrl));

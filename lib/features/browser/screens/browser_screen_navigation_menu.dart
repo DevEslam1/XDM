@@ -158,14 +158,23 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     // per-tab without leaking across tabs.
     if (!activeTab.isHome && activeTab.url.isNotEmpty) {
       if (mounted) {
+        final ptr = activeTab.pullToRefreshController;
         setState(() {
           activeTab.homeReturnUrl = activeTab.url;
           activeTab.isHome = true;
           activeTab.canGoBack = false;
           activeTab.canGoForward = true;
           activeTab.controller = null;
+          activeTab.pullToRefreshController = null;
           _urlController.clear();
         });
+        if (ptr != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            try {
+              ptr.dispose();
+            } catch (_) {}
+          });
+        }
       }
       return true;
     }
