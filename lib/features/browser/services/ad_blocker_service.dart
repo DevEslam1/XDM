@@ -1277,22 +1277,32 @@ class AdBlockerService {
         case 'no-settimeout-if':
         case 'nostif':
         case 'settimeout-defuser':
-          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 200) {
+          if (args.isNotEmpty &&
+              args[0].isNotEmpty &&
+              args[0].length <= 200 &&
+              _isSafeScriptletPattern(args[0])) {
             call = '_xdmNoTimeoutIf(${_jsStr(args[0])});';
           }
           break;
         case 'no-setinterval-if':
         case 'nosi':
         case 'nosiif':
-          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 200) {
+          if (args.isNotEmpty &&
+              args[0].isNotEmpty &&
+              args[0].length <= 200 &&
+              _isSafeScriptletPattern(args[0])) {
             call = '_xdmNoIntervalIf(${_jsStr(args[0])});';
           }
           break;
         case 'addeventlistener-defuser':
         case 'aeld':
-          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 120) {
+          if (args.isNotEmpty &&
+              args[0].isNotEmpty &&
+              args[0].length <= 120 &&
+              _isSafeScriptletPattern(args[0])) {
             final pattern = args.length >= 2 ? args[1] : '';
-            if (pattern.length <= 200) {
+            if (pattern.length <= 200 &&
+                (pattern.isEmpty || _isSafeScriptletPattern(pattern))) {
               call =
                   '_xdmDefuseListener(${_jsStr(args[0])}, ${_jsStr(pattern)});';
             }
@@ -1312,13 +1322,19 @@ class AdBlockerService {
           break;
         case 'prevent-fetch':
         case 'no-fetch-if':
-          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 200) {
+          if (args.isNotEmpty &&
+              args[0].isNotEmpty &&
+              args[0].length <= 200 &&
+              _isSafeScriptletPattern(args[0])) {
             call = '_xdmPreventFetch(${_jsStr(args[0])});';
           }
           break;
         case 'no-xhr-if':
         case 'prevent-xhr':
-          if (args.isNotEmpty && args[0].isNotEmpty && args[0].length <= 200) {
+          if (args.isNotEmpty &&
+              args[0].isNotEmpty &&
+              args[0].length <= 200 &&
+              _isSafeScriptletPattern(args[0])) {
             call = '_xdmPreventXhr(${_jsStr(args[0])});';
           }
           break;
@@ -1521,6 +1537,19 @@ class AdBlockerService {
   }
 
 ''';
+
+  static bool _isSafeScriptletPattern(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return true;
+    if (trimmed.startsWith('/') && trimmed.length >= 2) {
+      final lastSlash = trimmed.lastIndexOf('/');
+      if (lastSlash > 0) {
+        final body = trimmed.substring(1, lastSlash);
+        return isSafeRegexPattern(body);
+      }
+    }
+    return isSafeRegexPattern(trimmed);
+  }
 
   String _jsStr(String s) => jsonEncode(s);
 
@@ -1758,7 +1787,7 @@ class AdBlockerService {
         blockers.add(
           ContentBlocker(
             trigger: ContentBlockerTrigger(
-              urlFilter: '.*[./]${RegExp.escape(domain)}.*',
+              urlFilter: '^https?://([^/]+\\.)?${RegExp.escape(domain)}([:/?#]|\$)',
             ),
             action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK),
           ),

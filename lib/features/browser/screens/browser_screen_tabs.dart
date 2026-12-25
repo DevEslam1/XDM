@@ -707,7 +707,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
           ),
           content: Text(
             isRtl
-                ? 'هل أنت تأكد من إغلاق جميع التبويبات (${_tabs.length})؟'
+                ? 'هل أنت متأكد من إغلاق جميع التبويبات (${_tabs.length})؟'
                 : 'Close all ${_tabs.length} tabs?',
             style: TextStyle(
               color:

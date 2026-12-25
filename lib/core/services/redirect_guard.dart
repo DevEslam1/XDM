@@ -163,16 +163,25 @@ class RedirectGuard {
   /// Cloudflare challenge flow that must never be blocked or hijacked.
   static bool isVerificationOrChallengeUrl(String url) {
     if (url.isEmpty) return false;
-    final lower = url.toLowerCase();
-    if (lower.contains('/cdn-cgi/challenge-platform') ||
-        lower.contains('/cdn-cgi/l/chk_') ||
-        lower.contains('__cf_chl_') ||
-        lower.contains('cf_chl_') ||
-        lower.contains('/recaptcha/')) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    final path = uri.path.toLowerCase();
+    if (path.startsWith('/cdn-cgi/challenge-platform') ||
+        path.startsWith('/cdn-cgi/l/chk_') ||
+        path.contains('/recaptcha/')) {
       return true;
     }
-    final uri = Uri.tryParse(lower);
-    final host = uri?.host ?? '';
+    // Cloudflare challenge tokens are query params, but only trust them when
+    // the host is not an ad network.
+    if (host.isNotEmpty &&
+        !_AdPatterns.adNetworks.any((h) => host == h || host.endsWith('.$h')) &&
+        uri.queryParameters.keys.any((k) {
+          final lk = k.toLowerCase();
+          return lk.startsWith('__cf_chl_') || lk.startsWith('cf_chl_');
+        })) {
+      return true;
+    }
     if (host.isEmpty) return false;
     return _verificationHosts
         .any((h) => host == h || host.endsWith('.$h'));
@@ -184,15 +193,20 @@ class RedirectGuard {
   /// anti-bot/BotGuard rejections.
   static bool isAuthOrSignInUrl(String url) {
     if (url.isEmpty) return false;
-    final lower = url.toLowerCase();
-    if (lower.contains('google.com/servicelogin') ||
-        lower.contains('google.com/accounts') ||
-        lower.contains('/o/oauth2') ||
-        lower.contains('/gsi/')) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    final path = uri.path.toLowerCase();
+    if ((host == 'google.com' || host.endsWith('.google.com')) &&
+        (path.startsWith('/servicelogin') ||
+            path.startsWith('/accounts') ||
+            path.startsWith('/o/oauth2') ||
+            path.startsWith('/gsi/'))) {
       return true;
     }
-    final uri = Uri.tryParse(lower);
-    final host = uri?.host ?? '';
+    if (path.startsWith('/o/oauth2') || path.startsWith('/gsi/')) {
+      return true;
+    }
     if (host.isEmpty) return false;
     return _authHosts.any((h) => host == h || host.endsWith('.$h'));
   }
@@ -422,6 +436,7 @@ class RedirectGuard {
 
     if (decision == RedirectDecision.autoFollow) {
       st.chain.add(currentUrl);
+      if (st.chain.length > 20) st.chain.removeAt(0);
       st.depth++;
       st.lastAutoFollow = DateTime.now();
     }
@@ -470,7 +485,7 @@ class RedirectGuard {
   bool _isAdNetwork(String url) {
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
     return _AdPatterns.adNetworks
-        .any((h) => host == h || host.endsWith('.$h') || host.contains(h));
+        .any((h) => host == h || host.endsWith('.$h'));
   }
 
   String? _normalizeUrl(String raw, {required String baseUrl}) {
@@ -496,8 +511,12 @@ class RedirectGuard {
         (decoded.startsWith('http://') || decoded.startsWith('https://'))) {
       s = decoded;
     }
-    // Resolve relative.
-    return Uri.parse(baseUrl).resolve(s).toString();
+    // Resolve relative safely.
+    try {
+      return Uri.parse(baseUrl).resolve(s).toString();
+    } on FormatException {
+      return null;
+    }
   }
 
   String? _tryDecodeBase64Url(String s) {

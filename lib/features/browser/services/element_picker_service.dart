@@ -510,6 +510,6 @@ class ElementPickerService {
     final cleanSelector = sanitizeSelector(selector);
     if (cleanSelector.isEmpty) return '';
     if (cleanHost.isEmpty) return blockRule(cleanSelector);
-    return '$cleanHost##$cleanSelector { display: none !important; }';
+    return '$cleanHost##$cleanSelector';
   }
 }

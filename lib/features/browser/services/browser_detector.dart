@@ -226,6 +226,7 @@ class BrowserDetector {
     // Code hosting web viewers (allow /releases/download/, /archive/, /raw/)
     if (host == 'github.com' || host == 'www.github.com') {
       if (path.contains('/releases/download/') ||
+          path.contains('/releases/latest/download/') ||
           path.contains('/archive/') ||
           path.contains('/raw/')) {
         return false;

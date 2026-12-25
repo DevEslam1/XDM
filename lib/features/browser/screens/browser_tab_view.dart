@@ -992,15 +992,10 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                 lowerUrl.contains('.m3u8');
                             final isDash = parsedPath.endsWith('.mpd') ||
                                 lowerUrl.contains('.mpd');
-                            final isTsSegment =
-                                RegExp(r'\.ts($|/)').hasMatch(parsedPath);
                             final isDirectVideo = parsedPath.endsWith('.mp4') ||
                                 parsedPath.endsWith('.mkv') ||
                                 parsedPath.endsWith('.webm');
-                            if (isHls ||
-                                isDash ||
-                                isTsSegment ||
-                                isDirectVideo) {
+                            if (isHls || isDash || isDirectVideo) {
                               widget.state._sniffer.recordDetectedMedia(
                                 tab.id,
                                 url: url,
@@ -1022,22 +1017,19 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return null;
                           }
 
-                          // Never block same-origin or same-site requests (e.g. static.example.com when browsing m.example.com)
-                          final pageHost = tab.host;
-                          if (pageHost.isNotEmpty &&
-                              AdBlockerService.isSameSite(
-                                  requestHost, pageHost)) {
-                            return null;
-                          }
-
                           // Never block bot-verification / Cloudflare challenge / OAuth subresources,
-                          // and record that a challenge/auth flow is active on this tab.
+                          // and record that a challenge/auth flow is active on this tab (must run
+                          // before same-site early return so same-site /cdn-cgi/ challenges are recorded).
                           if (RedirectGuard.isSensitiveAuthOrChallengeUrl(url)) {
                             widget.state._redirectGuard.markChallengeSeen(tab.id);
                             return null;
                           }
 
-                          if (!adBlockEnabled) {
+                          // Never block same-origin or same-site requests (e.g. static.example.com when browsing m.example.com)
+                          final pageHost = tab.host;
+                          if (pageHost.isNotEmpty &&
+                              AdBlockerService.isSameSite(
+                                  requestHost, pageHost)) {
                             return null;
                           }
 
@@ -1060,9 +1052,10 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             // Return non-hanging response:
                             // Returning 204 or text/plain on scripts/styles hangs Blink's loader.
                             // Returning valid empty JS/CSS or 403 allows the HTML parser to proceed smoothly.
-                            final lowerUrl = url.toLowerCase();
-                            if (lowerUrl.contains('.js') ||
-                                lowerUrl.contains('javascript')) {
+                            final blockedPath =
+                                (Uri.tryParse(url)?.path ?? '').toLowerCase();
+                            if (blockedPath.endsWith('.js') ||
+                                blockedPath.endsWith('.mjs')) {
                               return WebResourceResponse(
                                 contentType: 'application/javascript',
                                 contentEncoding: 'utf-8',
@@ -1072,8 +1065,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                     '/* blocked */'.codeUnits),
                               );
                             }
-                            if (lowerUrl.contains('.css') ||
-                                lowerUrl.contains('stylesheet')) {
+                            if (blockedPath.endsWith('.css')) {
                               return WebResourceResponse(
                                 contentType: 'text/css',
                                 contentEncoding: 'utf-8',
@@ -1122,6 +1114,27 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           final method =
                               (navigationAction.request.method ?? 'GET')
                                   .toUpperCase();
+
+                          // HTTPS-only upgrade check (run before RedirectGuard so
+                          // pre-upgrade http:// URLs never poison the redirect chain).
+                          if (navigationAction.isForMainFrame == true &&
+                              settings.httpsOnly &&
+                              url.startsWith('http://') &&
+                              !RedirectGuard.shouldSkipHttpsUpgrade(url)) {
+                            final upgraded =
+                                url.replaceFirst('http://', 'https://');
+                            widget.state._log.warning(
+                                '[Browser] HTTPS-only: upgrading $url -> $upgraded');
+                            if (mounted && !tab.isDisposed) {
+                              unawaited(controller
+                                  .loadUrl(
+                                      urlRequest:
+                                          URLRequest(url: WebUri(upgraded)))
+                                  .catchError((_) {}));
+                            }
+                            return NavigationActionPolicy.CANCEL;
+                          }
+
                           if (navigationAction.isForMainFrame == true &&
                               method == 'GET') {
                             final res =
@@ -1180,20 +1193,6 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return NavigationActionPolicy.CANCEL;
                           }
 
-                          // 2. HTTPS-only upgrade check (skip localhost / loopback / LAN)
-                          if (navigationAction.isForMainFrame == true &&
-                              settings.httpsOnly &&
-                              url.startsWith('http://') &&
-                              !RedirectGuard.shouldSkipHttpsUpgrade(url)) {
-                            final upgraded =
-                                url.replaceFirst('http://', 'https://');
-                            widget.state._log.warning(
-                                '[Browser] HTTPS-only: upgrading $url -> $upgraded');
-                            controller.loadUrl(
-                                urlRequest: URLRequest(url: WebUri(upgraded)));
-                            return NavigationActionPolicy.CANCEL;
-                          }
-
                           // 2b. UX 3.10: Open in external app (user-initiated main-frame only).
                           if (navigationAction.isForMainFrame == true &&
                               navigationAction.hasGesture == true &&
@@ -1226,9 +1225,11 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             targetUrl: url,
                             interceptor: widget.state._interceptor,
                             isUserInitiated: navigationAction.isForMainFrame,
-                            isFromClick:
-                                navigationAction.request.method == 'GET',
+                            isFromClick: navigationAction.hasGesture == true,
                           );
+                          if (!mounted || tab.isDisposed) {
+                            return NavigationActionPolicy.CANCEL;
+                          }
 
                           widget.state._log.info(
                               '[Browser] Classification for $url: ${classification.action.name} (intent: ${classification.intent.name}, confidence: ${classification.confidence})');

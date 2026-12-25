@@ -486,7 +486,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
           ),
           content: Text(
             isRtl
-                ? 'هل أنت تأكد من إغلاق جميع التبويبات والحفظ والخروج؟'
+                ? 'هل أنت متأكد من إغلاق جميع التبويبات والحفظ والخروج؟'
                 : 'Are you sure you want to quit the browser and save your session?',
             style: TextStyle(
                 color: isDark
@@ -554,7 +554,9 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
           ),
         );
       }
-      await context.read<DatabaseService>().saveOpenTabs(persistable);
+      final db = context.read<DatabaseService>();
+      await _tabManager.saveTabsImmediately();
+      await db.saveOpenTabs(persistable);
       _quitPersisted = true;
     } catch (e) {
       _log.warning('[DMX Browser] Failed to persist tabs on quit: $e');

@@ -776,7 +776,13 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
 
     tab.onFindResultReceived =
         (activeOrdinal, numberOfMatches, isDoneCounting) {
-      if (!mounted) return;
+      if (!mounted ||
+          tab.isDisposed ||
+          _currentTabIndex < 0 ||
+          _currentTabIndex >= _tabs.length ||
+          _tabs[_currentTabIndex].id != tab.id) {
+        return;
+      }
       setState(() {
         _findMatchCount = numberOfMatches;
         _findActiveMatch = numberOfMatches > 0 ? (activeOrdinal + 1) : 0;
@@ -911,7 +917,13 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     tab.findQuery = query;
     tab.onFindResultReceived =
         (activeOrdinal, numberOfMatches, isDoneCounting) {
-      if (!mounted) return;
+      if (!mounted ||
+          tab.isDisposed ||
+          _currentTabIndex < 0 ||
+          _currentTabIndex >= _tabs.length ||
+          _tabs[_currentTabIndex].id != tab.id) {
+        return;
+      }
       setState(() {
         _findMatchCount = numberOfMatches;
         _findActiveMatch = numberOfMatches > 0 ? (activeOrdinal + 1) : 0;

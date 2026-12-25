@@ -663,6 +663,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       // Only suspend tabs that haven't been visited recently, so switching
       // back to a recent tab is instant rather than requiring a full reload.
       if (_lruTabIds.contains(tab.id)) continue;
+      if (tab.isPlayingAudio || tab.isDownloading) continue;
       try {
         tab.controller?.evaluateJavascript(source: '''
           try { window.stop(); } catch(e) {}
@@ -684,7 +685,15 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       tab.isTimedOut = false;
       tab.isLoading = false;
       tab.controller = null;
+      final ptr = tab.pullToRefreshController;
       tab.pullToRefreshController = null;
+      if (ptr != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          try {
+            ptr.dispose();
+          } catch (_) {}
+        });
+      }
     }
   }
 
@@ -1078,9 +1087,9 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
           final target = zoom.round();
           try {
             final currentSettings = await tab.controller?.getSettings();
-            if (currentSettings?.textZoom != target) {
-              currentSettings?.textZoom = target;
-              await tab.controller?.setSettings(settings: currentSettings!);
+            if (currentSettings != null && currentSettings.textZoom != target) {
+              currentSettings.textZoom = target;
+              await tab.controller?.setSettings(settings: currentSettings);
             }
           } catch (_) {}
         }
@@ -1139,7 +1148,8 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         }
       } catch (_) {}
     }
-    if (faviconUrl == null || faviconUrl.isEmpty) return;
+    if (faviconUrl == null || faviconUrl.isEmpty || tab.isDisposed) return;
+    final reqUrl = tab.url;
     tab.faviconUrl = faviconUrl;
     try {
       final req = await _faviconHttpClient.getUrl(Uri.parse(faviconUrl));
@@ -1161,7 +1171,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         }
         if (oversized || chunks.isEmpty) return;
         final bytes = Uint8List.fromList(chunks);
-        if (mounted) {
+        if (mounted && !tab.isDisposed && !tab.isIncognito && tab.url == reqUrl) {
           setState(() {
             tab.faviconBytes = bytes;
           });

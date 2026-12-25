@@ -256,7 +256,7 @@ class ScriptInjector {
       color-scheme: dark !important;
     }
     html.xdm-dark-applied {
-      filter: invert(0.92) hue-rotate(180deg) !important;
+      filter: invert(1) hue-rotate(180deg) !important;
       background-color: #121212 !important;
     }
     html.xdm-dark-applied body {
@@ -270,7 +270,7 @@ class ScriptInjector {
     html.xdm-dark-applied canvas,
     html.xdm-dark-applied svg,
     html.xdm-dark-applied [style*="background-image"] {
-      filter: invert(1.08) hue-rotate(180deg) !important;
+      filter: invert(1) hue-rotate(180deg) !important;
     }
     /* Prevent double inversion on nested media */
     html.xdm-dark-applied img img,
@@ -390,14 +390,24 @@ class ScriptInjector {
   window.addEventListener('load', applySmartDark);
 
   try {
+    if (window.__xdmForceDarkObserver) {
+      try { window.__xdmForceDarkObserver.disconnect(); } catch(e) {}
+    }
+    var rafScheduled = false;
     var observer = new MutationObserver(function() {
-      applySmartDark();
+      if (!window.__xdmForceDarkRunning || rafScheduled) return;
+      rafScheduled = true;
+      (window.requestAnimationFrame || setTimeout)(function() {
+        rafScheduled = false;
+        if (window.__xdmForceDarkRunning) applySmartDark();
+      }, 16);
     });
+    window.__xdmForceDarkObserver = observer;
     if (document.body) {
       observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'theme'] });
     } else {
       document.addEventListener('DOMContentLoaded', function() {
-        if (document.body) {
+        if (document.body && window.__xdmForceDarkRunning) {
           observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'theme'] });
         }
       });
@@ -411,6 +421,10 @@ class ScriptInjector {
   static String buildRemoveForceDarkScript() => '''
 (function() {
   window.__xdmForceDarkRunning = false;
+  if (window.__xdmForceDarkObserver) {
+    try { window.__xdmForceDarkObserver.disconnect(); } catch(e) {}
+    window.__xdmForceDarkObserver = null;
+  }
   var s = document.getElementById('xdm-force-dark');
   if (s) s.remove();
   document.documentElement.classList.remove('xdm-dark-applied');
@@ -659,7 +673,7 @@ class ScriptInjector {
       if (d.contains('.')) {
         if (host == d || host.endsWith('.$d')) return true;
       } else {
-        if (labels.any((l) => l == d || l.startsWith(d))) return true;
+        if (labels.any((l) => l == d)) return true;
       }
     }
     return false;

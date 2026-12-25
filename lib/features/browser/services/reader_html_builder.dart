@@ -80,7 +80,7 @@ class ReaderHtmlBuilder {
 <html dir="$dir">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; media-src https: http:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; media-src https: http:; base-uri 'none'; form-action 'none'; frame-ancestors 'none';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
   <title>${HtmlSanitizer.escapeHtml(article.title)}</title>
   <style>

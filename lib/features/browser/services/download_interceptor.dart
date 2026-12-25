@@ -292,6 +292,7 @@ class DownloadInterceptor {
   // Shared Dio instance — reusing connections across content checks
   // avoids the overhead of creating a new HttpClient per call.
   Dio? _dioInstance;
+  bool _isDisposed = false;
 
   Dio get _dio {
     final existing = _dioInstance;
@@ -339,15 +340,47 @@ class DownloadInterceptor {
           origin = refUri.origin;
         }
       }
+      if (_isDisposed) {
+        return ContentCheckResult(
+          finalUrl: trimmed,
+          contentType: '',
+          contentDisposition: '',
+          isInconclusive: true,
+        );
+      }
+      final activeTabForProbe = resolveActiveTab();
+      final isIncognitoProbe = activeTabForProbe?.isIncognito == true;
       String cookieHeader = '';
-      try {
-        final cookies =
-            await CookieManager.instance().getCookies(url: WebUri(trimmed));
-        if (cookies.isNotEmpty) {
-          cookieHeader =
-              cookies.map((c) => '${c.name}=${c.value}').join('; ');
-        }
-      } catch (_) {}
+      if (!isIncognitoProbe) {
+        try {
+          final cookieMap = <String, String>{};
+          final cookies =
+              await CookieManager.instance().getCookies(url: WebUri(trimmed));
+          for (final c in cookies) {
+            if (c.name.isNotEmpty) cookieMap[c.name] = '${c.value}';
+          }
+          if (referer != null && referer.isNotEmpty) {
+            final refUri = Uri.tryParse(referer);
+            if (refUri != null &&
+                (refUri.scheme == 'http' || refUri.scheme == 'https') &&
+                refUri.host.isNotEmpty &&
+                AdBlockerService.isSameSite(Uri.tryParse(trimmed)?.host ?? '', refUri.host)) {
+              final refCookies = await CookieManager.instance()
+                  .getCookies(url: WebUri(referer));
+              for (final c in refCookies) {
+                if (c.name.isNotEmpty && !cookieMap.containsKey(c.name)) {
+                  cookieMap[c.name] = '${c.value}';
+                }
+              }
+            }
+          }
+          if (cookieMap.isNotEmpty) {
+            cookieHeader = cookieMap.entries
+                .map((e) => '${e.key}=${e.value}')
+                .join('; ');
+          }
+        } catch (_) {}
+      }
       final headers = <String, String>{
         'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 '
             '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -478,17 +511,25 @@ class DownloadInterceptor {
               },
               cancelOnError: true,
             );
-            await completer.future.timeout(
-              const Duration(milliseconds: 800),
-              onTimeout: () {},
-            );
-            await sub.cancel();
+            try {
+              await completer.future.timeout(
+                const Duration(milliseconds: 800),
+                onTimeout: () {},
+              );
+            } finally {
+              await sub.cancel().timeout(
+                    const Duration(milliseconds: 500),
+                    onTimeout: () {},
+                  );
+              if (!cancelToken.isCancelled) {
+                cancelToken.cancel('headers_received');
+              }
+            }
             if (prefix.isNotEmpty &&
                 ContentCheckResult.looksLikeHtmlBytes(prefix)) {
               sniffedHtmlBody = true;
             }
-          }
-          if (!cancelToken.isCancelled) {
+          } else if (!cancelToken.isCancelled) {
             cancelToken.cancel('headers_received');
           }
         } catch (e, st) {
@@ -543,6 +584,7 @@ class DownloadInterceptor {
   }
 
   void dispose() {
+    _isDisposed = true;
     _bypassedSniffUrls.clear();
     _interceptedList.clear();
     _interceptHistory.clear();
@@ -591,7 +633,7 @@ class DownloadInterceptor {
     }
     headers['User-Agent'] = ua;
 
-    if (isHttp) {
+    if (isHttp && tab?.isIncognito != true) {
       try {
         final cookieMap = <String, String>{};
         final cookies = await CookieManager.instance().getCookies(

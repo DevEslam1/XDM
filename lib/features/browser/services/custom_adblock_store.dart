@@ -69,7 +69,7 @@ class CustomAdBlockStore {
       try {
         final uri = Uri.parse(host);
         if (uri.host.isNotEmpty) {
-          host = uri.host.startsWith('[') ? uri.host : uri.host;
+          host = uri.host;
         } else {
           host = host.split('://').last;
         }
