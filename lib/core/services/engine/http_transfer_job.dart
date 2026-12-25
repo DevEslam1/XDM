@@ -122,6 +122,17 @@ Future<void> workerEntry(SendPort poolPort) async {
       case 'limits':
         applyWorkerLimitsMessage(raw);
         break;
+      case 'taskLimit':
+        final targetTaskId = raw['taskId'] as String?;
+        final taskBps = (raw['bps'] as num?)?.toInt() ?? 0;
+        if (targetTaskId != null) {
+          for (final job in _runningJobs.values) {
+            if (job.cmd.taskId == targetTaskId) {
+              job.updateTaskLimit(taskBps);
+            }
+          }
+        }
+        break;
       case 'shutdown':
         for (final job in _runningJobs.values) {
           job.requestCancel(PauseReason.background);
@@ -180,6 +191,16 @@ class HttpTransferJob {
   /// [DownloadIsolatePool._rebalanceBandwidth] sends a per-job grant (P0 #5).
   void updateGlobalLimit(int bytesPerSecond) {
     _activeGovernor?.setGlobalLimit(bytesPerSecond);
+  }
+
+  /// Updates the active [BandwidthGovernor]'s per-task limit dynamically
+  /// when the user edits a running task's speed cap in Details.
+  void updateTaskLimit(int bytesPerSecond) {
+    if (bytesPerSecond > 0) {
+      _activeGovernor?.setTaskLimit(cmd.taskId, bytesPerSecond);
+    } else {
+      _activeGovernor?.removeTaskLimit(cmd.taskId);
+    }
   }
 
   @visibleForTesting

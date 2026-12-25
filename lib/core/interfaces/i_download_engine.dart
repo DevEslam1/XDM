@@ -57,5 +57,12 @@ abstract class IDownloadEngine {
 
   String buildTempFilePath(String savePath, String fileName);
 
-  void updateSpeedLimit(int bytesPerSecond, int activeCount);
+  void updateSpeedLimit(
+    int bytesPerSecond,
+    int activeCount, {
+    int? httpActiveCount,
+    int? torrentActiveCount,
+  });
+
+  void updateTaskSpeedLimit(String taskId, int limitKbps);
 }

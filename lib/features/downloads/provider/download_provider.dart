@@ -280,22 +280,42 @@ class DownloadProvider extends ChangeNotifier
       _tasks.fold(0, (s, t) => s + t.downloadedBytes);
 
   int _lastBroadcastSpeedLimit = -1;
-  int _lastBroadcastActiveCount = -1;
+  int _lastBroadcastHttpActive = -1;
+  int _lastBroadcastTorrentActive = -1;
   void _syncEngineSpeedLimit() {
     final bps = _settingsProvider.effectiveSpeedLimitBytesPerSecond;
-    final activeCount = downloadingTasksCount;
+    var httpActive = 0;
+    var torrentActive = 0;
+    for (final t in _tasks) {
+      if (t.status == DownloadStatus.downloading) {
+        if (t.isTorrent) {
+          torrentActive++;
+        } else {
+          httpActive++;
+        }
+      }
+    }
+    final activeCount = httpActive + torrentActive;
     if (bps == _lastBroadcastSpeedLimit &&
-        activeCount == _lastBroadcastActiveCount) {
+        httpActive == _lastBroadcastHttpActive &&
+        torrentActive == _lastBroadcastTorrentActive) {
       return;
     }
     _lastBroadcastSpeedLimit = bps;
-    _lastBroadcastActiveCount = activeCount;
-    _downloadEngine.updateSpeedLimit(bps, activeCount);
-    TorrentService.setDownloadLimit(bps);
+    _lastBroadcastHttpActive = httpActive;
+    _lastBroadcastTorrentActive = torrentActive;
+    _downloadEngine.updateSpeedLimit(
+      bps,
+      activeCount,
+      httpActiveCount: httpActive,
+      torrentActiveCount: torrentActive,
+    );
   }
 
   bool _lastDownloadOnlyWhileCharging = false;
   int _lastMaxDownloads = 0;
+  bool? _lastGlobalSeedingLimited;
+  int? _lastGlobalSeedingLimitKbps;
   bool _lastQueueTorrents = false;
   int _lastMaxActiveTorrents = 0;
   int _lastMaxActiveDownloads = 0;
@@ -304,6 +324,14 @@ class DownloadProvider extends ChangeNotifier
 
   void _onSettingsChanged() {
     _syncEngineSpeedLimit();
+    final seedingLimited = _settingsProvider.globalTorrentSeedingLimited;
+    final seedingLimitKbps = _settingsProvider.globalTorrentSeedingLimitKbps;
+    if (_lastGlobalSeedingLimited != seedingLimited ||
+        _lastGlobalSeedingLimitKbps != seedingLimitKbps) {
+      _lastGlobalSeedingLimited = seedingLimited;
+      _lastGlobalSeedingLimitKbps = seedingLimitKbps;
+      updateActualTorrentUploadLimit();
+    }
     final chargeGate = _settingsProvider.downloadOnlyWhileCharging;
     if (chargeGate != _lastDownloadOnlyWhileCharging) {
       _lastDownloadOnlyWhileCharging = chargeGate;
@@ -1422,6 +1450,12 @@ class DownloadProvider extends ChangeNotifier
 
   Future<void> updateTaskThreadCount(String id, int threadCount) async {
     if (_disposed) return;
+    final initialTask = _findTask(id);
+    if (initialTask == null) return;
+    final wasDownloading = initialTask.status == DownloadStatus.downloading;
+    if (wasDownloading) {
+      await pauseTask(id);
+    }
     final task = _findTask(id);
     if (task == null) return;
     final isZeroProgress = task.downloadedBytes == 0;
@@ -1433,18 +1467,25 @@ class DownloadProvider extends ChangeNotifier
       await _deleteFileSafely('${task.tempFilePath}.journal');
     }
     await _setTask(task.copyWith(
-      threadCount: threadCount,
+      threadCount: threadCount.clamp(1, 16),
       clearChunkDetails: true,
       downloadedBytes: isZeroProgress ? task.downloadedBytes : 0,
-      status: isZeroProgress ? task.status : DownloadStatus.paused,
+      status: isZeroProgress && !wasDownloading
+          ? task.status
+          : DownloadStatus.paused,
     ));
+    if (wasDownloading) {
+      await resumeTask(id);
+    }
   }
 
   Future<void> updateTaskSpeedLimit(String id, int limitKbps) async {
     if (_disposed) return;
     final task = _findTask(id);
     if (task != null) {
-      await _setTask(task.copyWith(speedLimitKbps: limitKbps));
+      final safeLimit = limitKbps < 0 ? 0 : limitKbps;
+      await _setTask(task.copyWith(speedLimitKbps: safeLimit));
+      _downloadEngine.updateTaskSpeedLimit(id, safeLimit);
     }
   }
 

@@ -3267,6 +3267,7 @@ class DownloadOrchestrator {
                     authUsername: task.authUsername,
                     authPassword: task.authPassword,
                     customHeaders: task.customHeaders,
+                    threadCount: streamThreadCount,
                     adaptiveThreads:
                         _host.providerSettingsProvider.adaptiveThreads,
                     speedLimitKbps: task.speedLimitKbps,

@@ -603,10 +603,35 @@ class DownloadEngine implements IDownloadEngine {
   }
 
   @override
-  void updateSpeedLimit(int bytesPerSecond, int activeCount) {
-    // FIX(C4): Use injected _torrentService for speed limits
-    _torrentService.setDownloadLimit(bytesPerSecond);
-    _pool?.updateSpeedLimit(bytesPerSecond, activeCount);
+  void updateSpeedLimit(
+    int bytesPerSecond,
+    int activeCount, {
+    int? httpActiveCount,
+    int? torrentActiveCount,
+  }) {
+    if (bytesPerSecond <= 0) {
+      _torrentService.setDownloadLimit(0);
+      _pool?.updateSpeedLimit(0, activeCount);
+      return;
+    }
+    final httpActive = httpActiveCount ?? activeCount;
+    final torrentActive = torrentActiveCount ?? 0;
+    if (httpActive > 0 && torrentActive > 0) {
+      final total = httpActive + torrentActive;
+      final httpShare =
+          ((bytesPerSecond * httpActive) / total).round().clamp(1, bytesPerSecond);
+      final torrentShare = (bytesPerSecond - httpShare).clamp(1, bytesPerSecond);
+      _pool?.updateSpeedLimit(httpShare, httpActive);
+      _torrentService.setDownloadLimit(torrentShare);
+    } else {
+      _pool?.updateSpeedLimit(bytesPerSecond, httpActive);
+      _torrentService.setDownloadLimit(bytesPerSecond);
+    }
+  }
+
+  @override
+  void updateTaskSpeedLimit(String taskId, int limitKbps) {
+    _pool?.updateTaskSpeedLimit(taskId, limitKbps);
   }
 
   void registerYtCounterpart(String taskId, String counterpartTaskId) {

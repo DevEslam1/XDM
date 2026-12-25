@@ -712,6 +712,18 @@ class DownloadIsolatePool implements MemoryPressureListener {
     _rebalanceBandwidth(activeCount);
   }
 
+  void updateTaskSpeedLimit(String taskId, int limitKbps) {
+    final bps = limitKbps > 0 ? limitKbps * 125 : 0;
+    for (final w in _workers) {
+      if (w.dead || w.commandPort == null) continue;
+      w.commandPort?.send({
+        't': 'taskLimit',
+        'taskId': taskId,
+        'bps': bps,
+      });
+    }
+  }
+
   // FIX P0-5: Emit per-job grants keyed by jobId (job.runId) in the `grants`
   // map so co-resident jobs sharing one worker isolate receive independent caps.
   void _rebalanceBandwidth([int? explicitActiveCount]) {

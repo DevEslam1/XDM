@@ -971,7 +971,7 @@ class SettingsProvider extends ChangeNotifier
   }
 
   Future<void> setMaxDownloads(int value) async {
-    _maxDownloads = value.clamp(1, 10);
+    _maxDownloads = value.clamp(1, 8);
     await _prefs.setInt(_maxDownloadsKey, _maxDownloads);
     notifyListeners();
   }
@@ -1234,7 +1234,7 @@ class SettingsProvider extends ChangeNotifier
   }
 
   Future<void> setDefaultThreadCount(int value) async {
-    _defaultThreadCount = value.clamp(1, 32);
+    _defaultThreadCount = value.clamp(1, 16);
     await _prefs.setInt(_defaultThreadCountKey, _defaultThreadCount);
     notifyListeners();
   }

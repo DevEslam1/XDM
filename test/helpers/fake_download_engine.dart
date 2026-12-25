@@ -198,7 +198,12 @@ class FakeIDownloadEngine implements IDownloadEngine {
   }
 
   @override
-  void updateSpeedLimit(int bytesPerSecond, int activeCount) {}
+  void updateSpeedLimit(
+    int bytesPerSecond,
+    int activeCount, {
+    int? httpActiveCount,
+    int? torrentActiveCount,
+  }) {}
 
   @override
   Future<void> close() async {
@@ -211,4 +216,7 @@ class FakeIDownloadEngine implements IDownloadEngine {
       if (!comp.isCompleted) comp.complete();
     }
   }
+
+  @override
+  void updateTaskSpeedLimit(String taskId, int limitKbps) {}
 }

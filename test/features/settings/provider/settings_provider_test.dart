@@ -184,18 +184,18 @@ void main() {
   });
 
   group('clamping setters', () {
-    test('setMaxDownloads clamps to 1..10', () async {
+    test('setMaxDownloads clamps to 1..8', () async {
       await settings.setMaxDownloads(0);
       expect(settings.configuredMaxDownloads, 1);
       await settings.setMaxDownloads(100);
-      expect(settings.configuredMaxDownloads, 10);
+      expect(settings.configuredMaxDownloads, 8);
     });
 
-    test('default thread count clamps to 1..32', () async {
+    test('default thread count clamps to 1..16', () async {
       await settings.setDefaultThreadCount(0);
       expect(settings.configuredDefaultThreadCount, 1);
       await settings.setDefaultThreadCount(1000);
-      expect(settings.configuredDefaultThreadCount, 32);
+      expect(settings.configuredDefaultThreadCount, 16);
     });
 
     test('text scale factor clamps to 0.8..2.5', () async {
