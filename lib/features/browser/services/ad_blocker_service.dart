@@ -1171,6 +1171,8 @@ class AdBlockerService {
       _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
       _host.endsWith('friendlycaptcha.com') ||
       _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+      _path === '/sorry' || _path.indexOf('/sorry/') === 0 ||
+      _path.indexOf('/recaptcha/') !== -1 ||
       _search.indexOf('__cf_chl_') !== -1) {
     return;
   }
@@ -1218,6 +1220,8 @@ class AdBlockerService {
       _host.endsWith('datadome.co') || _host.endsWith('captcha-delivery.com') ||
       _host.endsWith('friendlycaptcha.com') ||
       _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+      _path === '/sorry' || _path.indexOf('/sorry/') === 0 ||
+      _path.indexOf('/recaptcha/') !== -1 ||
       _search.indexOf('__cf_chl_') !== -1) {
     return;
   }

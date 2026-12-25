@@ -1239,16 +1239,17 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             return null;
                           }
 
-                          // Instant O(1) fast-path: Never block core web infrastructure, CDNs, CAPTCHA, or OAuth
-                          if (isBrowserWhitelistedInfraHost(requestHost)) {
+                          // Never block bot-verification / Cloudflare / Google /sorry/ / reCAPTCHA / OAuth
+                          // subresources, and record that a challenge/auth flow is active on this tab.
+                          // Must run BEFORE infra-host and same-site fast-paths so www.google.com/recaptcha/...
+                          // marks challengeSeen and prevents loop-guard from blocking post-CAPTCHA redirects.
+                          if (RedirectGuard.isSensitiveAuthOrChallengeUrl(url)) {
+                            widget.state._redirectGuard.markChallengeSeen(tab.id);
                             return null;
                           }
 
-                          // Never block bot-verification / Cloudflare challenge / OAuth subresources,
-                          // and record that a challenge/auth flow is active on this tab (must run
-                          // before same-site early return so same-site /cdn-cgi/ challenges are recorded).
-                          if (RedirectGuard.isSensitiveAuthOrChallengeUrl(url)) {
-                            widget.state._redirectGuard.markChallengeSeen(tab.id);
+                          // Instant O(1) fast-path: Never block core web infrastructure, CDNs, CAPTCHA, or OAuth
+                          if (isBrowserWhitelistedInfraHost(requestHost)) {
                             return null;
                           }
 

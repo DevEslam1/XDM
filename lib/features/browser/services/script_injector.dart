@@ -113,6 +113,8 @@ class ScriptInjector {
           _host === 'appleid.apple.com' || _host === 'idmsa.apple.com' ||
           _host.endsWith('auth0.com') || _host.endsWith('okta.com') ||
           _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+      _path === '/sorry' || _path.indexOf('/sorry/') === 0 ||
+      _path.indexOf('/recaptcha/') !== -1 ||
           _path.indexOf('/o/oauth2') !== -1 || _path.indexOf('/gsi/') !== -1 ||
           _search.indexOf('__cf_chl_') !== -1) {
         return;
@@ -254,6 +256,8 @@ class ScriptInjector {
           _host === 'appleid.apple.com' || _host === 'idmsa.apple.com' ||
           _host.endsWith('auth0.com') || _host.endsWith('okta.com') ||
           _path.indexOf('/cdn-cgi/challenge-platform') !== -1 ||
+      _path === '/sorry' || _path.indexOf('/sorry/') === 0 ||
+      _path.indexOf('/recaptcha/') !== -1 ||
           _path.indexOf('/o/oauth2') !== -1 || _path.indexOf('/gsi/') !== -1 ||
           _search.indexOf('__cf_chl_') !== -1) {
         return;

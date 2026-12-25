@@ -169,7 +169,9 @@ class RedirectGuard {
     final path = uri.path.toLowerCase();
     if (path.startsWith('/cdn-cgi/challenge-platform') ||
         path.startsWith('/cdn-cgi/l/chk_') ||
-        path.contains('/recaptcha/')) {
+        path.contains('/recaptcha/') ||
+        path == '/sorry' ||
+        path.startsWith('/sorry/')) {
       return true;
     }
     // Cloudflare challenge tokens are query params, but only trust them when
@@ -257,10 +259,8 @@ class RedirectGuard {
   /// completing the challenge and reloading the target page is not treated
   /// as a redirect loop.
   void markChallengeSeen(String tabId) {
-    final st = _tabs[tabId];
-    if (st != null) {
-      st.challengeSeen = true;
-    }
+    final st = _tabs.putIfAbsent(tabId, () => _TabState());
+    st.challengeSeen = true;
   }
 
   // ── Public API ──────────────────────────────────────────────────────────

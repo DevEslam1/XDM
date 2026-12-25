@@ -64,6 +64,45 @@ void main() {
       );
     });
 
+
+    test('allows Google /sorry/index reCAPTCHA and post-solve redirect back to search', () async {
+      const searchUrl = 'https://www.google.com/search?q=yts';
+      const sorryUrl =
+          'https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dyts&q=EgQ';
+
+      expect(RedirectGuard.isSensitiveAuthOrChallengeUrl(sorryUrl), isTrue);
+      expect(
+        RedirectGuard.isSensitiveAuthOrChallengeUrl(
+            'https://www.google.com/recaptcha/api2/anchor?k=abc'),
+        isTrue,
+      );
+
+      final guard = RedirectGuard();
+      // 1. User searches on Google
+      final r1 = await guard.evaluate(
+        tabId: 'tab_sorry',
+        navigatingTo: searchUrl,
+        hasGesture: true,
+      );
+      expect(r1.decision, RedirectDecision.ignore);
+
+      // 2. Google redirects to /sorry/index
+      final r2 = await guard.evaluate(
+        tabId: 'tab_sorry',
+        navigatingTo: sorryUrl,
+        hasGesture: false,
+      );
+      expect(r2.decision, RedirectDecision.ignore);
+
+      // 3. After solving reCAPTCHA, Google redirects back to the exact same search URL
+      final r3 = await guard.evaluate(
+        tabId: 'tab_sorry',
+        navigatingTo: searchUrl,
+        hasGesture: false,
+      );
+      expect(r3.decision, RedirectDecision.ignore);
+    });
+
     test('RedirectGuard.evaluate does not loop-block post-OAuth return navigation',
         () async {
       final guard = RedirectGuard();
