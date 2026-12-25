@@ -504,8 +504,8 @@ class PageIntentClassifier {
 
     if (detected.kind == DetectedMediaKind.torrent) {
       return PageClassification(
-        intent: PageIntent.magnetPage,
-        action: PageAction.openNewTabWithDownloadSuggestion,
+        intent: PageIntent.directDownload,
+        action: PageAction.directDownload,
         url: url,
         confidence: 0.95,
         detectedFileName: detected.suggestedFileName,
@@ -589,8 +589,8 @@ class PageIntentClassifier {
 
     if (detected.kind == DetectedMediaKind.torrent) {
       return PageClassification(
-        intent: PageIntent.magnetPage,
-        action: PageAction.openNewTabWithDownloadSuggestion,
+        intent: PageIntent.directDownload,
+        action: PageAction.directDownload,
         url: url,
         confidence: 0.95,
         detectedFileName: detected.suggestedFileName,

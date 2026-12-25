@@ -43,6 +43,7 @@ class TorrentDownloadOrchestrator {
     bool isRetry = false,
     int? metadataTimeoutSeconds,
     String? effectiveTaskId,
+    Map<String, String>? customHeaders,
   }) async {
     final resolvedTaskId =
         effectiveTaskId ?? 'torrent_${torrentId ?? url.hashCode}';
@@ -108,6 +109,7 @@ class TorrentDownloadOrchestrator {
         isRetry: isRetry,
         // Forward the user-configured magnet metadata timeout end-to-end.
         metadataTimeoutSeconds: metadataTimeoutSeconds,
+        customHeaders: customHeaders,
       );
     } finally {
       await alertSub?.cancel();

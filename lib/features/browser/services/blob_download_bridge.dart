@@ -150,6 +150,7 @@ class BlobDownloadBridge {
       'application/vnd.rar': '.rar',
       'application/x-7z-compressed': '.7z',
       'application/vnd.android.package-archive': '.apk',
+      'application/x-bittorrent': '.torrent',
       'application/json': '.json',
       'application/xml': '.xml',
       'application/octet-stream': '.bin',

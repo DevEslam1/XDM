@@ -4127,16 +4127,40 @@ class DownloadOrchestrator {
                         File('${tempDir.path}/torrent_${task.id}.torrent');
                     if (!await localTorrentFile.exists()) {
                       try {
+                        final torrentHeaders = <String, String>{
+                          if (task.customHeaders != null)
+                            ...task.customHeaders!,
+                        };
+                        final hasReferer = torrentHeaders.keys
+                            .any((k) => k.toLowerCase() == 'referer');
+                        if (!hasReferer &&
+                            task.downloadPageUrl != null &&
+                            task.downloadPageUrl!.trim().isNotEmpty) {
+                          torrentHeaders['Referer'] =
+                              task.downloadPageUrl!.trim();
+                        }
                         final dio = Dio();
                         final response = await dio.get<List<int>>(
                           task.url,
-                          options: Options(responseType: ResponseType.bytes),
+                          options: Options(
+                            responseType: ResponseType.bytes,
+                            receiveTimeout: const Duration(seconds: 30),
+                            headers: torrentHeaders.isEmpty
+                                ? null
+                                : torrentHeaders,
+                          ),
                         );
-                        if (response.data != null &&
-                            response.data!.isNotEmpty) {
-                          await localTorrentFile.writeAsBytes(response.data!);
+                        final data = response.data;
+                        // Reject HTML/Cloudflare challenge pages before writing
+                        // or poisoning TorrentResumeStore (valid .torrent files
+                        // start with ASCII 'd' = 0x64, bencoded dictionary).
+                        if (data != null &&
+                            data.length >= 10 &&
+                            data.length <= 10 * 1024 * 1024 &&
+                            data[0] == 0x64) {
+                          await localTorrentFile.writeAsBytes(data);
                           await TorrentResumeStore.saveTorrentFile(
-                              task.url, response.data!);
+                              task.url, data);
                         }
                       } catch (_) {}
                     }

@@ -905,6 +905,7 @@ class TorrentDownloadHandler {
     // B1: user-configured magnet metadata timeout, forwarded end-to-end from
     // the engine routing. Null keeps the service default (300s).
     int? metadataTimeoutSeconds,
+    Map<String, String>? customHeaders,
   }) async {
     final initFiles = getTorrentFiles?.call();
     final initSummary = normalizeTorrentFiles(initFiles);
@@ -1115,12 +1116,18 @@ class TorrentDownloadHandler {
               final tempTorrentFile = File(tempTorrentPath);
               final torrentDio = clientBuilder(url);
               try {
-                // FIX(C2-a): Pass cancelToken and options into HTTP download
+                // FIX(C2-a): Pass cancelToken, timeout, and browser cookies/headers
+                // (required for Cloudflare-protected torrent portals).
                 await torrentDio.download(
                   url,
                   tempTorrentPath,
                   cancelToken: cancelToken,
-                  options: Options(receiveTimeout: const Duration(seconds: 30)),
+                  options: Options(
+                    receiveTimeout: const Duration(seconds: 30),
+                    headers: (customHeaders != null && customHeaders.isNotEmpty)
+                        ? customHeaders
+                        : null,
+                  ),
                 );
                 // FIX(C2-b): Validate payload is bencoded torrent before handing to libtorrent
                 if (!await tempTorrentFile.exists()) {

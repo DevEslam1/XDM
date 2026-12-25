@@ -491,7 +491,7 @@ void main() {
     });
 
     test('resolves categories from content-type hints', () async {
-      Future<void> run(String mime, String expected) async {
+      Future<void> run(String mime, String expected, {String? expectedName}) async {
         await mockInterceptor.startDirectDownload(
           'https://a.com/file?m=$mime',
           suggestedName: 'file-$expected',
@@ -499,7 +499,7 @@ void main() {
         );
         verify(() => provider.addDownload(
               url: any(named: 'url'),
-              name: 'file-$expected',
+              name: expectedName ?? 'file-$expected',
               category: expected,
               size: any(named: 'size'),
               savePath: any(named: 'savePath'),
@@ -512,7 +512,7 @@ void main() {
 
       await run('application/pdf', 'Document');
       await run('application/zip', 'Archive');
-      await run('application/x-bittorrent', 'Torrent');
+      await run('application/x-bittorrent', 'Torrent', expectedName: 'file-Torrent.torrent');
 
       // Unknown content type falls back to smart category resolution.
       final res = await mockInterceptor.startDirectDownload(

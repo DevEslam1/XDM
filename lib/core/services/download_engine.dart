@@ -545,6 +545,27 @@ class DownloadEngine implements IDownloadEngine {
     setActiveDownloadsCount(activeDownloadsCount + 1);
     try {
       if (isTorrent) {
+        final effectiveTorrentHeaders = <String, String>{};
+        if (customHeaders != null && customHeaders.isNotEmpty) {
+          effectiveTorrentHeaders.addAll(customHeaders);
+        }
+        bool hasHeader(String name) => effectiveTorrentHeaders.keys
+            .any((k) => k.toLowerCase() == name.toLowerCase());
+        if (customUserAgent != null &&
+            customUserAgent.trim().isNotEmpty &&
+            !hasHeader('User-Agent')) {
+          effectiveTorrentHeaders['User-Agent'] = customUserAgent.trim();
+        }
+        if (referer != null &&
+            referer.trim().isNotEmpty &&
+            !hasHeader('Referer')) {
+          effectiveTorrentHeaders['Referer'] = referer.trim();
+        }
+        if (cookies != null &&
+            cookies.trim().isNotEmpty &&
+            !hasHeader('Cookie')) {
+          effectiveTorrentHeaders['Cookie'] = cookies.trim();
+        }
         // FIX: route through the orchestrator, not the raw handler. The
         // orchestrator wraps the handler AND adds torrent-alert handling
         // (fastresumeRejected → verifying state, saveResumeDataFailed →
@@ -564,6 +585,9 @@ class DownloadEngine implements IDownloadEngine {
           // here but silently dropped, so the setting never reached the magnet
           // add call.
           metadataTimeoutSeconds: metadataTimeoutSeconds,
+          customHeaders: effectiveTorrentHeaders.isEmpty
+              ? null
+              : effectiveTorrentHeaders,
         );
       }
 

@@ -868,6 +868,17 @@ class DownloadInterceptor {
       }
     }
 
+    final cleanMimeType =
+        (mimeType ?? '').split(';').first.trim().toLowerCase();
+    final isTorrentMime = cleanMimeType == 'application/x-bittorrent';
+    if (isTorrentMime &&
+        !trimmedUrl.toLowerCase().startsWith('magnet:') &&
+        !finalFileName.toLowerCase().endsWith('.torrent')) {
+      finalFileName = finalFileName.toLowerCase().endsWith('.bin')
+          ? '${finalFileName.substring(0, finalFileName.length - 4)}.torrent'
+          : '$finalFileName.torrent';
+    }
+
     String numberedName = finalFileName;
     final ext = p.extension(finalFileName);
     final base = p.basenameWithoutExtension(finalFileName);
@@ -919,7 +930,8 @@ class DownloadInterceptor {
           (activeTab != null && !activeTab.isHome && !activeTab.isIncognito
               ? activeTab.url
               : null);
-      final isTorrent = isTorrentUrl(trimmedUrl, fileName: finalFileName);
+      final isTorrent =
+          isTorrentMime || isTorrentUrl(trimmedUrl, fileName: finalFileName);
       final customHeaders = await _buildRequestHeaders(
         trimmedUrl,
         referer: resolvedOriginUrl,

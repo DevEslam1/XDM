@@ -938,7 +938,7 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           String? confirmedSavePath;
                           if (currentSettings.askBeforeDownloading &&
                               context.mounted) {
-                            final initialName = (confirmedName != null &&
+                            var initialName = (confirmedName != null &&
                                     confirmedName.trim().isNotEmpty)
                                 ? confirmedName.trim()
                                 : (widget.state._interceptor
@@ -947,6 +947,19 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                                     .contentDisposition ??
                                                 '') ??
                                     fileNameFromUrl(url));
+                            final cleanMime = (downloadStartRequest.mimeType ?? '')
+                                .split(';')
+                                .first
+                                .trim()
+                                .toLowerCase();
+                            if (cleanMime == 'application/x-bittorrent' &&
+                                !initialName.toLowerCase().endsWith('.torrent')) {
+                              initialName = initialName
+                                      .toLowerCase()
+                                      .endsWith('.bin')
+                                  ? '${initialName.substring(0, initialName.length - 4)}.torrent'
+                                  : '$initialName.torrent';
+                            }
                             final initialCat = resolveCategorySmart(
                               url: url,
                               fileName: initialName,
@@ -1397,6 +1410,16 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                                     isIncognito: tab.isIncognito,
                                     switchToTab: true,
                                     origin: TabOrigin.userDirect);
+                                if (classification.action ==
+                                    PageAction.openNewTabWithDownloadSuggestion) {
+                                  widget.state
+                                      ._suggestDownload(url, classification);
+                                } else if (classification.action ==
+                                    PageAction.openNewTabWithWarning) {
+                                  if (context.mounted) {
+                                    widget.state._showAdWarning(context, url);
+                                  }
+                                }
                                 return NavigationActionPolicy.CANCEL;
                               }
                               // Auto/ad navigation → background tab.
