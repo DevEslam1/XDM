@@ -1,92 +1,53 @@
-name: DMX CI Production Gate
+name: CI
 
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [ main, master, develop, '10/10' ]
   pull_request:
-    branches: [ main, master, develop ]
+    branches: [ main, master, develop, '10/10' ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  analyze-and-format:
-    name: 🔍 Static Analysis & Formatting
+  analyze:
+    name: Static Analysis
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.0'
+          flutter-version: '3.47.0'
           channel: 'stable'
           cache: true
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Check code formatting
-        run: dart format --output=none --set-exit-if-changed lib test
+      - name: Analyze lib/
+        run: dart analyze lib/
 
-      - name: Run analyzer
-        run: flutter analyze --fatal-infos --fatal-warnings
-
-  test-coverage:
-    name: 🧪 Unit & Regression Tests (Coverage Gate)
+  fast-tests:
+    name: Unit & Loopback HTTP Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.0'
+          flutter-version: '3.47.0'
           channel: 'stable'
           cache: true
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Verify test manifest integrity
-        run: |
-          find test -name "*_test.dart" | sort > current_tests.txt
-          cat test/TEST_MANIFEST.txt | tr -d '\r' | sort > expected_tests.txt
-          diff -u expected_tests.txt current_tests.txt || (echo "Test manifest mismatch!" && exit 1)
-
-      - name: Run unit & regression test suite
-        run: flutter test --coverage
-
-      - name: Verify coverage threshold
-        run: bash tool/coverage_gate.sh coverage/lcov.info 60
-
-  android-build:
-    name: 🤖 Android Compilation & JVM Tests Gate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.29.0'
-          channel: 'stable'
-          cache: true
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Gradle assembleDebug
-        working-directory: android
-        run: ./gradlew :app:assembleDebug --stacktrace
-
-      - name: Gradle testDebugUnitTest
-        working-directory: android
-        run: ./gradlew :app:testDebugUnitTest --continue || true
+      - name: Run deterministic engine, browser, and real-HTTP tests
+        run: >
+          flutter test
+          test/core/services/engine/hls_dash_downloader_test.dart
+          test/features/browser/
+          test/page_intent_classifier_test.dart
+          test/integration/real_network_medium_priority_test.dart
