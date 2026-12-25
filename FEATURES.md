@@ -717,10 +717,32 @@ All fixes below are applied and verified: **`flutter analyze lib` — no issues*
 ## Remaining known limitations (require external dependencies — documented, not bugs)
 
 - **Purchases disabled (intentional):** `kPurchasesEnabled = false` in `lib/core/services/subscription/subscription_service.dart`. Every install is unlocked at the **highest tier (Premium)** — `SubscriptionService` is constructed unlocked via DI and `init()` also forces it, so no paywall/upgrade UI ever appears and all entitlements/limits are unlimited. `in_app_purchase` was NOT added. To re-enable billing later: flip the flag, wire a store-backed `PlatformPurchaseInitiator` (the hook and `completePurchase`/`cancelPurchase` pipeline already exist and are tested), and add the plugin back.
-- **libtorrent bridge caps are now dynamic:** `TorrentNativeCapabilities` (`lib/core/interfaces/i_torrent_native.dart`) is returned by the native bridge; `TorrentService.*Supported` delegates to it. On the pinned 1.9.2 bridge it reports exactly today's values (trackers/peers/resume-blob/IP-filter/torrent-creation/sequential unsupported), so behavior is unchanged — but a future bridge that returns `TorrentNativeCapabilities.all()` auto-unlocks those features with no Dart changes.
+- **libtorrent upgraded to `libtorrent_dart: ^1.2.1` (libtorrent 2.0.11):** `LibtorrentNativeImpl` advertises `TorrentNativeCapabilities.v2011()`, unlocking native fast-resume, per-file progress & priorities, trackers, peer inspection, sequential streaming, piece deadlines, per-torrent speed limits, move storage, proxy, and `.torrent` creation.
 
 ## Wave 4 — production hardening
 
 33. **Dead-code removal (S3 list):** deleted ~80 inert lib files and ~42 dedicated tests — the parallel download-provider layer, browser "REFACTOR B" facade + 9 orphan widgets, duplicate mirror classes/files, stale torrent duplicates/utilities, unused view models, orphan settings screen, and unused shared UI/accessibility widgets. `injection.dart` registrations and imports updated. Full suite green after removal (test count 2181 → 2004 because tests for deleted code were removed).
 34. **libtorrent capabilities dynamic** (see above) — no longer hardcoded false, enabling automatic unlock on a bridge upgrade.
 35. **Purchases disabled / always-highest-tier** (see above) — Premium unlocked from DI construction; purchase UI unreachable.
+
+## Wave 5 — v3.0.11–v3.0.12 Power Suites, Live Wiring & Android-Native Enhancements
+
+36. **HTTP/Media Power Suite (`v3.0.11–v3.0.12`)**:
+    - `CurlParser` (`lib/core/domain/curl_parser.dart`): parses pasted `curl` commands (URL, headers, cookies, auth, user-agent, referer) directly inside `AddDownloadDialog`.
+    - `BatchPatternExpander` (`lib/core/domain/batch_pattern_expander.dart`): expands `[001-100]` / `[a-z]` batch patterns in `AddDownloadDialog`.
+    - `DuplicateDetector` (`lib/features/downloads/domain/duplicate_detector.dart`): warns on duplicate URL/filename before enqueueing.
+    - `DomainRuleStore` + `DomainRulesScreen` (`Settings → Downloads`) + `PostDownloadProcessor`: per-domain save folder, threads, speed cap, headers, and automatic archive extraction (`.zip`, `.tar`, `.gz`, `.bz2`, `.xz`) with Zip-Slip protection.
+37. **BitTorrent Power Suite & Live Streaming**:
+    - `TorrentStreamingServer` + `TorrentStreamManager`: localhost token-protected HTTP Range server wired to a 1-tap Play/Stream button on streamable media files in `_TorrentFileRow` (`download_card_torrent.dart`), enabling sequential download and lookahead piece deadlines.
+    - Per-torrent speed limits (`Torrent Speed Limit` dialog in `download_card_dialogs.dart`) backed by `TorrentService.setTorrentDownloadLimit` / `setTorrentUploadLimit`.
+    - Auto-Move Completed Torrents toggle & folder picker in `TorrentSettingsPage`.
+    - `RssFeedService` + `RssRulesScreen` (`Settings → BitTorrent`): RSS 2.0/Atom regex & size auto-downloader with live **Test Feed** preview and 15-minute background polling in `PowerAutomationCoordinator`.
+38. **Automation, Remote Control & Encrypted Backup**:
+    - `SpeedProfileScheduler` + `SpeedProfilesScreen` (`Settings → Network`) + `PowerAutomationCoordinator`: 1-minute live speed profile enforcement on `BandwidthGovernor` and `TorrentService` with immediate refresh on save.
+    - `RemoteApiService` + `RemoteControlScreen` (`Settings → Network`): embedded Web UI dashboard & REST API with 256-bit Bearer token auth and opt-in Wi-Fi/LAN access on Android and desktop.
+    - `BackupRestoreService` + `BackupRestoreScreen` (`Settings → Advanced`): full export/import with optional PBKDF2-HMAC-SHA256 + AES-256-GCM encryption.
+39. **Android-Native Power Suite (`v3.0.12`)**:
+    - `QuickShareActivity.kt`: translucent Share Sheet overlay (`XDM Quick Download`) routing to `dmx://quick_add` or `dmx://add`.
+    - `DmxQuickSettingsTile.kt`: Android Quick Settings Tile showing live active count/speed with 1-tap Pause All / Resume All / Paste & Download.
+    - `res/xml/shortcuts.xml`: static launcher shortcuts (Paste & Download, Pause All, Resume All, Settings).
+    - `AndroidSystemBridge` + `AndroidPowerScreen` (`Settings → Advanced`): live `BatteryManager.EXTRA_TEMPERATURE` thermal guard policy, low-battery cutoff, charge-only mode, instant `MediaScanner` indexing on completion in `DownloadOrchestrator`, and OEM Auto-Start launcher (Realme/ColorOS, Xiaomi/HyperOS, Samsung, Huawei/Honor, Vivo).
