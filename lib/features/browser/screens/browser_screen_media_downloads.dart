@@ -585,6 +585,58 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
                             settings,
                           );
                         }),
+                      ] else if (fallbackUrl != null &&
+                          HlsDashDownloader.isHlsOrDashUrl(fallbackUrl)) ...[
+                        FutureBuilder<List<StreamVariantOption>>(
+                          future: HlsDashDownloader.listVariants(
+                            fallbackUrl,
+                            referer: (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) ? _tabs[_currentTabIndex].url : null,
+                          ),
+                          builder: (ctx, snapshot) {
+                            if (snapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                            final variants = snapshot.data ?? const [];
+                            if (variants.isEmpty) {
+                              return _buildQualityTile(
+                                context,
+                                L10n.of(
+                                  context,
+                                  'browser_alternative_stream',
+                                ),
+                                fallbackUrl,
+                                isDark,
+                                settings,
+                              );
+                            }
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: variants
+                                  .map(
+                                    (v) => _buildQualityTile(
+                                      context,
+                                      v.label,
+                                      v.uri.toString(),
+                                      isDark,
+                                      settings,
+                                    ),
+                                  )
+                                  .toList(),
+                            );
+                          },
+                        ),
                       ] else ...[
                         Padding(
                           padding: const EdgeInsets.symmetric(
@@ -1160,8 +1212,13 @@ mixin _MediaDownloadsMixin on _BrowserScreenStateBase {
   void _onDownloadProviderChanged() {
     final urlToLoad = _downloadProvider?.browserUrlToLoad;
     if (urlToLoad != null) {
+      final isRefresh = _downloadProvider?.isRefreshingLink ?? false;
       _downloadProvider?.clearBrowserUrlToLoad();
-      _navigateToUrl(urlToLoad);
+      if (isRefresh) {
+        _openInNewTab(urlToLoad, switchToTab: true);
+      } else {
+        _navigateToUrl(urlToLoad);
+      }
     }
   }
 

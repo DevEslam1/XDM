@@ -25,6 +25,7 @@ class HlsVariant {
     this.width,
     this.height,
     this.codecs,
+    this.audioGroupId,
   });
 
   final Uri uri;
@@ -32,8 +33,73 @@ class HlsVariant {
   final int? width;
   final int? height;
   final String? codecs;
+  final String? audioGroupId;
 
   int get pixelCount => (width ?? 0) * (height ?? 0);
+}
+
+class HlsAudioRendition {
+  const HlsAudioRendition({
+    required this.groupId,
+    required this.name,
+    this.language,
+    this.uri,
+    this.isDefault = false,
+    this.autoSelect = false,
+  });
+
+  final String groupId;
+  final String name;
+  final String? language;
+  final Uri? uri;
+  final bool isDefault;
+  final bool autoSelect;
+}
+
+class HlsMasterPlaylist {
+  const HlsMasterPlaylist({
+    required this.variants,
+    this.audioRenditions = const [],
+  });
+
+  final List<HlsVariant> variants;
+  final List<HlsAudioRendition> audioRenditions;
+
+  HlsAudioRendition? resolveAudioFor(HlsVariant variant) {
+    final group = variant.audioGroupId;
+    if (group == null || group.isEmpty) return null;
+    final candidates = audioRenditions
+        .where((a) => a.groupId == group && a.uri != null)
+        .toList();
+    if (candidates.isEmpty) return null;
+    return candidates.firstWhere(
+      (a) => a.isDefault,
+      orElse: () => candidates.firstWhere(
+        (a) => a.autoSelect,
+        orElse: () => candidates.first,
+      ),
+    );
+  }
+}
+
+class StreamVariantOption {
+  const StreamVariantOption({
+    required this.label,
+    required this.uri,
+    required this.bandwidth,
+    this.width,
+    this.height,
+    this.codecs,
+    this.audioUri,
+  });
+
+  final String label;
+  final Uri uri;
+  final int bandwidth;
+  final int? width;
+  final int? height;
+  final String? codecs;
+  final Uri? audioUri;
 }
 
 class HlsKeyInfo {
@@ -248,12 +314,12 @@ class HlsDashDownloader {
           proxyPassword: proxyPassword,
         );
 
-    final workDir = Directory('${tempFilePath}_hls_dash_segs');
-    if (await workDir.exists()) {
-      await workDir.delete(recursive: true);
+    final workDir = Directory('$tempFilePath.segs');
+    if (!await workDir.exists()) {
+      await workDir.create(recursive: true);
     }
-    await workDir.create(recursive: true);
 
+    var completed = false;
     try {
       final manifestUri = Uri.parse(url);
       final manifestResp = await dio.get<String>(
@@ -293,16 +359,19 @@ class HlsDashDownloader {
           onProgress: onProgress,
         );
       }
+      completed = true;
     } finally {
       if (_injectedDio == null) {
         dio.close(force: false);
       }
-      try {
-        if (await workDir.exists()) {
-          await workDir.delete(recursive: true);
+      if (completed) {
+        try {
+          if (await workDir.exists()) {
+            await workDir.delete(recursive: true);
+          }
+        } catch (e) {
+          _log.fine('Temp segment cleanup skipped: $e');
         }
-      } catch (e) {
-        _log.fine('Temp segment cleanup skipped: $e');
       }
     }
   }
@@ -323,13 +392,16 @@ class HlsDashDownloader {
   }) async {
     Uri mediaUri = manifestUri;
     String mediaText = manifestText;
+    HlsAudioRendition? audioRendition;
 
     if (isHlsMasterPlaylist(mediaText)) {
-      final variants = parseHlsMasterPlaylist(mediaText, manifestUri);
-      if (variants.isEmpty) {
+      final master = parseHlsMaster(mediaText, manifestUri);
+      if (master.variants.isEmpty) {
         throw const FormatException('HLS master playlist has no variants');
       }
-      mediaUri = variants.first.uri;
+      final selectedVariant = master.variants.first;
+      mediaUri = selectedVariant.uri;
+      audioRendition = master.resolveAudioFor(selectedVariant);
       final resp = await dio.get<String>(
         mediaUri.toString(),
         cancelToken: cancelToken,
@@ -338,33 +410,144 @@ class HlsDashDownloader {
       mediaText = resp.data ?? '';
     }
 
-    final playlist = parseHlsMediaPlaylist(mediaText, mediaUri);
-    if (playlist.segments.isEmpty) {
+    final videoPlaylist = parseHlsMediaPlaylist(mediaText, mediaUri);
+    if (videoPlaylist.segments.isEmpty) {
       throw const FormatException('HLS media playlist has no segments');
     }
 
-    final totalSegments =
-        playlist.segments.length + (playlist.initSegmentUri != null ? 1 : 0);
+    HlsMediaPlaylist? audioPlaylist;
+    if (audioRendition?.uri != null) {
+      try {
+        final audioResp = await dio.get<String>(
+          audioRendition!.uri!.toString(),
+          cancelToken: cancelToken,
+          options: Options(responseType: ResponseType.plain, headers: headers),
+        );
+        final parsedAudio = parseHlsMediaPlaylist(
+          audioResp.data ?? '',
+          audioRendition.uri!,
+        );
+        if (parsedAudio.segments.isNotEmpty) {
+          audioPlaylist = parsedAudio;
+        }
+      } catch (e) {
+        _log.warning('Failed to fetch HLS separate audio playlist: $e');
+      }
+    }
+
+    final totalSegments = videoPlaylist.segments.length +
+        (videoPlaylist.initSegmentUri != null ? 1 : 0) +
+        (audioPlaylist?.segments.length ?? 0) +
+        (audioPlaylist?.initSegmentUri != null ? 1 : 0);
     final keyCache = <String, Uint8List>{};
     final tracker = _ProgressTracker(
       totalItems: totalSegments,
       onProgress: onProgress,
     );
 
+    final videoOut = await _downloadHlsMediaPlaylist(
+      dio: dio,
+      playlist: videoPlaylist,
+      workDir: workDir,
+      prefix: 'video',
+      headers: headers,
+      cancelToken: cancelToken,
+      tracker: tracker,
+      keyCache: keyCache,
+    );
+
+    ({String path, bool isFragmentedMp4})? audioOut;
+    if (audioPlaylist != null) {
+      audioOut = await _downloadHlsMediaPlaylist(
+        dio: dio,
+        playlist: audioPlaylist,
+        workDir: workDir,
+        prefix: 'audio',
+        headers: headers,
+        cancelToken: cancelToken,
+        tracker: tracker,
+        keyCache: keyCache,
+      );
+    }
+
+    onProgress(DownloadProgress(
+      downloadedBytes: tracker.downloadedBytes,
+      fileSize: tracker.downloadedBytes,
+      speed: 0,
+      eta: 0,
+      statusMessage: audioOut != null ? 'Muxing video & audio…' : 'Finalizing media…',
+      totalChunks: totalSegments,
+      completedChunks: totalSegments,
+      supportsResume: true,
+    ));
+
+    if (audioOut != null) {
+      await _ensureParentDir(localFilePath);
+      var muxed = false;
+      if (enableFfmpegRemux) {
+        try {
+          muxed = await FFmpegMuxService.mergeVideoAudio(
+            videoOut.path,
+            audioOut.path,
+            localFilePath,
+            deleteInputsIfTemp: false,
+            expectedDuration: videoPlaylist.totalDurationSeconds > 0
+                ? Duration(
+                    milliseconds:
+                        (videoPlaylist.totalDurationSeconds * 1000).round(),
+                  )
+                : null,
+          );
+        } catch (e) {
+          _log.warning('FFmpeg HLS mux failed, falling back to video track: $e');
+        }
+      }
+      if (!muxed) {
+        await _finalizeSingleStream(
+          inputPath: videoOut.path,
+          outputPath: localFilePath,
+          isFragmentedMp4: videoOut.isFragmentedMp4,
+        );
+      }
+    } else {
+      await _finalizeSingleStream(
+        inputPath: videoOut.path,
+        outputPath: localFilePath,
+        isFragmentedMp4: videoOut.isFragmentedMp4,
+      );
+    }
+  }
+
+  Future<({String path, bool isFragmentedMp4})> _downloadHlsMediaPlaylist({
+    required Dio dio,
+    required HlsMediaPlaylist playlist,
+    required Directory workDir,
+    required String prefix,
+    required Map<String, String> headers,
+    required CancelToken cancelToken,
+    required _ProgressTracker tracker,
+    required Map<String, Uint8List> keyCache,
+  }) async {
     final orderedPaths = <String>[];
 
     String? initPath;
     if (playlist.initSegmentUri != null) {
-      initPath = p.join(workDir.path, 'init.mp4');
-      final bytes = await _fetchBytesWithRetry(
-        dio: dio,
-        uri: playlist.initSegmentUri!,
-        headers: headers,
-        cancelToken: cancelToken,
-      );
-      await File(initPath).writeAsBytes(bytes, flush: false);
-      orderedPaths.add(initPath);
-      tracker.markItemDone(bytes.length);
+      initPath = p.join(workDir.path, '${prefix}_init.mp4');
+      final initFile = File(initPath);
+      if (await initFile.exists() && await initFile.length() > 0) {
+        orderedPaths.add(initPath);
+        tracker.markItemDone(await initFile.length());
+      } else {
+        final bytes = await _fetchBytesWithRetry(
+          dio: dio,
+          uri: playlist.initSegmentUri!,
+          headers: headers,
+          cancelToken: cancelToken,
+        );
+        await _writeFileAtomic(initFile, bytes);
+        orderedPaths.add(initPath);
+        tracker.markItemDone(bytes.length);
+      }
     }
 
     final segPaths = List<String?>.filled(playlist.segments.length, null);
@@ -373,6 +556,18 @@ class HlsDashDownloader {
       workers: concurrency,
       cancelToken: cancelToken,
       task: (index) async {
+        final ext = initPath != null ? 'm4s' : 'ts';
+        final segFile = File(
+          p.join(
+            workDir.path,
+            '${prefix}_${index.toString().padLeft(6, '0')}.$ext',
+          ),
+        );
+        if (await segFile.exists() && await segFile.length() > 0) {
+          segPaths[index] = segFile.path;
+          tracker.markItemDone(await segFile.length());
+          return;
+        }
         final seg = playlist.segments[index];
         var bytes = await _fetchBytesWithRetry(
           dio: dio,
@@ -393,11 +588,7 @@ class HlsDashDownloader {
           final iv = resolveHlsIv(seg.key!.ivHex, seg.sequenceNumber);
           bytes = decryptAes128Cbc(bytes, keyBytes, iv);
         }
-        final ext = initPath != null ? 'm4s' : 'ts';
-        final segFile = File(
-          p.join(workDir.path, 'seg_${index.toString().padLeft(6, '0')}.$ext'),
-        );
-        await segFile.writeAsBytes(bytes, flush: false);
+        await _writeFileAtomic(segFile, bytes);
         segPaths[index] = segFile.path;
         tracker.markItemDone(bytes.length);
       },
@@ -406,25 +597,10 @@ class HlsDashDownloader {
     orderedPaths.addAll(segPaths.whereType<String>());
     final rawPath = p.join(
       workDir.path,
-      initPath != null ? 'combined.mp4' : 'combined.ts',
+      initPath != null ? '${prefix}_combined.mp4' : '${prefix}_combined.ts',
     );
     await _concatenateFiles(orderedPaths, rawPath);
-
-    onProgress(DownloadProgress(
-      downloadedBytes: tracker.downloadedBytes,
-      fileSize: tracker.downloadedBytes,
-      speed: 0,
-      eta: 0,
-      statusMessage: 'Finalizing media…',
-      totalChunks: totalSegments,
-      completedChunks: totalSegments,
-    ));
-
-    await _finalizeSingleStream(
-      inputPath: rawPath,
-      outputPath: localFilePath,
-      isFragmentedMp4: initPath != null,
-    );
+    return (path: rawPath, isFragmentedMp4: initPath != null);
   }
 
   // -------------------------------------------------------------------------
@@ -462,15 +638,20 @@ class HlsDashDownloader {
       final parts = <String>[];
       if (rep.initUri != null) {
         final initFile = File(p.join(workDir.path, '${prefix}_init.mp4'));
-        final bytes = await _fetchBytesWithRetry(
-          dio: dio,
-          uri: rep.initUri!,
-          headers: headers,
-          cancelToken: cancelToken,
-        );
-        await initFile.writeAsBytes(bytes, flush: false);
-        parts.add(initFile.path);
-        tracker.markItemDone(bytes.length);
+        if (await initFile.exists() && await initFile.length() > 0) {
+          parts.add(initFile.path);
+          tracker.markItemDone(await initFile.length());
+        } else {
+          final bytes = await _fetchBytesWithRetry(
+            dio: dio,
+            uri: rep.initUri!,
+            headers: headers,
+            cancelToken: cancelToken,
+          );
+          await _writeFileAtomic(initFile, bytes);
+          parts.add(initFile.path);
+          tracker.markItemDone(bytes.length);
+        }
       }
 
       final segPaths = List<String?>.filled(rep.segmentUris.length, null);
@@ -479,17 +660,22 @@ class HlsDashDownloader {
         workers: concurrency,
         cancelToken: cancelToken,
         task: (index) async {
+          final file = File(p.join(
+            workDir.path,
+            '${prefix}_${index.toString().padLeft(6, '0')}.m4s',
+          ));
+          if (await file.exists() && await file.length() > 0) {
+            segPaths[index] = file.path;
+            tracker.markItemDone(await file.length());
+            return;
+          }
           final bytes = await _fetchBytesWithRetry(
             dio: dio,
             uri: rep.segmentUris[index],
             headers: headers,
             cancelToken: cancelToken,
           );
-          final file = File(p.join(
-            workDir.path,
-            '${prefix}_${index.toString().padLeft(6, '0')}.m4s',
-          ));
-          await file.writeAsBytes(bytes, flush: false);
+          await _writeFileAtomic(file, bytes);
           segPaths[index] = file.path;
           tracker.markItemDone(bytes.length);
         },
@@ -541,12 +727,33 @@ class HlsDashDownloader {
   static bool isHlsMasterPlaylist(String text) =>
       text.contains('#EXT-X-STREAM-INF');
 
-  static List<HlsVariant> parseHlsMasterPlaylist(String text, Uri baseUri) {
+  static HlsMasterPlaylist parseHlsMaster(String text, Uri baseUri) {
     final lines = const LineSplitter().convert(text);
     final variants = <HlsVariant>[];
+    final audioRenditions = <HlsAudioRendition>[];
 
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i].trim();
+      if (line.startsWith('#EXT-X-MEDIA:')) {
+        final attrs =
+            _parseAttributeList(line.substring('#EXT-X-MEDIA:'.length));
+        if ((attrs['TYPE'] ?? '').toUpperCase() == 'AUDIO') {
+          final groupId = attrs['GROUP-ID'] ?? '';
+          final name = attrs['NAME'] ?? groupId;
+          final uriAttr = attrs['URI'];
+          audioRenditions.add(HlsAudioRendition(
+            groupId: groupId,
+            name: name,
+            language: attrs['LANGUAGE'],
+            uri: (uriAttr != null && uriAttr.isNotEmpty)
+                ? baseUri.resolve(uriAttr)
+                : null,
+            isDefault: (attrs['DEFAULT'] ?? '').toUpperCase() == 'YES',
+            autoSelect: (attrs['AUTOSELECT'] ?? '').toUpperCase() == 'YES',
+          ));
+        }
+        continue;
+      }
       if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
       final attrs =
           _parseAttributeList(line.substring('#EXT-X-STREAM-INF:'.length));
@@ -571,6 +778,7 @@ class HlsDashDownloader {
           width: width,
           height: height,
           codecs: attrs['CODECS'],
+          audioGroupId: attrs['AUDIO'],
         ));
         i = j;
         break;
@@ -582,7 +790,85 @@ class HlsDashDownloader {
       if (bwCmp != 0) return bwCmp;
       return b.pixelCount.compareTo(a.pixelCount);
     });
-    return variants;
+    return HlsMasterPlaylist(
+      variants: variants,
+      audioRenditions: audioRenditions,
+    );
+  }
+
+  static List<HlsVariant> parseHlsMasterPlaylist(String text, Uri baseUri) =>
+      parseHlsMaster(text, baseUri).variants;
+
+  static String _formatVariantLabel(int? height, int bandwidth) {
+    final res = (height != null && height > 0) ? '${height}p' : 'Stream';
+    if (bandwidth >= 1000000) {
+      return '$res • ${(bandwidth / 1000000).toStringAsFixed(1)} Mbps';
+    }
+    if (bandwidth > 0) {
+      return '$res • ${(bandwidth / 1000).round()} kbps';
+    }
+    return res;
+  }
+
+  static List<StreamVariantOption> parseMasterVariants(
+    String text,
+    Uri baseUri,
+  ) {
+    final master = parseHlsMaster(text, baseUri);
+    return master.variants
+        .map((v) => StreamVariantOption(
+              label: _formatVariantLabel(v.height, v.bandwidth),
+              uri: v.uri,
+              bandwidth: v.bandwidth,
+              width: v.width,
+              height: v.height,
+              codecs: v.codecs,
+              audioUri: master.resolveAudioFor(v)?.uri,
+            ))
+        .toList();
+  }
+
+  static Future<List<StreamVariantOption>> listVariants(
+    String url, {
+    Dio? dio,
+    Map<String, String>? headers,
+    String? referer,
+    String? cookies,
+    String? customUserAgent,
+    CancelToken? cancelToken,
+  }) async {
+    final effectiveHeaders = buildEffectiveHeaders(
+      customUserAgent: customUserAgent,
+      referer: referer,
+      cookies: cookies,
+      customHeaders: headers,
+    );
+    final client = dio ??
+        Dio(BaseOptions(
+          connectTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 15),
+        ));
+    try {
+      final uri = Uri.parse(url);
+      final resp = await client.get<String>(
+        uri.toString(),
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: effectiveHeaders,
+        ),
+      );
+      final body = resp.data ?? '';
+      final ct = resp.headers.value('content-type');
+      final isDash = ct?.toLowerCase().contains('dash+xml') == true ||
+          uri.path.toLowerCase().endsWith('.mpd') ||
+          (body.trimLeft().startsWith('<?xml') && body.contains('<MPD'));
+      if (isDash) return parseDashVariants(body, uri);
+      if (isHlsMasterPlaylist(body)) return parseMasterVariants(body, uri);
+      return const [];
+    } finally {
+      if (dio == null) client.close(force: false);
+    }
   }
 
   static HlsMediaPlaylist parseHlsMediaPlaylist(String text, Uri baseUri) {
@@ -723,7 +1009,8 @@ class HlsDashDownloader {
       final aBody = aMatch.group(2) ?? '';
       final aMime = aAttrs['mimeType'] ?? '';
       final aBase = _resolveBaseUrl(aBody, mpdBase);
-      final aTemplate = _extractTagAttrs(aBody, 'SegmentTemplate');
+      final aTpl = _extractTagWithBody(aBody, 'SegmentTemplate');
+      final aTemplate = aTpl?.attrs ?? const <String, String>{};
       final aSegListMatch = RegExp(
         r'<SegmentList\b([^>]*)>([\s\S]*?)</SegmentList>',
         caseSensitive: false,
@@ -749,9 +1036,14 @@ class HlsDashDownloader {
         final segUris = <Uri>[];
 
         // 1) SegmentTemplate (Representation overrides AdaptationSet)
-        final rTemplate = _extractTagAttrs(rBody, 'SegmentTemplate');
+        final rTpl = _extractTagWithBody(rBody, 'SegmentTemplate');
+        final rTemplate = rTpl?.attrs ?? const <String, String>{};
         final tpl =
             rTemplate.isNotEmpty ? {...aTemplate, ...rTemplate} : aTemplate;
+        final timelineXml =
+            (rTpl != null && rTpl.body.contains('<SegmentTimeline'))
+                ? rTpl.body
+                : (aTpl?.body ?? '');
 
         if (tpl.isNotEmpty && tpl['media'] != null) {
           final initTpl = tpl['initialization'];
@@ -762,22 +1054,80 @@ class HlsDashDownloader {
           }
           final startNum = int.tryParse(tpl['startNumber'] ?? '') ?? 1;
           final timescale = int.tryParse(tpl['timescale'] ?? '') ?? 1;
-          final segDur = int.tryParse(tpl['duration'] ?? '') ?? 0;
-          final totalSecs = duration != null ? duration.inMilliseconds / 1000.0 : 0.0;
-          final count = (segDur > 0 && timescale > 0 && totalSecs > 0)
-              ? (totalSecs * timescale / segDur).ceil()
-              : 0;
-          for (var n = 0; n < count; n++) {
-            final numVal = startNum + n;
-            segUris.add(
-              rBase.resolve(
-                _applyDashTemplate(
-                  tpl['media']!,
-                  representationId: id,
-                  number: numVal,
+
+          final timelineMatch = RegExp(
+            r'<SegmentTimeline\b[^>]*>([\s\S]*?)</SegmentTimeline>',
+            caseSensitive: false,
+          ).firstMatch(timelineXml);
+          if (timelineMatch != null) {
+            final timelineBody = timelineMatch.group(1) ?? '';
+            final sMatches =
+                RegExp(r'<S\b([^>]*)/?>', caseSensitive: false)
+                    .allMatches(timelineBody)
+                    .toList();
+            var currentTime = 0;
+            var segNumber = startNum;
+            final totalTicks = (duration != null && timescale > 0)
+                ? (duration.inMilliseconds * timescale / 1000.0).round()
+                : 0;
+            for (var si = 0; si < sMatches.length; si++) {
+              final sAttrs = _parseXmlAttrs(sMatches[si].group(1) ?? '');
+              final tAttr = int.tryParse(sAttrs['t'] ?? '');
+              if (tAttr != null) currentTime = tAttr;
+              final dAttr = int.tryParse(sAttrs['d'] ?? '') ?? 0;
+              if (dAttr <= 0) continue;
+              final rAttr = int.tryParse(sAttrs['r'] ?? '') ?? 0;
+              int repeatCount;
+              if (rAttr >= 0) {
+                repeatCount = rAttr + 1;
+              } else {
+                int? nextT;
+                if (si + 1 < sMatches.length) {
+                  final nextAttrs =
+                      _parseXmlAttrs(sMatches[si + 1].group(1) ?? '');
+                  nextT = int.tryParse(nextAttrs['t'] ?? '');
+                }
+                final endTick = (nextT != null && nextT > currentTime)
+                    ? nextT
+                    : totalTicks;
+                repeatCount = endTick > currentTime
+                    ? ((endTick - currentTime) / dAttr).ceil()
+                    : 1;
+              }
+              for (var k = 0; k < repeatCount; k++) {
+                segUris.add(
+                  rBase.resolve(
+                    _applyDashTemplate(
+                      tpl['media']!,
+                      representationId: id,
+                      number: segNumber,
+                      time: currentTime,
+                    ),
+                  ),
+                );
+                currentTime += dAttr;
+                segNumber++;
+              }
+            }
+          } else {
+            final segDur = int.tryParse(tpl['duration'] ?? '') ?? 0;
+            final totalSecs =
+                duration != null ? duration.inMilliseconds / 1000.0 : 0.0;
+            final count = (segDur > 0 && timescale > 0 && totalSecs > 0)
+                ? (totalSecs * timescale / segDur).ceil()
+                : 0;
+            for (var n = 0; n < count; n++) {
+              final numVal = startNum + n;
+              segUris.add(
+                rBase.resolve(
+                  _applyDashTemplate(
+                    tpl['media']!,
+                    representationId: id,
+                    number: numVal,
+                  ),
                 ),
-              ),
-            );
+              );
+            }
           }
         } else {
           // 2) SegmentList
@@ -839,10 +1189,73 @@ class HlsDashDownloader {
     );
   }
 
+  static List<StreamVariantOption> parseDashVariants(
+    String xml,
+    Uri manifestUri,
+  ) {
+    final reps = <DashRepresentation>[];
+    final adaptationRe = RegExp(
+      r'<AdaptationSet\b([^>]*)>([\s\S]*?)</AdaptationSet>',
+      caseSensitive: false,
+    );
+    for (final aMatch in adaptationRe.allMatches(xml)) {
+      final aAttrs = _parseXmlAttrs(aMatch.group(1) ?? '');
+      final aBody = aMatch.group(2) ?? '';
+      final aMime = aAttrs['mimeType'] ?? '';
+      final repRe = RegExp(
+        r'<Representation\b([^>]*)(?:/>|>([\s\S]*?)</Representation>)',
+        caseSensitive: false,
+      );
+      for (final rMatch in repRe.allMatches(aBody)) {
+        final rAttrs = _parseXmlAttrs(rMatch.group(1) ?? '');
+        final mime = rAttrs['mimeType'] ?? aMime;
+        final width = int.tryParse(rAttrs['width'] ?? '');
+        final height = int.tryParse(rAttrs['height'] ?? '');
+        final bw = int.tryParse(rAttrs['bandwidth'] ?? '') ?? 0;
+        final isVideo =
+            mime.toLowerCase().startsWith('video/') || (width != null && height != null);
+        if (!isVideo) continue;
+        reps.add(DashRepresentation(
+          id: rAttrs['id'] ?? '',
+          mimeType: mime,
+          bandwidth: bw,
+          segmentUris: const [],
+          width: width,
+          height: height,
+          codecs: rAttrs['codecs'],
+        ));
+      }
+    }
+    reps.sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+    return reps
+        .map((r) => StreamVariantOption(
+              label: _formatVariantLabel(r.height, r.bandwidth),
+              uri: manifestUri,
+              bandwidth: r.bandwidth,
+              width: r.width,
+              height: r.height,
+              codecs: r.codecs,
+            ))
+        .toList();
+  }
+
+  static ({Map<String, String> attrs, String body})? _extractTagWithBody(
+    String xml,
+    String tagName,
+  ) {
+    final m = RegExp(
+      '<$tagName\\b([^>]*)(?:/>|>([\\s\\S]*?)</$tagName>)',
+      caseSensitive: false,
+    ).firstMatch(xml);
+    if (m == null) return null;
+    return (attrs: _parseXmlAttrs(m.group(1) ?? ''), body: m.group(2) ?? '');
+  }
+
   static String _applyDashTemplate(
     String template, {
     required String representationId,
     int? number,
+    int? time,
   }) {
     var out = template.replaceAll(r'$RepresentationID$', representationId);
     if (number != null) {
@@ -851,6 +1264,15 @@ class HlsDashDownloader {
         (m) {
           final pad = int.tryParse(m.group(1) ?? '');
           return pad != null ? number.toString().padLeft(pad, '0') : '$number';
+        },
+      );
+    }
+    if (time != null) {
+      out = out.replaceAllMapped(
+        RegExp(r'\$Time(?:%0(\d+)d)?\$'),
+        (m) {
+          final pad = int.tryParse(m.group(1) ?? '');
+          return pad != null ? time.toString().padLeft(pad, '0') : '$time';
         },
       );
     }
@@ -1021,6 +1443,12 @@ class HlsDashDownloader {
     }
   }
 
+  Future<void> _writeFileAtomic(File dest, Uint8List bytes) async {
+    final tmp = File('${dest.path}.part');
+    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.rename(dest.path);
+  }
+
   Future<void> _ensureParentDir(String filePath) async {
     final dir = Directory(p.dirname(filePath));
     if (!await dir.exists()) {
@@ -1074,7 +1502,7 @@ class _ProgressTracker {
       statusMessage: 'Downloading segment $completedItems/$totalItems',
       totalChunks: totalItems,
       completedChunks: completedItems,
-      supportsResume: false,
+      supportsResume: true,
     ));
   }
 }

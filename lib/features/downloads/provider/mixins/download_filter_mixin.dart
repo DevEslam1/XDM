@@ -38,6 +38,11 @@ mixin DownloadFilterMixin {
       {}; // UI-9: Selection set for batch operations
 
   String? _browserUrlToLoad;
+  String? _refreshingTaskId;
+  String? _refreshingTaskFileName;
+  String? get refreshingTaskId => _refreshingTaskId;
+  String? get refreshingTaskFileName => _refreshingTaskFileName;
+  bool get isRefreshingLink => _refreshingTaskId != null;
 
   List<DownloadTask>? _cachedFilteredTasks;
   bool _filteredTasksDirty = true;
@@ -316,6 +321,27 @@ mixin DownloadFilterMixin {
 
   void clearBrowserUrlToLoad() {
     _browserUrlToLoad = null;
+  }
+
+  /// Switches to the in-app Browser tab in link-refresh mode for an expired task.
+  void startLinkRefresh({
+    required String taskId,
+    required String fileName,
+    required String pageUrl,
+  }) {
+    _refreshingTaskId = taskId;
+    _refreshingTaskFileName = fileName;
+    _browserUrlToLoad = pageUrl;
+    _activeTabIndex = 1;
+    _isNavbarVisible = true;
+    safeNotify();
+  }
+
+  void cancelLinkRefresh() {
+    if (_refreshingTaskId == null && _refreshingTaskFileName == null) return;
+    _refreshingTaskId = null;
+    _refreshingTaskFileName = null;
+    safeNotify();
   }
 
   // ---------------------------------------------------------------------------

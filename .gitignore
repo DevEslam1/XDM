@@ -38,6 +38,7 @@ landing/.idea/
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
+/build
 /build/
 /coverage/
 
@@ -51,6 +52,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+android/.kotlin/
+docs/soak_report.csv
 CHANGELOG.md
 bug_fixes_v2.md
 performance_report_v2.md

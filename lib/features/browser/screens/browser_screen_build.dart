@@ -897,6 +897,60 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                   ? AppTheme.surface
                                   : AppTheme.lightSurface),
                         ),
+                      // IDM-style link-refresh banner
+                      Selector<DownloadProvider, String?>(
+                        selector: (_, p) => p.refreshingTaskFileName,
+                        builder: (ctx, refreshingFile, _) {
+                          if (refreshingFile == null) {
+                            return const SizedBox.shrink();
+                          }
+                          final amber = isDark
+                              ? AppTheme.neonAmber
+                              : AppTheme.lightNeonAmber;
+                          return Material(
+                            color: amber.withValues(alpha: 0.16),
+                            child: SafeArea(
+                              top: false,
+                              bottom: false,
+                              child: Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                    start: 12, end: 4, top: 4, bottom: 4),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.refresh_rounded,
+                                        size: 15, color: amber),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        isRtl
+                                            ? 'جارٍ تحديث رابط: $refreshingFile — ابدأ التحميل مرة أخرى لاستكماله'
+                                            : 'Refreshing link for $refreshingFile — trigger the download again to resume',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: AppTheme.textPrimaryOf(isDark),
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: Icon(Icons.close_rounded,
+                                          size: 16, color: amber),
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                          minWidth: 28, minHeight: 28),
+                                      onPressed: () => ctx
+                                          .read<DownloadProvider>()
+                                          .cancelLinkRefresh(),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                       // UX 3.15: Incognito banner (below the URL bar)
                       if ((activeTab.isIncognito ||
                               settings.incognitoEnabled) &&

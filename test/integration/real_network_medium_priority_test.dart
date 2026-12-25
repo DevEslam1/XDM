@@ -346,5 +346,146 @@ seg2.m4s
         expect(cdnCookieHeader, isNull);
       },
     );
+
+    test(
+      'HLS segment-level checkpoint/resume skips already-downloaded segments over real HTTP',
+      () async {
+        final seg0 = Uint8List.fromList(utf8.encode('SEG_ZERO_BYTES_'));
+        final seg1 = Uint8List.fromList(utf8.encode('SEG_ONE_BYTES_'));
+        final seg2 = Uint8List.fromList(utf8.encode('SEG_TWO_BYTES'));
+
+        final hitCount = <String, int>{};
+        final firstRunCancel = CancelToken();
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        server.listen((req) async {
+          final path = req.uri.path;
+          hitCount[path] = (hitCount[path] ?? 0) + 1;
+          if (path == '/playlist.m3u8') {
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
+              ..write('''#EXTM3U
+#EXT-X-TARGETDURATION:4
+#EXTINF:4.0,
+seg0.ts
+#EXTINF:4.0,
+seg1.ts
+#EXTINF:4.0,
+seg2.ts
+#EXT-X-ENDLIST
+''');
+          } else if (path == '/seg0.ts') {
+            req.response.add(seg0);
+          } else if (path == '/seg1.ts') {
+            // Cancel right before finishing seg1 on the first attempt so seg0 is checkpointed
+            if (hitCount[path] == 1 && !firstRunCancel.isCancelled) {
+              firstRunCancel.cancel('simulated pause');
+              req.response.statusCode = HttpStatus.internalServerError;
+            } else {
+              req.response.add(seg1);
+            }
+          } else if (path == '/seg2.ts') {
+            req.response.add(seg2);
+          } else {
+            req.response.statusCode = HttpStatus.notFound;
+          }
+          await req.response.close();
+        });
+
+        final baseUrl = 'http://127.0.0.1:${server.port}';
+        final tempFilePath = p.join(tempDir.path, 'resume_hls.part');
+        final localFilePath = p.join(tempDir.path, 'resume_hls.mp4');
+        final segsDir = Directory('$tempFilePath.segs');
+
+        // Run 1: concurrency 1 so seg0 completes cleanly and seg1 triggers cancel
+        final downloader = HlsDashDownloader(concurrency: 1, enableFfmpegRemux: false);
+        await expectLater(
+          downloader.download(
+            url: '$baseUrl/playlist.m3u8',
+            tempFilePath: tempFilePath,
+            localFilePath: localFilePath,
+            cancelToken: firstRunCancel,
+            onProgress: (_) {},
+          ),
+          throwsA(anything),
+        );
+
+        // Checkpoint directory must persist after cancel with seg0 on disk
+        expect(await segsDir.exists(), isTrue);
+        expect(hitCount['/seg0.ts'], 1);
+
+        // Run 2: resume — seg0 MUST NOT be re-requested from the server
+        await downloader.download(
+          url: '$baseUrl/playlist.m3u8',
+          tempFilePath: tempFilePath,
+          localFilePath: localFilePath,
+          cancelToken: CancelToken(),
+          onProgress: (_) {},
+        );
+
+        expect(hitCount['/seg0.ts'], 1, reason: 'seg0 should be reused from checkpoint');
+        expect(hitCount['/seg2.ts'], 1);
+        expect(await segsDir.exists(), isFalse, reason: 'checkpoint dir cleaned on completion');
+        expect(
+          await File(localFilePath).readAsBytes(),
+          equals(Uint8List.fromList([...seg0, ...seg1, ...seg2])),
+        );
+      },
+    );
+
+    test(
+      'HLS master with #EXT-X-MEDIA:TYPE=AUDIO fetches both video and separate audio segments over real HTTP',
+      () async {
+        final requested = <String>[];
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        server.listen((req) async {
+          final path = req.uri.path;
+          requested.add(path);
+          if (path == '/master.m3u8') {
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
+              ..write('''#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Default",DEFAULT=YES,URI="audio/a.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO="aud"
+video/v.m3u8
+''');
+          } else if (path == '/video/v.m3u8') {
+            req.response.write('#EXTM3U\n#EXTINF:4.0,\nv0.m4s\n#EXT-X-ENDLIST\n');
+          } else if (path == '/audio/a.m3u8') {
+            req.response.write('#EXTM3U\n#EXTINF:4.0,\na0.m4s\n#EXT-X-ENDLIST\n');
+          } else if (path == '/video/v0.m4s') {
+            req.response.add(utf8.encode('VIDEO_TRACK_BYTES'));
+          } else if (path == '/audio/a0.m4s') {
+            req.response.add(utf8.encode('AUDIO_TRACK_BYTES'));
+          } else {
+            req.response.statusCode = HttpStatus.notFound;
+          }
+          await req.response.close();
+        });
+
+        final baseUrl = 'http://127.0.0.1:${server.port}';
+        final tempFilePath = p.join(tempDir.path, 'hls_audio.part');
+        final localFilePath = p.join(tempDir.path, 'hls_audio.mp4');
+
+        await HlsDashDownloader(concurrency: 2).download(
+          url: '$baseUrl/master.m3u8',
+          tempFilePath: tempFilePath,
+          localFilePath: localFilePath,
+          cancelToken: CancelToken(),
+          onProgress: (_) {},
+        );
+
+        expect(requested, contains('/video/v.m3u8'));
+        expect(requested, contains('/video/v0.m4s'));
+        expect(requested, contains('/audio/a.m3u8'));
+        expect(requested, contains('/audio/a0.m4s'));
+        expect(await File(localFilePath).exists(), isTrue);
+      },
+    );
   });
 }

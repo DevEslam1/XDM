@@ -318,6 +318,11 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
       _downloadProvider?.removeListener(_onDownloadProviderChanged);
       _downloadProvider = newProvider;
       _downloadProvider?.addListener(_onDownloadProviderChanged);
+      if (_downloadProvider?.browserUrlToLoad != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _onDownloadProviderChanged();
+        });
+      }
     }
 
     final zoomChanged = settings.pinchToZoom != _lastZoomEnabled;

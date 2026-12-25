@@ -878,6 +878,35 @@ class DownloadInterceptor {
     });
 
     final downloadProvider = resolveDownloadProvider();
+
+    // IDM-style "Refresh Download Address": when the user clicked the
+    // expired-link button on a paused/failed task, route the next intercepted
+    // download straight back into that task with fresh URL + cookies/headers.
+    final refreshingId = downloadProvider.refreshingTaskId;
+    if (refreshingId != null) {
+      final activeTab = resolveActiveTab();
+      final resolvedOriginUrl = downloadPageUrl ??
+          (activeTab != null && !activeTab.isHome && !activeTab.isIncognito
+              ? activeTab.url
+              : null);
+      final refreshedHeaders = await _buildRequestHeaders(
+        trimmedUrl,
+        referer: resolvedOriginUrl,
+        userAgent: userAgent,
+        tab: activeTab,
+      );
+      await downloadProvider.updateTaskUrlAndResume(
+        refreshingId,
+        trimmedUrl,
+        newAudioUrl: audioUrl,
+        customHeaders: refreshedHeaders.isEmpty ? null : refreshedHeaders,
+        downloadPageUrl: resolvedOriginUrl,
+      );
+      downloadProvider.cancelLinkRefresh();
+      downloadProvider.setActiveTabIndex(0);
+      return const InterceptDownloadResult(InterceptDownloadStatus.resumed);
+    }
+
     final existingTasks =
         downloadProvider.tasks.where((t) => t.url == trimmedUrl).toList();
     if (existingTasks.isNotEmpty) {

@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/app_theme.dart';
 import '../../../core/domain/download_data_status.dart';
@@ -2104,24 +2103,22 @@ class _FileCard extends StatelessWidget with HapticHelper {
                         foregroundColor:
                             isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
                       ),
-                      icon: const Icon(Icons.open_in_browser_rounded, size: 15),
+                      icon: const Icon(Icons.refresh_rounded, size: 15),
                       label: Text(
                         L10n.isRtl(context)
-                            ? 'فتح صفحة المصدر'
-                            : 'Open source page',
+                            ? 'تحديث رابط التحميل'
+                            : 'Refresh download link',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       onPressed: () {
-                        final uri = Uri.tryParse(task.downloadPageUrl!);
-                        if (uri != null &&
-                            (uri.scheme == 'http' || uri.scheme == 'https')) {
-                          unawaited(
-                            launchUrl(uri, mode: LaunchMode.externalApplication),
-                          );
-                        }
+                        context.read<DownloadProvider>().startLinkRefresh(
+                              taskId: task.id,
+                              fileName: task.fileName,
+                              pageUrl: task.downloadPageUrl!,
+                            );
                       },
                     ),
                   ),
@@ -2420,24 +2417,22 @@ class _MediaCard extends StatelessWidget with HapticHelper {
                         foregroundColor:
                             isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber,
                       ),
-                      icon: const Icon(Icons.open_in_browser_rounded, size: 15),
+                      icon: const Icon(Icons.refresh_rounded, size: 15),
                       label: Text(
                         L10n.isRtl(context)
-                            ? 'فتح صفحة المصدر'
-                            : 'Open source page',
+                            ? 'تحديث رابط التحميل'
+                            : 'Refresh download link',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       onPressed: () {
-                        final uri = Uri.tryParse(task.downloadPageUrl!);
-                        if (uri != null &&
-                            (uri.scheme == 'http' || uri.scheme == 'https')) {
-                          unawaited(
-                            launchUrl(uri, mode: LaunchMode.externalApplication),
-                          );
-                        }
+                        context.read<DownloadProvider>().startLinkRefresh(
+                              taskId: task.id,
+                              fileName: task.fileName,
+                              pageUrl: task.downloadPageUrl!,
+                            );
                       },
                     ),
                   ),

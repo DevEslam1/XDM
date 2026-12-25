@@ -244,4 +244,70 @@ seg1.m4s
       }
     });
   });
+
+  group('HLS separate audio (#EXT-X-MEDIA) & variant probing', () {
+    test('parseHlsMaster resolves default audio rendition for AUDIO group', () {
+      const master = '''
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-aac",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio/en.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-aac",NAME="Arabic",LANGUAGE="ar",DEFAULT=NO,AUTOSELECT=YES,URI="audio/ar.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=4800000,RESOLUTION=1920x1080,AUDIO="audio-aac"
+video/1080p.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720,AUDIO="audio-aac"
+video/720p.m3u8
+''';
+      final base = Uri.parse('https://cdn.example.com/hls/master.m3u8');
+      final parsed = HlsDashDownloader.parseHlsMaster(master, base);
+      expect(parsed.variants.length, 2);
+      expect(parsed.variants.first.height, 1080);
+      expect(parsed.variants.first.audioGroupId, 'audio-aac');
+      final audio = parsed.resolveAudioFor(parsed.variants.first);
+      expect(audio, isNotNull);
+      expect(audio!.uri.toString(), 'https://cdn.example.com/hls/audio/en.m3u8');
+      expect(audio.isDefault, isTrue);
+
+      final options = HlsDashDownloader.parseMasterVariants(master, base);
+      expect(options.length, 2);
+      expect(options.first.label, contains('1080p'));
+      expect(options.last.label, contains('720p'));
+    });
+
+    test('parseDashMpd handles SegmentTimeline with \$Time\$, r > 0, and r < 0', () {
+      const mpd = '''
+<?xml version="1.0"?>
+<MPD mediaPresentationDuration="PT14S">
+  <Period>
+    <AdaptationSet mimeType="video/mp4">
+      <SegmentTemplate timescale="1000" initialization="init-\$RepresentationID\$.mp4" media="chunk-\$RepresentationID\$-\$Time\$.m4s">
+        <SegmentTimeline>
+          <S t="0" d="4000" r="1"/>
+          <S d="3000" r="-1"/>
+        </SegmentTimeline>
+      </SegmentTemplate>
+      <Representation id="v1080" bandwidth="5000000" width="1920" height="1080"/>
+      <Representation id="v480" bandwidth="1200000" width="854" height="480"/>
+    </AdaptationSet>
+  </Period>
+</MPD>
+''';
+      final base = Uri.parse('https://cdn.example.com/dash/live.mpd');
+      final manifest = HlsDashDownloader.parseDashMpd(mpd, base);
+      expect(manifest.video?.id, 'v1080');
+      // t=0 (d=4000), t=4000 (d=4000), then r=-1 fills up to 14000ms: t=8000, t=11000
+      expect(
+        manifest.video?.segmentUris.map((u) => u.path).toList(),
+        [
+          '/dash/chunk-v1080-0.m4s',
+          '/dash/chunk-v1080-4000.m4s',
+          '/dash/chunk-v1080-8000.m4s',
+          '/dash/chunk-v1080-11000.m4s',
+        ],
+      );
+
+      final variants = HlsDashDownloader.parseDashVariants(mpd, base);
+      expect(variants.length, 2);
+      expect(variants.first.height, 1080);
+      expect(variants.last.height, 480);
+    });
+  });
 }

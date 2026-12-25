@@ -2490,8 +2490,13 @@ class DownloadProvider extends ChangeNotifier
           String p, List<Map<String, dynamic>>? f) =>
       (total: 0, files: f);
   @override
-  Future<void> updateTaskUrlAndResume(String id, String url,
-      {String? newAudioUrl}) async {
+  Future<void> updateTaskUrlAndResume(
+    String id,
+    String url, {
+    String? newAudioUrl,
+    Map<String, String>? customHeaders,
+    String? downloadPageUrl,
+  }) async {
     final cleanUrl = url.trim();
     if (_disposed || cleanUrl.isEmpty) return;
     final task = _findTask(id);
@@ -2587,6 +2592,8 @@ class DownloadProvider extends ChangeNotifier
     final updated = current.copyWith(
       url: cleanUrl,
       mergedAudioUrl: newAudioUrl ?? current.mergedAudioUrl,
+      downloadPageUrl: downloadPageUrl ?? current.downloadPageUrl,
+      customHeaders: customHeaders ?? current.customHeaders,
       downloadedBytes: durableState?.downloadedBytes ?? current.downloadedBytes,
       fileSize: (durableState != null && durableState.totalSize > 0)
           ? durableState.totalSize
@@ -2601,6 +2608,7 @@ class DownloadProvider extends ChangeNotifier
       clearFailureCategory: true,
       clearRecoveryHint: true,
       clearStatusMessage: true,
+      clearPauseReason: true,
       pausedByUser: false,
       isCancelled: false,
     );
@@ -2608,8 +2616,20 @@ class DownloadProvider extends ChangeNotifier
     await resumeTask(id);
   }
 
-  Future<void> updateTaskUrl(String id, String url, {String? newAudioUrl}) =>
-      updateTaskUrlAndResume(id, url, newAudioUrl: newAudioUrl);
+  Future<void> updateTaskUrl(
+    String id,
+    String url, {
+    String? newAudioUrl,
+    Map<String, String>? customHeaders,
+    String? downloadPageUrl,
+  }) =>
+      updateTaskUrlAndResume(
+        id,
+        url,
+        newAudioUrl: newAudioUrl,
+        customHeaders: customHeaders,
+        downloadPageUrl: downloadPageUrl,
+      );
   @override
   void updateTelemetryWidget() {
     // Debounce: coalesce bursts of state changes into one widget push; the
