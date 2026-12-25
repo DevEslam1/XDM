@@ -11,6 +11,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:synchronized/synchronized.dart';
 
+import '../../../core/services/engine/ssrf_guard.dart';
+import '../models/filter_subscription.dart';
 import 'filter_line_parser.dart';
 
 enum FilterType { ads, tracking }
@@ -649,11 +651,17 @@ class AdBlockFilterUpdater {
     _autoUpdateTimer = null;
   }
 
-  Future<bool> updateIfNeeded({bool force = false}) async {
+  Future<bool> updateIfNeeded({bool force = false}) =>
+      _updateIfNeededInternal(force: force, hasRetried: false);
+
+  Future<bool> _updateIfNeededInternal({
+    required bool force,
+    required bool hasRetried,
+  }) async {
     if (_inFlightUpdate != null) {
       final result = await _inFlightUpdate!.future;
-      if (result) return true;
-      return force ? await updateIfNeeded(force: true) : result;
+      if (result || !force || hasRetried) return result;
+      return _updateIfNeededInternal(force: true, hasRetried: true);
     }
     final completer = Completer<bool>();
     _inFlightUpdate = completer;
@@ -698,21 +706,61 @@ class AdBlockFilterUpdater {
     'Connection': 'keep-alive',
   };
 
-  /// Downloads [url] atomically via a `.tmp` file using [HttpClient].
-  /// Enforces connection, header, stream-body timeouts and a 25 MB size ceiling.
-  Future<bool> _httpDownload(String url, String destPath) async {
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 20);
-    client.idleTimeout = const Duration(seconds: 15);
+  /// Downloads [url] atomically via a `.tmp` file using an SSRF-pinned [HttpClient].
+  /// Validates every redirect hop (up to 5) with [SsrfGuard] and enforces
+  /// HTTPS-only, public-IP-only, timeouts, and [maxBytes] size ceiling.
+  Future<bool> _httpDownload(
+    String url,
+    String destPath, {
+    int maxBytes = _maxDownloadBytes,
+    int minBytes = 1024,
+  }) async {
     final tmpFile = File('$destPath.tmp');
+    HttpClient? activeClient;
     try {
-      final uri = Uri.parse(url);
-      final request =
-          await client.getUrl(uri).timeout(const Duration(seconds: 20));
-      _kDownloadHeaders.forEach(request.headers.set);
-      final response =
-          await request.close().timeout(const Duration(seconds: 45));
+      var currentUri = Uri.parse(url);
+      HttpClientResponse? response;
 
+      for (var hop = 0; hop <= 5; hop++) {
+        SsrfGuard.validate(currentUri, httpsOnly: true, allowPrivate: false);
+        activeClient?.close(force: true);
+        activeClient = SsrfGuard.createPinnedHttpClient(
+          httpsOnly: true,
+          allowPrivate: false,
+        );
+        activeClient.connectionTimeout = const Duration(seconds: 20);
+        activeClient.idleTimeout = const Duration(seconds: 15);
+
+        final request = await activeClient
+            .getUrl(currentUri)
+            .timeout(const Duration(seconds: 20));
+        request.followRedirects = false;
+        _kDownloadHeaders.forEach(request.headers.set);
+        final res =
+            await request.close().timeout(const Duration(seconds: 45));
+
+        if (res.statusCode == 301 ||
+            res.statusCode == 302 ||
+            res.statusCode == 303 ||
+            res.statusCode == 307 ||
+            res.statusCode == 308) {
+          final loc = res.headers.value(HttpHeaders.locationHeader);
+          await res.drain<void>().timeout(
+                const Duration(seconds: 5),
+                onTimeout: () {},
+              );
+          if (loc == null || loc.trim().isEmpty || hop == 5) {
+            _log.warning('_httpDownload: invalid or excessive redirect for $url');
+            return false;
+          }
+          currentUri = currentUri.resolve(loc.trim());
+          continue;
+        }
+        response = res;
+        break;
+      }
+
+      if (response == null) return false;
       if (response.statusCode < 200 || response.statusCode >= 300) {
         _log.warning(
           '_httpDownload: server returned ${response.statusCode} for $url',
@@ -733,9 +781,9 @@ class AdBlockFilterUpdater {
         await for (final chunk
             in response.timeout(const Duration(seconds: 60))) {
           totalBytes += chunk.length;
-          if (totalBytes > _maxDownloadBytes) {
+          if (totalBytes > maxBytes) {
             throw StateError(
-              'Filter download exceeded max size ($_maxDownloadBytes bytes) for $url',
+              'Filter download exceeded max size ($maxBytes bytes) for $url',
             );
           }
           sink.add(chunk);
@@ -749,16 +797,14 @@ class AdBlockFilterUpdater {
         rethrow;
       }
 
-      // Reject suspiciously small responses (< 1 KB → probably an error page)
       final size = await tmpFile.length();
-      if (size < 1024) {
+      if (size < minBytes) {
         _log.warning(
             '_httpDownload: response too small ($size bytes) for $url');
         if (await tmpFile.exists()) await tmpFile.delete();
         return false;
       }
 
-      // Atomic move from .tmp to final path (Windows requires removing existing target first).
       final targetFile = File(destPath);
       if (await targetFile.exists()) {
         await targetFile.delete();
@@ -772,7 +818,7 @@ class AdBlockFilterUpdater {
       } catch (_) {}
       return false;
     } finally {
-      client.close(force: true);
+      activeClient?.close(force: true);
     }
   }
 
@@ -857,7 +903,12 @@ class AdBlockFilterUpdater {
               parsed.siteCosmeticRules.length +
               parsed.scriptletRules.length +
               parsed.siteScriptletRules.length +
-              parsed.urlPatterns.length;
+              parsed.urlPatterns.length +
+              parsed.domainScopedBlocks.length +
+              parsed.domainScopedExceptions.length +
+              parsed.elemhideExemptDomains.length +
+              parsed.cosmeticExceptions.length +
+              parsed.scriptletExceptions.length;
           if (totalParsedRules == 0) {
             _log.warning(
                 'Filter ${source.name}: rejected because 0 valid rules were parsed');
@@ -912,6 +963,19 @@ class AdBlockFilterUpdater {
         combinedTracking.addAll(blocked);
         combinedTrackingExceptions.addAll(excepted);
       }
+    }
+
+    // Also merge enabled user custom filter list subscriptions.
+    final customSubs = await loadCustomSubscriptions();
+    for (final sub in customSubs) {
+      if (!sub.enabled) continue;
+      final blocked =
+          prefs.getStringList('adblock_domains_blocked_custom_${sub.id}') ?? [];
+      final excepted =
+          prefs.getStringList('adblock_domains_excepted_custom_${sub.id}') ??
+              [];
+      combinedAds.addAll(blocked);
+      combinedAdsExceptions.addAll(excepted);
     }
 
     _downloadedDomains = combinedAds
@@ -1426,5 +1490,284 @@ class AdBlockFilterUpdater {
       }
     }
     return htmlOrJsonErrors == 0;
+  }
+
+
+  // ── Feature 6: Custom Filter List Subscriptions ───────────────────────────
+
+  static const String _customSubscriptionsKey =
+      'adblock_custom_subscriptions_v1';
+  static const int maxCustomSubscriptions = 20;
+  static const int maxCustomFilterBytes = 10 * 1024 * 1024; // 10 MB
+
+  /// Validates a custom subscription URL (HTTPS-only, public host, SSRF-safe).
+  static String? validateSubscriptionUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return 'URL cannot be empty';
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      return 'Invalid URL format';
+    }
+    if (uri.scheme.toLowerCase() != 'https') {
+      return 'Only HTTPS filter list URLs are allowed';
+    }
+    final hostLower = uri.host.toLowerCase();
+    if (hostLower == 'localhost' ||
+        hostLower.endsWith('.localhost') ||
+        hostLower.endsWith('.local') ||
+        hostLower.endsWith('.internal')) {
+      return 'Blocked unsafe or private network URL';
+    }
+    final ip = InternetAddress.tryParse(hostLower);
+    if (ip != null) {
+      if (ip.isLoopback || ip.isLinkLocal || ip.isMulticast) {
+        return 'Blocked unsafe or private network URL';
+      }
+      final raw = ip.rawAddress;
+      if (ip.type == InternetAddressType.IPv4 && raw.length == 4) {
+        final a = raw[0];
+        final b = raw[1];
+        final isPrivate = a == 0 ||
+            a == 10 ||
+            a == 127 ||
+            (a == 169 && b == 254) ||
+            (a == 172 && b >= 16 && b <= 31) ||
+            (a == 192 && b == 168) ||
+            (a == 100 && b >= 64 && b <= 127);
+        if (isPrivate) {
+          return 'Blocked unsafe or private network URL';
+        }
+      } else if (ip.type == InternetAddressType.IPv6 && raw.length == 16) {
+        final isUniqueLocal = (raw[0] & 0xfe) == 0xfc;
+        final isLinkLocalV6 = raw[0] == 0xfe && (raw[1] & 0xc0) == 0x80;
+        final isUnspecified = raw.every((byte) => byte == 0);
+        if (isUniqueLocal || isLinkLocalV6 || isUnspecified) {
+          return 'Blocked unsafe or private network URL';
+        }
+      }
+    }
+    try {
+      SsrfGuard.validate(uri, httpsOnly: true, allowPrivate: false);
+    } catch (e) {
+      return 'Blocked unsafe or private network URL';
+    }
+    return null;
+  }
+
+  Future<List<FilterSubscription>> loadCustomSubscriptions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_customSubscriptionsKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(FilterSubscription.fromJson)
+          .where((s) => s.id.isNotEmpty && s.url.isNotEmpty)
+          .toList();
+    } catch (e) {
+      _log.warning('Failed to decode custom filter subscriptions', e);
+      return [];
+    }
+  }
+
+  Future<void> _saveCustomSubscriptions(List<FilterSubscription> list) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _customSubscriptionsKey,
+      jsonEncode(list.map((s) => s.toJson()).toList()),
+    );
+  }
+
+  Future<({bool ok, String? error, FilterSubscription? subscription})>
+      addCustomSubscription({
+    required String name,
+    required String url,
+  }) async {
+    final validationErr = validateSubscriptionUrl(url);
+    if (validationErr != null) {
+      return (ok: false, error: validationErr, subscription: null);
+    }
+    final cleanUrl = url.trim();
+    final cleanName =
+        name.trim().isNotEmpty ? name.trim() : (Uri.tryParse(cleanUrl)?.host ?? 'Custom');
+
+    final existing = await loadCustomSubscriptions();
+    if (existing.length >= maxCustomSubscriptions) {
+      return (
+        ok: false,
+        error: 'Maximum of $maxCustomSubscriptions custom lists reached',
+        subscription: null,
+      );
+    }
+    if (existing.any((s) => s.url.toLowerCase() == cleanUrl.toLowerCase())) {
+      return (
+        ok: false,
+        error: 'This filter list is already subscribed',
+        subscription: null,
+      );
+    }
+
+    final sub = FilterSubscription(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      name: cleanName,
+      url: cleanUrl,
+      enabled: true,
+    );
+    existing.add(sub);
+    await _saveCustomSubscriptions(existing);
+    return (ok: true, error: null, subscription: sub);
+  }
+
+  Future<void> toggleCustomSubscription(String id, bool enabled) async {
+    final list = await loadCustomSubscriptions();
+    final idx = list.indexWhere((s) => s.id == id);
+    if (idx == -1) return;
+    list[idx] = list[idx].copyWith(enabled: enabled);
+    await _saveCustomSubscriptions(list);
+    await _rebuildLiveDomainsWithCustom();
+  }
+
+  Future<void> removeCustomSubscription(String id) async {
+    final list = await loadCustomSubscriptions();
+    list.removeWhere((s) => s.id == id);
+    await _saveCustomSubscriptions(list);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('adblock_domains_blocked_custom_$id');
+    await prefs.remove('adblock_domains_excepted_custom_$id');
+    await _rebuildLiveDomainsWithCustom();
+  }
+
+  Future<FilterSubscription> refreshCustomSubscription(String id) async {
+    final list = await loadCustomSubscriptions();
+    final idx = list.indexWhere((s) => s.id == id);
+    if (idx == -1) {
+      return const FilterSubscription(
+        id: '',
+        name: '',
+        url: '',
+        lastError: 'Subscription not found',
+      );
+    }
+    final sub = list[idx];
+    final validationErr = validateSubscriptionUrl(sub.url);
+    if (validationErr != null) {
+      final failed = sub.copyWith(lastError: validationErr);
+      list[idx] = failed;
+      await _saveCustomSubscriptions(list);
+      return failed;
+    }
+
+    final tempDir = await getTemporaryDirectory();
+    final destPath = p.join(tempDir.path, 'adblock_custom_${sub.id}.txt');
+    final file = File(destPath);
+    try {
+      final ok = await _httpDownload(
+        sub.url,
+        destPath,
+        maxBytes: maxCustomFilterBytes,
+        minBytes: 16,
+      );
+      if (!ok || !await file.exists()) {
+        final failed = sub.copyWith(lastError: 'Download failed');
+        list[idx] = failed;
+        await _saveCustomSubscriptions(list);
+        return failed;
+      }
+
+      final lines = await file.readAsLines();
+      if (!_isValidFilterSyntax(lines)) {
+        final failed = sub.copyWith(lastError: 'Invalid filter list syntax');
+        list[idx] = failed;
+        await _saveCustomSubscriptions(list);
+        return failed;
+      }
+
+      final parsed = await compute(
+        _parseFilterLinesIsolate,
+        (lines: lines, type: FilterType.ads),
+      );
+      final totalRules = parsed.blocked.length +
+          parsed.excepted.length +
+          parsed.cosmeticRules.length +
+          parsed.siteCosmeticRules.length +
+          parsed.scriptletRules.length +
+          parsed.siteScriptletRules.length +
+          parsed.urlPatterns.length +
+          parsed.domainScopedBlocks.length +
+          parsed.domainScopedExceptions.length +
+          parsed.elemhideExemptDomains.length +
+          parsed.cosmeticExceptions.length +
+          parsed.scriptletExceptions.length;
+
+      if (totalRules == 0) {
+        final failed = sub.copyWith(lastError: 'No valid filter rules found');
+        list[idx] = failed;
+        await _saveCustomSubscriptions(list);
+        return failed;
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        'adblock_domains_blocked_custom_${sub.id}',
+        parsed.blocked.toList(),
+      );
+      await prefs.setStringList(
+        'adblock_domains_excepted_custom_${sub.id}',
+        parsed.excepted.toList(),
+      );
+
+      final updated = sub.copyWith(
+        lastUpdatedMs: DateTime.now().millisecondsSinceEpoch,
+        ruleCount: totalRules,
+        clearError: true,
+      );
+      list[idx] = updated;
+      await _saveCustomSubscriptions(list);
+      await _rebuildLiveDomainsWithCustom();
+      return updated;
+    } catch (e) {
+      final failed = sub.copyWith(lastError: e.toString());
+      list[idx] = failed;
+      await _saveCustomSubscriptions(list);
+      return failed;
+    } finally {
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _rebuildLiveDomainsWithCustom() async {
+    final prefs = await SharedPreferences.getInstance();
+    final combinedAds = <String>{};
+    final combinedAdsExceptions = <String>{};
+    for (final source in _sources) {
+      if (source.type != FilterType.ads) continue;
+      combinedAds.addAll(
+          prefs.getStringList('adblock_domains_blocked_${source.name}') ?? []);
+      combinedAdsExceptions.addAll(
+          prefs.getStringList('adblock_domains_excepted_${source.name}') ?? []);
+    }
+    final customSubs = await loadCustomSubscriptions();
+    for (final sub in customSubs) {
+      if (!sub.enabled) continue;
+      combinedAds.addAll(
+          prefs.getStringList('adblock_domains_blocked_custom_${sub.id}') ??
+              []);
+      combinedAdsExceptions.addAll(
+          prefs.getStringList('adblock_domains_excepted_custom_${sub.id}') ??
+              []);
+    }
+    if (combinedAds.isNotEmpty) {
+      _downloadedDomains = combinedAds.difference(combinedAdsExceptions);
+      _downloadedExceptions =
+          _downloadedExceptions.union(combinedAdsExceptions);
+      _invalidateAllowListCaches();
+      await prefs.setStringList(
+        '${_domainsKey}_ads',
+        _downloadedDomains.take(_maxDomains).toList(),
+      );
+    }
   }
 }

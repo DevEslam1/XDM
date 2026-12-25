@@ -9,6 +9,7 @@ import '../../../shared/widgets/section_header.dart';
 import '../../settings/provider/settings_provider.dart';
 import '../services/ad_blocker_service.dart';
 import '../services/search_engine_config.dart';
+import 'custom_filter_lists_screen.dart';
 import 'script_manager_screen.dart';
 
 /// Browser settings screen with search-engine picker, media sniffer toggle,
@@ -701,6 +702,47 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                       context,
                       MaterialPageRoute(
                         builder: (_) => const ScriptManagerScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              _divider(isDark),
+              Material(
+                type: MaterialType.transparency,
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  leading: _SettingIconBadge(
+                    icon: Icons.shield_outlined,
+                    color: accent,
+                    isDark: isDark,
+                  ),
+                  title: Text(
+                    isRtl ? 'قوائم حظر الإعلانات المخصصة' : 'Custom Filter Lists',
+                    style: TextStyle(
+                      color: textClr,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                  subtitle: Text(
+                    isRtl
+                        ? 'إضافة قوائم مثل EasyList العربية أو AdGuard Annoyances'
+                        : 'Subscribe to EasyList Arabic, AdGuard Annoyances & custom lists',
+                    style: TextStyle(color: subtitleClr, fontSize: 12),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: subtitleClr,
+                  ),
+                  onTap: () {
+                    HapticHelper.triggerHaptic(settings);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const CustomFilterListsScreen(),
                       ),
                     );
                   },
