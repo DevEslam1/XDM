@@ -43,6 +43,10 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   final Set<String> _sessionAllowedSslHosts = {};
   final Map<String, Future<bool>> _pendingSslPrompts = {};
+  final Map<String, HttpAuthCredentials> _sessionHttpAuthCache = {};
+  final Map<String, Future<HttpAuthCredentials?>> _pendingHttpAuthPrompts = {};
+  final Map<String, int> _httpAuthAttempts = {};
+  final BlobDownloadBridge _blobDownloadBridge = BlobDownloadBridge();
 
   final Map<String, Timer> _backForwardResetTimers = {};
 
@@ -102,6 +106,7 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
     _stallCheckTimers.clear();
     _sharedHttpClient?.close(force: true);
     _sharedHttpClient = null;
+    unawaited(_blobDownloadBridge.dispose());
   }
 
   List<BrowserTab> get _tabs => _tabManager.tabs;
@@ -434,6 +439,11 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
   Future<void> _exitFullscreenVideo({bool exitDomFullscreen = false});
 
   Future<bool> _promptSslTrust(String host, String errorSummary);
+
+  Future<HttpAuthResponse> _promptHttpAuth(
+    BrowserTab tab,
+    URLAuthenticationChallenge challenge,
+  );
 
   Future<PermissionResponse> _handleWebPermissionRequest(
     BrowserTab tab,

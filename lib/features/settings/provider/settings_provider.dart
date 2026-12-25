@@ -144,6 +144,9 @@ class SettingsProvider extends ChangeNotifier
   static const _maxTabsKey = 'maxTabs';
   static const _historyMaxEntriesKey = 'historyMaxEntries';
   static const _forceDarkModeKey = 'forceDarkMode';
+  static const _askBeforeDownloadingKey = 'askBeforeDownloading';
+  static const _bottomAddressBarKey = 'bottomAddressBar';
+  static const _autoHideToolbarKey = 'autoHideToolbar';
   static const _blockImagesKey = 'blockImages';
   static const _openLinksInAppKey = 'openLinksInApp';
   static const _translateTargetLangKey = 'translateTargetLang';
@@ -527,6 +530,9 @@ class SettingsProvider extends ChangeNotifier
   bool pinchToZoom = true;
   bool saveBrowserHistory = true;
   bool forceDarkMode = false;
+  bool askBeforeDownloading = false;
+  bool bottomAddressBar = false;
+  bool autoHideToolbar = true;
   bool blockImages = false;
   bool openLinksInApp = false;
   String translateTargetLang = 'en';
@@ -758,6 +764,12 @@ class SettingsProvider extends ChangeNotifier
       saveBrowserHistory =
           _prefs.getBool(_saveBrowserHistoryKey) ?? saveBrowserHistory;
       forceDarkMode = _prefs.getBool(_forceDarkModeKey) ?? forceDarkMode;
+      askBeforeDownloading =
+          _prefs.getBool(_askBeforeDownloadingKey) ?? askBeforeDownloading;
+      bottomAddressBar =
+          _prefs.getBool(_bottomAddressBarKey) ?? bottomAddressBar;
+      autoHideToolbar =
+          _prefs.getBool(_autoHideToolbarKey) ?? autoHideToolbar;
       blockImages = _prefs.getBool(_blockImagesKey) ?? blockImages;
       openLinksInApp = _prefs.getBool(_openLinksInAppKey) ?? openLinksInApp;
       final rawTranslateLang =
@@ -1259,6 +1271,24 @@ class SettingsProvider extends ChangeNotifier
     notifyListeners();
   }
 
+  Future<void> setAskBeforeDownloading(bool value) async {
+    askBeforeDownloading = value;
+    await _prefs.setBool(_askBeforeDownloadingKey, value);
+    notifyListeners();
+  }
+
+  Future<void> setBottomAddressBar(bool value) async {
+    bottomAddressBar = value;
+    await _prefs.setBool(_bottomAddressBarKey, value);
+    notifyListeners();
+  }
+
+  Future<void> setAutoHideToolbar(bool value) async {
+    autoHideToolbar = value;
+    await _prefs.setBool(_autoHideToolbarKey, value);
+    notifyListeners();
+  }
+
   Future<void> setBlockImages(bool value) async {
     blockImages = value;
     await _prefs.setBool(_blockImagesKey, value);
@@ -1451,6 +1481,9 @@ class SettingsProvider extends ChangeNotifier
       _developerModeKey,
       _antiFingerprintingKey,
       _forceDarkModeKey,
+      _askBeforeDownloadingKey,
+      _bottomAddressBarKey,
+      _autoHideToolbarKey,
       _blockImagesKey,
       _openLinksInAppKey,
       _translateTargetLangKey,
@@ -1555,6 +1588,9 @@ class SettingsProvider extends ChangeNotifier
     pinchToZoom = true;
     saveBrowserHistory = true;
     forceDarkMode = false;
+    askBeforeDownloading = false;
+    bottomAddressBar = false;
+    autoHideToolbar = true;
     blockImages = false;
     openLinksInApp = false;
     translateTargetLang = 'en';
@@ -1662,6 +1698,9 @@ class SettingsProvider extends ChangeNotifier
     await _prefs.setBool(_pinchToZoomKey, pinchToZoom);
     await _prefs.setBool(_saveBrowserHistoryKey, saveBrowserHistory);
     await _prefs.setBool(_forceDarkModeKey, forceDarkMode);
+    await _prefs.setBool(_askBeforeDownloadingKey, askBeforeDownloading);
+    await _prefs.setBool(_bottomAddressBarKey, bottomAddressBar);
+    await _prefs.setBool(_autoHideToolbarKey, autoHideToolbar);
     await _prefs.setBool(_blockImagesKey, blockImages);
     await _prefs.setBool(_openLinksInAppKey, openLinksInApp);
     await _prefs.setString(_translateTargetLangKey, translateTargetLang);

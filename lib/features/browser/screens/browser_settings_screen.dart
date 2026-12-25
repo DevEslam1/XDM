@@ -308,6 +308,24 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
               _divider(isDark),
               _buildSettingsSwitch(
                 context: context,
+                icon: Icons.download_for_offline_outlined,
+                title: isRtl ? 'تأكيد قبل التحميل' : 'Ask Before Downloading',
+                subtitle: isRtl
+                    ? 'عرض نافذة لتعديل اسم الملف والتصنيف قبل بدء التحميل'
+                    : 'Show filename & category confirmation sheet before downloading',
+                value: settings.askBeforeDownloading,
+                accent: accent,
+                textClr: textClr,
+                subtitleClr: subtitleClr,
+                isDark: isDark,
+                onChanged: (val) {
+                  HapticHelper.triggerHaptic(settings);
+                  settings.setAskBeforeDownloading(val);
+                },
+              ),
+              _divider(isDark),
+              _buildSettingsSwitch(
+                context: context,
                 icon: Icons.history_toggle_off_rounded,
                 title: isRtl ? 'حفظ السجل' : 'Save Browsing History',
                 subtitle: isRtl
@@ -540,6 +558,44 @@ class _BrowserSettingsScreenState extends State<BrowserSettingsScreen>
                 onChanged: (val) {
                   HapticHelper.triggerHaptic(settings);
                   settings.setForceDarkMode(val);
+                },
+              ),
+              _divider(isDark),
+              _buildSettingsSwitch(
+                context: context,
+                icon: Icons.vertical_align_bottom_rounded,
+                title: isRtl ? 'شريط العنوان في الأسفل' : 'Bottom Address Bar',
+                subtitle: isRtl
+                    ? 'نقل شريط العنوان للأسفل لتسهيل الاستخدام بيد واحدة'
+                    : 'Move the address bar to the bottom for one-handed reach',
+                value: settings.bottomAddressBar,
+                accent: accent,
+                textClr: textClr,
+                subtitleClr: subtitleClr,
+                isDark: isDark,
+                onChanged: (val) {
+                  HapticHelper.triggerHaptic(settings);
+                  settings.setBottomAddressBar(val);
+                },
+              ),
+              _divider(isDark),
+              _buildSettingsSwitch(
+                context: context,
+                icon: Icons.unfold_less_rounded,
+                title: isRtl
+                    ? 'إخفاء الشريط تلقائياً عند التمرير'
+                    : 'Auto-Hide Toolbar on Scroll',
+                subtitle: isRtl
+                    ? 'إخفاء شريط المتصفح عند التمرير للأسفل لإظهار محتوى أكبر'
+                    : 'Hide browser toolbar while scrolling down for more screen space',
+                value: settings.autoHideToolbar,
+                accent: accent,
+                textClr: textClr,
+                subtitleClr: subtitleClr,
+                isDark: isDark,
+                onChanged: (val) {
+                  HapticHelper.triggerHaptic(settings);
+                  settings.setAutoHideToolbar(val);
                 },
               ),
               _divider(isDark),

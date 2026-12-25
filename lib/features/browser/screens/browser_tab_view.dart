@@ -190,6 +190,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           ? FingerprintManager.desktopUserAgent
                           : FingerprintManager.mobileUserAgent,
                     ),
+                    onReceivedHttpAuthRequest: (controller, challenge) =>
+                        widget.state._promptHttpAuth(parentTab, challenge),
                     onCloseWindow: (_) {
                       if (dialogContext.mounted) {
                         Navigator.of(dialogContext).maybePop();
@@ -501,6 +503,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                         onExitFullscreen: (controller) {
                           widget.state._exitFullscreenVideo();
                         },
+                        onReceivedHttpAuthRequest: (controller, challenge) =>
+                            widget.state._promptHttpAuth(tab, challenge),
                         onReceivedServerTrustAuthRequest:
                             (controller, challenge) async {
                           if (!mounted || tab.isDisposed) {
@@ -808,6 +812,116 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             );
                             return;
                           }
+                          final currentSettings =
+                              context.read<SettingsProvider>();
+                          final isDark = currentSettings.isDarkMode;
+
+                          // Feature 1: Support blob: and data: URI downloads
+                          if (BlobDownloadBridge.isBlobOrDataUrl(url)) {
+                            widget.state._log.info(
+                                '[Browser] Handling blob/data download: ${url.length > 64 ? url.substring(0, 64) : url}');
+                            final downloadProvider =
+                                context.read<DownloadProvider>();
+                            final targetDir = await downloadProvider
+                                .resolveEffectiveDownloadDirectory();
+                            var suggestedName =
+                                downloadStartRequest.suggestedFilename ??
+                                    widget.state._interceptor
+                                        .parseFilenameFromContentDispositionString(
+                                            downloadStartRequest
+                                                    .contentDisposition ??
+                                                '');
+                            String? chosenCategory;
+                            if (currentSettings.askBeforeDownloading &&
+                                context.mounted) {
+                              final initialName =
+                                  BlobDownloadBridge.resolveFileName(
+                                suggestedName: suggestedName,
+                                mimeType: downloadStartRequest.mimeType,
+                              );
+                              final confirm = await DownloadConfirmSheet.show(
+                                context,
+                                url: tab.url.isNotEmpty ? tab.url : url,
+                                initialFileName: initialName,
+                                initialCategory: resolveCategorySmart(
+                                  url: url,
+                                  fileName: initialName,
+                                ),
+                                contentLength:
+                                    downloadStartRequest.contentLength,
+                                defaultSavePath: targetDir,
+                                isDarkMode: isDark,
+                              );
+                              if (confirm == null) return;
+                              suggestedName = confirm.fileName;
+                              chosenCategory = confirm.category;
+                            }
+                            if (!tab.isDisposed) tab.isDownloading = true;
+                            late final BlobDownloadResult blobResult;
+                            try {
+                              if (url.trimLeft().toLowerCase().startsWith('data:')) {
+                                blobResult = await widget.state
+                                    ._blobDownloadBridge
+                                    .saveDataUri(
+                                  dataUri: url,
+                                  targetDirectory: targetDir,
+                                  suggestedName: suggestedName,
+                                  fallbackMimeType:
+                                      downloadStartRequest.mimeType,
+                                );
+                              } else {
+                                final prepared = await widget.state
+                                    ._blobDownloadBridge
+                                    .prepareBlobTransfer(
+                                  targetDirectory: targetDir,
+                                  suggestedName: suggestedName,
+                                  mimeType: downloadStartRequest.mimeType,
+                                );
+                                await controller.evaluateJavascript(
+                                  source:
+                                      BlobDownloadBridge.buildFetchBlobScript(
+                                    transferId: prepared.transferId,
+                                    blobUrl: url,
+                                  ),
+                                );
+                                blobResult = await prepared.future;
+                              }
+                            } finally {
+                              if (!tab.isDisposed) tab.isDownloading = false;
+                            }
+                            if (blobResult.success &&
+                                blobResult.filePath != null) {
+                              await downloadProvider.registerCompletedLocalFile(
+                                filePath: blobResult.filePath!,
+                                fileName: blobResult.fileName ?? 'download',
+                                byteCount: blobResult.byteCount,
+                                url: tab.url.isNotEmpty ? tab.url : url,
+                                category: chosenCategory,
+                                downloadPageUrl: tab.isHome ? null : tab.url,
+                              );
+                              if (context.mounted) {
+                                ThemedSnackbar.show(
+                                  context,
+                                  message:
+                                      'Download completed: ${blobResult.fileName}',
+                                  icon: Icons.download_done_rounded,
+                                  color: AppTheme.neonGreen,
+                                  isDarkMode: isDark,
+                                );
+                              }
+                            } else if (context.mounted) {
+                              ThemedSnackbar.show(
+                                context,
+                                message: blobResult.errorMessage ??
+                                    'Blob download failed',
+                                icon: Icons.error_outline_rounded,
+                                color: AppTheme.neonRed,
+                                isDarkMode: isDark,
+                              );
+                            }
+                            return;
+                          }
+
                           if (!DownloadInterceptor.isSupportedDownloadScheme(
                               url)) {
                             widget.state._log.warning(
@@ -816,18 +930,55 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                           }
                           widget.state._log
                               .info('[Browser] onDownloadStartRequest: $url');
+
+                          // Feature 2: Optional Pre-Download Confirmation Sheet
+                          String? confirmedName =
+                              downloadStartRequest.suggestedFilename;
+                          String? confirmedCategory;
+                          String? confirmedSavePath;
+                          if (currentSettings.askBeforeDownloading &&
+                              context.mounted) {
+                            final initialName = (confirmedName != null &&
+                                    confirmedName.trim().isNotEmpty)
+                                ? confirmedName.trim()
+                                : (widget.state._interceptor
+                                        .parseFilenameFromContentDispositionString(
+                                            downloadStartRequest
+                                                    .contentDisposition ??
+                                                '') ??
+                                    fileNameFromUrl(url));
+                            final initialCat = resolveCategorySmart(
+                              url: url,
+                              fileName: initialName,
+                            );
+                            final confirm = await DownloadConfirmSheet.show(
+                              context,
+                              url: url,
+                              initialFileName: initialName,
+                              initialCategory: initialCat,
+                              contentLength:
+                                  downloadStartRequest.contentLength,
+                              defaultSavePath:
+                                  currentSettings.customDownloadPath,
+                              isDarkMode: isDark,
+                            );
+                            if (confirm == null) {
+                              return;
+                            }
+                            confirmedName = confirm.fileName;
+                            confirmedCategory = confirm.category;
+                            confirmedSavePath = confirm.savePath;
+                          }
+
                           if (!tab.isDisposed) {
                             tab.isDownloading = true;
                           }
-                          final isDark =
-                              context.read<SettingsProvider>().isDarkMode;
                           late final InterceptDownloadResult result;
                           try {
                             result = await widget.state._interceptor
                                 .startDirectDownload(
                               url,
-                              suggestedName:
-                                  downloadStartRequest.suggestedFilename,
+                              suggestedName: confirmedName,
                               downloadPageUrl:
                                   tab.isHome ? null : tab.url,
                               userAgent: downloadStartRequest.userAgent,
@@ -835,6 +986,8 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                               contentLength: downloadStartRequest.contentLength,
                               contentDisposition:
                                   downloadStartRequest.contentDisposition,
+                              categoryOverride: confirmedCategory,
+                              savePathOverride: confirmedSavePath,
                             );
                             if (result.status ==
                                     InterceptDownloadStatus.queued ||

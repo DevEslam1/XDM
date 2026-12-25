@@ -268,6 +268,18 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
         }
       },
     );
+
+    // Feature 1: Chunked blob: URI download bridge
+    controller.addJavaScriptHandler(
+      handlerName: BlobDownloadBridge.jsHandlerName,
+      callback: (args) {
+        if (!mounted || tab.isDisposed) return;
+        final msg = args.isNotEmpty ? args.first.toString() : '';
+        if (msg.isNotEmpty) {
+          unawaited(_blobDownloadBridge.handleJsMessage(msg));
+        }
+      },
+    );
   }
 
   Future<void> _handleAutofillMessage(BrowserTab tab, String message) async {
@@ -775,6 +787,98 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       await SystemChrome.setPreferredOrientations(const []);
     } catch (e) {
       _log.fine('[Browser] Failed to restore system UI after fullscreen: $e');
+    }
+  }
+
+  @override
+  Future<HttpAuthResponse> _promptHttpAuth(
+    BrowserTab tab,
+    URLAuthenticationChallenge challenge,
+  ) async {
+    if (!mounted || tab.isDisposed) {
+      return HttpAuthResponse(action: HttpAuthResponseAction.CANCEL);
+    }
+    final space = challenge.protectionSpace;
+    final host = space.host.trim().toLowerCase();
+    final port = space.port;
+    final realm = (space.realm ?? '').trim();
+    final key = '$host:${port ?? 0}:$realm';
+    final isIncognito = tab.isIncognito || _settings.incognitoEnabled;
+    final prevFailures = challenge is HttpAuthenticationChallenge
+        ? challenge.previousFailureCount
+        : (_httpAuthAttempts[key] ?? 0);
+
+    if (prevFailures > 0) {
+      _sessionHttpAuthCache.remove(key);
+    }
+
+    final attempts = _httpAuthAttempts[key] ?? 0;
+    if (prevFailures >= 3 || attempts >= 3) {
+      _httpAuthAttempts.remove(key);
+      return HttpAuthResponse(action: HttpAuthResponseAction.CANCEL);
+    }
+
+    if (!isIncognito && prevFailures == 0) {
+      final cached = _sessionHttpAuthCache[key];
+      if (cached != null) {
+        return HttpAuthResponse(
+          username: cached.username,
+          password: cached.password,
+          action: HttpAuthResponseAction.PROCEED,
+          permanentPersistence: false,
+        );
+      }
+    }
+
+    if (_pendingHttpAuthPrompts.containsKey(key)) {
+      final creds = await _pendingHttpAuthPrompts[key];
+      if (creds == null) {
+        return HttpAuthResponse(action: HttpAuthResponseAction.CANCEL);
+      }
+      return HttpAuthResponse(
+        username: creds.username,
+        password: creds.password,
+        action: HttpAuthResponseAction.PROCEED,
+        permanentPersistence: false,
+      );
+    }
+
+    final completer = Completer<HttpAuthCredentials?>();
+    _pendingHttpAuthPrompts[key] = completer.future;
+
+    try {
+      final creds = await HttpAuthDialog.show(
+        context,
+        host: host.isNotEmpty ? host : tab.host,
+        realm: realm.isNotEmpty ? realm : null,
+        port: port,
+        isIncognito: isIncognito,
+        isDarkMode: _settings.isDarkMode,
+        previousFailureCount: prevFailures,
+      );
+      if (creds != null) {
+        _httpAuthAttempts[key] = attempts + 1;
+        if (!isIncognito && creds.rememberForSession) {
+          _sessionHttpAuthCache[key] = creds;
+        }
+      } else {
+        _httpAuthAttempts.remove(key);
+      }
+      if (!completer.isCompleted) completer.complete(creds);
+      if (creds == null) {
+        return HttpAuthResponse(action: HttpAuthResponseAction.CANCEL);
+      }
+      return HttpAuthResponse(
+        username: creds.username,
+        password: creds.password,
+        action: HttpAuthResponseAction.PROCEED,
+        permanentPersistence: false,
+      );
+    } catch (_) {
+      if (!completer.isCompleted) completer.complete(null);
+      return HttpAuthResponse(action: HttpAuthResponseAction.CANCEL);
+    } finally {
+      _pendingHttpAuthPrompts.remove(key);
     }
   }
 

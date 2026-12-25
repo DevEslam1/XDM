@@ -806,6 +806,8 @@ class DownloadInterceptor {
     String? mimeType,
     int? contentLength,
     String? contentDisposition,
+    String? categoryOverride,
+    String? savePathOverride,
   }) async {
     final trimmedUrl = sanitizeDownloadUrl(url);
     if (!isSupportedDownloadScheme(trimmedUrl)) {
@@ -878,8 +880,10 @@ class DownloadInterceptor {
     }
     finalFileName = numberedName;
 
-    String resolvedCategory = '';
-    if (type == 'video' ||
+    String resolvedCategory = (categoryOverride ?? '').trim();
+    if (resolvedCategory.isNotEmpty) {
+      // Honor explicit user category override.
+    } else if (type == 'video' ||
         (mimeType != null && mimeType.startsWith('video/'))) {
       resolvedCategory = 'Video';
     } else if (type == 'audio' ||
@@ -927,7 +931,7 @@ class DownloadInterceptor {
         url: trimmedUrl,
         size: isTorrent ? 0 : (videoSize ?? contentLength ?? 0),
         category: resolvedCategory,
-        savePath: '',
+        savePath: (savePathOverride ?? '').trim(),
         downloadPageUrl: resolvedOriginUrl,
         mergedAudioUrl: audioUrl,
         audioSize: audioSize ?? 0,

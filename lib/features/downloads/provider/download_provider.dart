@@ -1624,6 +1624,56 @@ class DownloadProvider extends ChangeNotifier
     return newTaskId;
   }
 
+  /// Registers an already-written local file (e.g. from a `blob:` or `data:`
+  /// browser download) as a completed [DownloadTask] without re-downloading.
+  Future<String> registerCompletedLocalFile({
+    required String filePath,
+    required String fileName,
+    required int byteCount,
+    String url = '',
+    String? category,
+    String? downloadPageUrl,
+  }) async {
+    final saveDir = p.dirname(filePath);
+    String newTaskId = const Uuid().v4();
+    while (_tasks.any((t) => t.id == newTaskId) ||
+        _reservedTaskIds.contains(newTaskId)) {
+      newTaskId = const Uuid().v4();
+    }
+    _reservedTaskIds.add(newTaskId);
+    final now = DateTime.now();
+    final task = DownloadTask(
+      id: newTaskId,
+      fileName: fileName,
+      url: url.isNotEmpty ? url : 'file://$filePath',
+      fileSize: byteCount,
+      downloadedBytes: byteCount,
+      category: (category != null && category.isNotEmpty)
+          ? category
+          : resolveCategorySmart(url: url, fileName: fileName),
+      status: DownloadStatus.completed,
+      savePath: saveDir,
+      localFilePath: filePath,
+      tempFilePath: '',
+      threadCount: 1,
+      createdAt: now,
+      updatedAt: now,
+      downloadPageUrl: downloadPageUrl,
+      pausedByUser: false,
+    );
+    await _setTask(task);
+    return newTaskId;
+  }
+
+  /// Resolves the effective default download directory path.
+  Future<String> resolveEffectiveDownloadDirectory() async {
+    final custom = _settingsProvider.customDownloadPath;
+    if (custom != null && custom.isNotEmpty) {
+      return custom;
+    }
+    return _permissionService.defaultDownloadDirectory();
+  }
+
   Future<List<String>> addDownloadsBatch(List<DownloadAddSpec> specs) async {
     final ids = <String>[];
     for (final s in specs) {
