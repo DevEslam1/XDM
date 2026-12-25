@@ -210,13 +210,6 @@ class _HomeScreenState extends State<HomeScreen>
             extendBody: true,
             floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
             appBar: appBar,
-            drawer: isInSelectionMode
-                ? null
-                : HomeNavigationDrawer(
-                    isDark: isDark,
-                    isAmoled: isAmoled,
-                    accentClr: accentClr,
-                  ),
             bottomNavigationBar: isInSelectionMode
                 ? HomeBatchActionBar(
                     isDark: isDark,

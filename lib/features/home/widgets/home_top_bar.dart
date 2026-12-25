@@ -51,19 +51,24 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
     final textClr = AppTheme.textPrimaryOf(isDark);
     final secClr = AppTheme.textSecondaryOf(isDark);
     final surfaceClr = AppTheme.surfaceColor(isDark, isAmoled: isAmoled);
-    final panelBg = AppTheme.panelBg(isDark, isAmoled: isAmoled);
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPad = screenPadding(context).left;
+    final hasSideNav = shouldShowSideNavigation(context);
+    final compactWidth = screenWidth < 360;
+
+    final barBg = classicUi
+        ? surfaceClr
+        : (isAmoled
+            ? AppTheme.amoledBackground
+            : (isDark
+                ? const Color(0xFF0F1117).withValues(alpha: 0.90)
+                : const Color(0xFFFFFFFF).withValues(alpha: 0.94)));
 
     return AppBar(
       toolbarHeight: kToolbarHeight + 8,
       automaticallyImplyLeading: false,
-      backgroundColor: classicUi
-          ? surfaceClr
-          : (isAmoled
-              ? AppTheme.amoledBackground
-              : surfaceClr.withValues(alpha: isDark ? 0.78 : 0.90)),
+      backgroundColor: barBg,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -72,28 +77,11 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
         bottom: BorderSide(
           color: (classicUi || isAmoled)
               ? borderClr
-              : borderClr.withValues(alpha: 0.65),
+              : borderClr.withValues(alpha: 0.60),
           width: DmxTokens.borderThin,
         ),
       ),
-      leadingWidth: 48 + horizontalPad,
-      leading: Padding(
-        padding: EdgeInsetsDirectional.only(start: horizontalPad),
-        child: Center(
-          child: Builder(
-            builder: (ctx) => _HeaderIconChip(
-              icon: Icons.menu,
-              color: textClr,
-              tooltip: MaterialLocalizations.of(ctx).openAppDrawerTooltip,
-              isDark: isDark,
-              panelBg: panelBg,
-              borderClr: borderClr,
-              onPressed: () => Scaffold.of(ctx).openDrawer(),
-            ),
-          ),
-        ),
-      ),
-      titleSpacing: isSearching ? 8 : 10,
+      titleSpacing: horizontalPad,
       title: AnimatedSwitcher(
         duration: AppTheme.motionFast,
         switchInCurve: AppTheme.motionCurve,
@@ -111,120 +99,158 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
             : Row(
                 key: const ValueKey('home_brand_row'),
                 children: [
-                  if (screenWidth >= 360) ...[
-                    const DmxAppIcon(size: 26, showGlow: false),
-                    const SizedBox(width: 9),
+                  if (!hasSideNav) ...[
+                    const DmxAppIcon(size: 36, showGlow: false),
+                    const SizedBox(width: 11),
                   ],
-                  if (screenWidth >= 380)
-                    Text(
-                      'XDM',
-                      style: TextStyle(
-                        fontFamily: AppTheme.fontDisplay,
-                        color: textClr,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.5,
-                        fontSize: 17.5,
-                      ),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'XDM',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontDisplay,
+                            color: textClr,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.0,
+                            fontSize: 19,
+                            height: 1.05,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        _LiveStatusSubtitle(
+                          isDark: isDark,
+                          secClr: secClr,
+                        ),
+                      ],
                     ),
-                  if (screenWidth >= 480) ...[
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: _LiveSpeedPill(
-                        isDark: isDark,
-                        isAmoled: isAmoled,
-                      ),
-                    ),
-                  ],
+                  ),
                 ],
               ),
       ),
       actions: [
         if (!isSearching) ...[
-          Container(
-            height: 50,
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              color: panelBg,
-              borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-              border: Border.all(
-                color: borderClr,
-                width: DmxTokens.borderThin,
-              ),
+          if (!compactWidth) ...[
+            _HeaderActionButton(
+              icon: Icons.category_outlined,
+              color: secClr,
+              tooltip: 'Categories',
+              isDark: isDark,
+              onPressed: () {
+                runHaptic(context.read<SettingsProvider>());
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const CategoriesScreen(),
+                  ),
+                );
+              },
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _HeaderActionButton(
-                  icon: Icons.category_outlined,
-                  color: secClr,
-                  tooltip: 'Categories',
-                  isDark: isDark,
-                  onPressed: () {
-                    runHaptic(context.read<SettingsProvider>());
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const CategoriesScreen(),
-                      ),
-                    );
-                  },
+            const SizedBox(width: 2),
+            _HeaderActionButton(
+              icon: Icons.history_rounded,
+              color: secClr,
+              tooltip: 'History',
+              isDark: isDark,
+              onPressed: () {
+                runHaptic(context.read<SettingsProvider>());
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                );
+              },
+            ),
+            const SizedBox(width: 2),
+          ],
+          _HeaderActionButton(
+            icon: showAnalytics
+                ? Icons.pie_chart_rounded
+                : Icons.pie_chart_outline_rounded,
+            color: showAnalytics ? accentClr : secClr,
+            isActive: showAnalytics,
+            activeColor: accentClr,
+            tooltip: L10n.of(context, 'storage_analytics'),
+            isDark: isDark,
+            onPressed: onToggleAnalytics,
+          ),
+          const SizedBox(width: 2),
+          if (compactWidth) ...[
+            PopupMenuButton<String>(
+              icon: Icon(Icons.more_horiz_rounded, color: secClr, size: 22),
+              tooltip: 'More',
+              color: AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: true),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
+                side: BorderSide(color: borderClr, width: DmxTokens.borderThin),
+              ),
+              onSelected: (value) {
+                runHaptic(context.read<SettingsProvider>());
+                if (value == 'categories') {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const CategoriesScreen(),
+                    ),
+                  );
+                } else if (value == 'history') {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                  );
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'categories',
+                  child: Row(
+                    children: [
+                      Icon(Icons.category_outlined, size: 18, color: secClr),
+                      const SizedBox(width: 10),
+                      Text('Categories', style: TextStyle(color: textClr)),
+                    ],
+                  ),
                 ),
-                Container(width: 0.8, height: 16, color: borderClr),
-                _HeaderActionButton(
-                  icon: Icons.history_rounded,
-                  color: secClr,
-                  tooltip: 'History',
-                  isDark: isDark,
-                  onPressed: () {
-                    runHaptic(context.read<SettingsProvider>());
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const HistoryScreen()),
-                    );
-                  },
-                ),
-                Container(width: 0.8, height: 16, color: borderClr),
-                _HeaderActionButton(
-                  icon: showAnalytics
-                      ? Icons.pie_chart_rounded
-                      : Icons.pie_chart_outline_rounded,
-                  color: showAnalytics ? accentClr : secClr,
-                  isActive: showAnalytics,
-                  activeColor: accentClr,
-                  tooltip: L10n.of(context, 'storage_analytics'),
-                  isDark: isDark,
-                  onPressed: onToggleAnalytics,
+                PopupMenuItem(
+                  value: 'history',
+                  child: Row(
+                    children: [
+                      Icon(Icons.history_rounded, size: 18, color: secClr),
+                      const SizedBox(width: 10),
+                      Text('History', style: TextStyle(color: textClr)),
+                    ],
+                  ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
+            const SizedBox(width: 2),
+          ],
         ],
-        _HeaderIconChip(
+        _HeaderActionButton(
           icon: isSearching ? Icons.close_rounded : Icons.search_rounded,
           color: isSearching ? accentClr : textClr,
+          isActive: isSearching,
+          activeColor: accentClr,
           tooltip: isSearching ? L10n.of(context, 'cancel_btn') : 'Search',
           isDark: isDark,
-          panelBg: isSearching
-              ? accentClr.withValues(alpha: isDark ? 0.16 : 0.11)
-              : panelBg,
-          borderClr:
-              isSearching ? accentClr.withValues(alpha: 0.40) : borderClr,
           onPressed: onToggleSearch,
         ),
-        SizedBox(width: horizontalPad),
+        SizedBox(width: (horizontalPad - 6).clamp(8.0, 28.0)),
       ],
     );
   }
 }
 
-class _LiveSpeedPill extends StatelessWidget {
+class _LiveStatusSubtitle extends StatelessWidget {
   final bool isDark;
-  final bool isAmoled;
+  final Color secClr;
 
-  const _LiveSpeedPill({
+  const _LiveStatusSubtitle({
     required this.isDark,
-    required this.isAmoled,
+    required this.secClr,
   });
 
   @override
@@ -235,45 +261,47 @@ class _LiveSpeedPill extends StatelessWidget {
         activeCount: p.downloadingTasksCount,
       ),
       builder: (context, telemetry, _) {
-        if (telemetry.activeCount <= 0) return const SizedBox.shrink();
-        final greenClr = isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: greenClr.withValues(alpha: isDark ? 0.14 : 0.10),
-            borderRadius: BorderRadius.circular(DmxTokens.radiusFull),
-            border: Border.all(
-              color: greenClr.withValues(alpha: isDark ? 0.30 : 0.25),
-              width: DmxTokens.borderThin,
+        if (telemetry.activeCount <= 0) {
+          return Text(
+            L10n.of(context, 'title_transmissions'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: AppTheme.fontDisplay,
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: secClr,
+              height: 1.1,
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
+          );
+        }
+        final greenClr = isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: greenClr,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                '${telemetry.activeCount} · ${telemetry.speed}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.dataStyle(
+                  isDark: isDark,
+                  size: 11,
+                  weight: FontWeight.w700,
                   color: greenClr,
-                  shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  '${telemetry.activeCount} · ${telemetry.speed}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.dataStyle(
-                    isDark: isDark,
-                    size: 11,
-                    weight: FontWeight.w700,
-                    color: greenClr,
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );
@@ -443,14 +471,14 @@ class _HeaderActionButton extends StatelessWidget {
       message: tooltip ?? '',
       child: Material(
         color: bgColor,
-        borderRadius: BorderRadius.circular(DmxTokens.radiusSm + 2),
+        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
           child: SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(icon, color: color, size: 18),
+            width: 44,
+            height: 44,
+            child: Icon(icon, color: color, size: 21),
           ),
         ),
       ),
@@ -721,164 +749,3 @@ class _BatchActionButton extends StatelessWidget {
   }
 }
 
-/// Clean navigation drawer for quick access to Transmissions, Categories, and History.
-class HomeNavigationDrawer extends StatelessWidget {
-  final bool isDark;
-  final bool isAmoled;
-  final Color accentClr;
-
-  const HomeNavigationDrawer({
-    super.key,
-    required this.isDark,
-    required this.isAmoled,
-    required this.accentClr,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = AppTheme.surfaceColor(isDark, isAmoled: isAmoled);
-    final textClr = AppTheme.textPrimaryOf(isDark);
-    final secClr = AppTheme.textSecondaryOf(isDark);
-    final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
-
-    return Drawer(
-      backgroundColor: bg,
-      surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadiusDirectional.horizontal(
-          end: Radius.circular(DmxTokens.radiusXl),
-        ),
-      ),
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-              child: Row(
-                children: [
-                  const DmxAppIcon(size: 32, showGlow: false),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'XDM',
-                          style: TextStyle(
-                            fontFamily: AppTheme.fontDisplay,
-                            color: textClr,
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.5,
-                          ),
-                        ),
-                        Text(
-                          L10n.of(context, 'title_transmissions'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: AppTheme.fontBody,
-                            color: secClr,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(color: borderClr, height: 1, thickness: 0.8),
-            const SizedBox(height: 10),
-            _DrawerTile(
-              icon: Icons.home_outlined,
-              label: 'Downloads',
-              isSelected: true,
-              accentClr: accentClr,
-              textClr: textClr,
-              isDark: isDark,
-              onTap: () => Navigator.pop(context),
-            ),
-            const SizedBox(height: 4),
-            _DrawerTile(
-              icon: Icons.category_outlined,
-              label: 'Categories',
-              isSelected: false,
-              accentClr: accentClr,
-              textClr: textClr,
-              isDark: isDark,
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CategoriesScreen()),
-                );
-              },
-            ),
-            const SizedBox(height: 4),
-            _DrawerTile(
-              icon: Icons.history_rounded,
-              label: 'History',
-              isSelected: false,
-              accentClr: accentClr,
-              textClr: textClr,
-              isDark: isDark,
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const HistoryScreen()),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DrawerTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool isSelected;
-  final Color accentClr;
-  final Color textClr;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _DrawerTile({
-    required this.icon,
-    required this.label,
-    required this.isSelected,
-    required this.accentClr,
-    required this.textClr,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = isSelected ? accentClr : textClr;
-    return ListTile(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
-      ),
-      tileColor: isSelected
-          ? accentClr.withValues(alpha: isDark ? 0.14 : 0.09)
-          : Colors.transparent,
-      leading: Icon(icon, color: fg, size: 21),
-      title: Text(
-        label,
-        style: TextStyle(
-          fontFamily: AppTheme.fontDisplay,
-          color: fg,
-          fontSize: 14,
-          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-        ),
-      ),
-      onTap: onTap,
-    );
-  }
-}

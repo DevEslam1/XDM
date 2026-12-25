@@ -90,15 +90,17 @@ class _DmxAppIconState extends State<DmxAppIcon>
               },
             ),
           Container(
-            width: widget.size * 0.86,
-            height: widget.size * 0.86,
+            width: glowOn ? widget.size * 0.86 : widget.size,
+            height: glowOn ? widget.size * 0.86 : widget.size,
             decoration: BoxDecoration(
               color: (isDark ? AppTheme.background : AppTheme.lightBackground)
-                  .withValues(alpha: 0.85),
+                  .withValues(alpha: 0.90),
               borderRadius: BorderRadius.circular(widget.size * 0.26),
               border: Border.all(
-                color: accentClr.withValues(alpha: 0.85),
-                width: widget.size * 0.035,
+                color: accentClr.withValues(
+                  alpha: glowOn ? 0.85 : (isDark ? 0.45 : 0.30),
+                ),
+                width: glowOn ? widget.size * 0.035 : 1.0,
               ),
               boxShadow: glowOn
                   ? [
@@ -112,12 +114,14 @@ class _DmxAppIconState extends State<DmxAppIcon>
             ),
             child: Center(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(widget.size * 0.21),
+                borderRadius: BorderRadius.circular(
+                  glowOn ? widget.size * 0.21 : widget.size * 0.23,
+                ),
                 child: Image.asset(
                   'assets/app_icon/icon.png',
                   fit: BoxFit.cover,
-                  width: widget.size * 0.74,
-                  height: widget.size * 0.74,
+                  width: glowOn ? widget.size * 0.74 : widget.size * 0.92,
+                  height: glowOn ? widget.size * 0.74 : widget.size * 0.92,
                   errorBuilder: (context, error, stackTrace) {
                     return Text(
                       'X',

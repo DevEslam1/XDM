@@ -25,6 +25,7 @@ class DmxBackdropFilter extends StatefulWidget {
   final bool forceSolid;
   final bool? enableBlur;
   final bool enabled;
+  final Color? fallbackColor;
 
   const DmxBackdropFilter({
     super.key,
@@ -34,6 +35,7 @@ class DmxBackdropFilter extends StatefulWidget {
     this.forceSolid = false,
     this.enableBlur,
     this.enabled = true,
+    this.fallbackColor,
   });
 
   static int _activeCount = 0;
@@ -206,10 +208,11 @@ class _DmxBackdropFilterState extends State<DmxBackdropFilter> {
         PerformanceMonitor.shouldReduceMotion ||
         !BackgroundGate.allowHeavyOps ||
         !_allocated) {
+      final fbColor = widget.fallbackColor ??
+          Theme.of(context).colorScheme.surface.withValues(alpha: 0.85);
+      if (fbColor.a == 0) return widget.child;
       return ColoredBox(
-        // FIX: derive the no-blur scrim from the resolved theme surface so
-        // it stays correct in light mode (was hardcoded black).
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
+        color: fbColor,
         child: widget.child,
       );
     }
@@ -233,10 +236,11 @@ class _DmxBackdropFilterState extends State<DmxBackdropFilter> {
       }
     }
     if (reduceVisuals || classicUi) {
+      final fbColor = widget.fallbackColor ??
+          Theme.of(context).colorScheme.surface.withValues(alpha: 0.35);
+      if (fbColor.a == 0) return widget.child;
       return ColoredBox(
-        // FIX: light scrim derived from the theme surface (was hardcoded
-        // black, which rendered dark in light mode).
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
+        color: fbColor,
         child: widget.child,
       );
     }

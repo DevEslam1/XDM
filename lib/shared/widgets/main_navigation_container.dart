@@ -510,6 +510,22 @@ class _DmxFloatingDock extends StatelessWidget {
     const innerRadius = 18.0;
     const itemGap = 6.0;
 
+    final modernTopColor = settingsTuple.isAmoled
+        ? const Color(0xFF0E1017).withValues(alpha: 0.90)
+        : (isDark
+            ? const Color(0xFF1A202E).withValues(alpha: 0.86)
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.90));
+    final modernBottomColor = settingsTuple.isAmoled
+        ? const Color(0xFF050609).withValues(alpha: 0.95)
+        : (isDark
+            ? const Color(0xFF111520).withValues(alpha: 0.92)
+            : const Color(0xFFF1F4F9).withValues(alpha: 0.94));
+    final modernBorderColor = settingsTuple.isAmoled
+        ? const Color(0xFF232838).withValues(alpha: 0.85)
+        : (isDark
+            ? const Color(0xFF333C52).withValues(alpha: 0.70)
+            : const Color(0xFFD0D7E5).withValues(alpha: 0.90));
+
     final dockContent = Container(
       height: dockHeight,
       decoration: BoxDecoration(
@@ -520,18 +536,10 @@ class _DmxFloatingDock extends StatelessWidget {
             : LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [
-                  AppTheme.textPrimary.withValues(alpha: isDark ? 0.08 : 0.35),
-                  navBg.withValues(
-                    alpha:
-                        settingsTuple.isAmoled ? 0.54 : (isDark ? 0.46 : 0.60),
-                  ),
-                ],
+                colors: [modernTopColor, modernBottomColor],
               ),
         border: Border.all(
-          color: isDark
-              ? AppTheme.textPrimary.withValues(alpha: 0.13)
-              : borderStrong,
+          color: settingsTuple.classicUi ? borderStrong : modernBorderColor,
           width: 1.0,
         ),
       ),
@@ -669,9 +677,10 @@ class _DmxFloatingDock extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(outerRadius),
                   child: DmxBackdropFilter(
-                    sigmaX: 8,
-                    sigmaY: 8,
+                    sigmaX: 12,
+                    sigmaY: 12,
                     forceSolid: settingsTuple.classicUi,
+                    fallbackColor: Colors.transparent,
                     child: dockContent,
                   ),
                 ),
