@@ -2787,7 +2787,7 @@ class DownloadOrchestrator {
               speedLimitBytesPerSecond: () {
                 final current = _host.findTaskById(task.id);
                 if (current != null && current.speedLimitKbps > 0) {
-                  return (current.speedLimitKbps * 1024) ~/ 8;
+                  return current.speedLimitKbps * 125;
                 }
                 return _host.effectiveSpeedLimit();
               },
@@ -3210,7 +3210,7 @@ class DownloadOrchestrator {
                 speedLimitBytesPerSecond: () {
                   final current = _host.findTaskById(task.id);
                   if (current != null && current.speedLimitKbps > 0) {
-                    return (current.speedLimitKbps * 1024) ~/ 8;
+                    return current.speedLimitKbps * 125;
                   }
                   return _host.effectiveSpeedLimit();
                 },
@@ -3313,7 +3313,7 @@ class DownloadOrchestrator {
                     speedLimitBytesPerSecond: () {
                       final current = _host.findTaskById(task.id);
                       if (current != null && current.speedLimitKbps > 0) {
-                        return (current.speedLimitKbps * 1024) ~/ 8;
+                        return current.speedLimitKbps * 125;
                       }
                       return _host.effectiveSpeedLimit();
                     },

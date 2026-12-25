@@ -151,10 +151,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Advanced Torrent Controls'), findsOneWidget);
-      expect(find.text('Web Seeds (HTTP/FTP)'), findsOneWidget);
-      expect(find.text('Proxy Configuration (Session-level)'), findsOneWidget);
+      expect(find.text('WEB SEEDS (HTTP/FTP)'), findsOneWidget);
+      expect(find.text('PROXY CONFIGURATION (SESSION-LEVEL)'), findsOneWidget);
       expect(
-          find.text('SSL / Private Trackers (Session-level)'), findsOneWidget);
+          find.text('SSL / PRIVATE TRACKERS (SESSION-LEVEL)'), findsOneWidget);
       expect(find.text('Add'), findsOneWidget);
       expect(find.text('Apply Proxy Settings'), findsOneWidget);
       expect(find.text('Apply SSL Certificates'), findsOneWidget);

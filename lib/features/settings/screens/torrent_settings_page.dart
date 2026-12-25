@@ -343,7 +343,10 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             title: 'Seed Only When Charging',
             subtitle: 'Pause seeding when running on battery',
             value: s.seedOnlyWhenCharging,
-            onChanged: (val) => s.setSeedOnlyWhenCharging(val),
+            onChanged: (val) {
+              s.setSeedOnlyWhenCharging(val);
+              TorrentSeedingManager.instance.checkSeedingPolicies();
+            },
           ),
         ),
       ),
@@ -361,7 +364,10 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             title: 'Seed Only On Wi-Fi',
             subtitle: 'Prevent seeding over cellular data',
             value: s.seedOnlyOnWifi,
-            onChanged: (val) => s.setSeedOnlyOnWifi(val),
+            onChanged: (val) {
+              s.setSeedOnlyOnWifi(val);
+              TorrentSeedingManager.instance.checkSeedingPolicies();
+            },
           ),
         ),
       ),
@@ -408,12 +414,18 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
           builder: (ctx, s, _) => SliderTile(
             accentColor: accent,
             title: isRtl ? 'أقصى سرعة رفع (KB/s)' : 'Max Upload Speed (KB/s)',
-            subtitle: '${s.globalTorrentSeedingLimitKbps} KB/s',
+            subtitle: s.globalTorrentSeedingLimited
+                ? '${s.globalTorrentSeedingLimitKbps} KB/s'
+                : (isRtl
+                    ? 'فعّل تقييد سرعة الرفع أولاً'
+                    : 'Enable Limit Seeding Speed first'),
             value: s.globalTorrentSeedingLimitKbps.toDouble(),
             min: 100,
             max: 10000,
             divisions: 99,
-            onChanged: (val) => s.setGlobalTorrentSeedingLimitKbps(val.round()),
+            onChanged: s.globalTorrentSeedingLimited
+                ? (val) => s.setGlobalTorrentSeedingLimitKbps(val.round())
+                : null,
           ),
         ),
       ),
@@ -528,7 +540,8 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             max: 10.0,
             divisions: 19,
             onChanged: (val) => s.setShareRatioLimit(val),
-            onChangeEnd: (_) => TorrentService.reconfigureSession(),
+            onChangeEnd: (_) =>
+                TorrentSeedingManager.instance.checkSeedingPolicies(),
           ),
         ),
       ),
@@ -562,7 +575,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
             onChanged: (val) {
               if (val != null) {
                 s.setMaxSeedingTime(val);
-                TorrentService.reconfigureSession();
+                TorrentSeedingManager.instance.checkSeedingPolicies();
               }
             },
           ),
@@ -596,7 +609,10 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
               10080: '7 DAYS',
             },
             onChanged: (val) {
-              if (val != null) s.setMinSeedTime(val);
+              if (val != null) {
+                s.setMinSeedTime(val);
+                TorrentSeedingManager.instance.checkSeedingPolicies();
+              }
             },
           ),
         ),
@@ -879,6 +895,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                 value: settings.seedOnlyWhenCharging,
                 onChanged: (val) {
                   settings.setSeedOnlyWhenCharging(val);
+                  TorrentSeedingManager.instance.checkSeedingPolicies();
                   triggerHaptic(settings);
                 },
               ),
@@ -889,6 +906,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                 value: settings.seedOnlyOnWifi,
                 onChanged: (val) {
                   settings.setSeedOnlyOnWifi(val);
+                  TorrentSeedingManager.instance.checkSeedingPolicies();
                   triggerHaptic(settings);
                 },
               ),
@@ -985,7 +1003,8 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                 onChanged: (val) {
                   settings.setShareRatioLimit(val);
                 },
-                onChangeEnd: (_) => TorrentService.reconfigureSession(),
+                onChangeEnd: (_) =>
+                    TorrentSeedingManager.instance.checkSeedingPolicies(),
               ),
               DropdownTile<int>(
                 accentColor: accent,
@@ -1007,7 +1026,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                 onChanged: (val) {
                   if (val != null) {
                     settings.setMaxSeedingTime(val);
-                    TorrentService.reconfigureSession();
+                    TorrentSeedingManager.instance.checkSeedingPolicies();
                     triggerHaptic(settings);
                   }
                 },
@@ -1033,6 +1052,7 @@ class TorrentSettingsPage extends StatelessWidget with HapticHelper {
                 onChanged: (val) {
                   if (val != null) {
                     settings.setMinSeedTime(val);
+                    TorrentSeedingManager.instance.checkSeedingPolicies();
                     triggerHaptic(settings);
                   }
                 },

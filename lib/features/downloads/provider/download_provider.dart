@@ -151,6 +151,17 @@ class DownloadProvider extends ChangeNotifier
     // queued forever with no listener (NotificationCoordinator.init was
     // never called from anywhere).
     _notifications.init();
+    if (this.enableBackgroundTimers) {
+      TickManager.instance.registerTick(
+        id: _bandwidthScheduleTickId,
+        interval: const Duration(seconds: 60),
+        priority: TickPriority.normal,
+        callback: (_) {
+          if (_disposed || !_settingsProvider.bandwidthScheduleEnabled) return;
+          _syncEngineSpeedLimit();
+        },
+      );
+    }
   }
 
   final DatabaseService _databaseService;
@@ -187,6 +198,8 @@ class DownloadProvider extends ChangeNotifier
   bool _torrentPollingActive = false;
   late final String _torrentPollTickId =
       'download_provider_torrent_poll_${identityHashCode(this)}';
+  late final String _bandwidthScheduleTickId =
+      'download_provider_bw_schedule_${identityHashCode(this)}';
 
   final Map<String, CancelToken> _cancelTokens = {};
   final Map<String, ({CancelToken video, CancelToken audio})>
@@ -2764,6 +2777,7 @@ class DownloadProvider extends ChangeNotifier
     _widgetUpdateTimer?.cancel();
     _widgetUpdateTimer = null;
     _stopTorrentPollingTimer();
+    TickManager.instance.unregisterTick(_bandwidthScheduleTickId);
     for (final t in _retryTimers.values) {
       t.cancel();
     }

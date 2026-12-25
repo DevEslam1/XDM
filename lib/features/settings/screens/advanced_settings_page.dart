@@ -200,7 +200,7 @@ class AdvancedSettingsPage extends StatefulWidget {
             value: s.scheduleSpeedLimitMb,
             min: 0,
             max: 100,
-            divisions: 100,
+            divisions: 200,
             onChanged: (val) => s.setScheduleSpeedLimitMb(val),
           ),
         ),
@@ -565,7 +565,7 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                   value: settings.scheduleSpeedLimitMb,
                   min: 0,
                   max: 100,
-                  divisions: 100,
+                  divisions: 200,
                   onChanged: (val) {
                     settings.setScheduleSpeedLimitMb(val);
                   },

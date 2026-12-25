@@ -264,6 +264,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
   final Map<int, List<int>> _lastSentPriorities = {};
   final Map<int, String> _cachedSavePaths = {};
   final Map<int, int> _lastPiecesDone = {};
+  final Map<int, int> _lastPiecesTotalDone = {};
   final Set<int> _peerPollingIds = {};
   final TorrentFileSpeedTracker _fileSpeedTracker = TorrentFileSpeedTracker();
 
@@ -339,6 +340,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     _lastSentPriorities.clear();
     _cachedSavePaths.clear();
     _lastPiecesDone.clear();
+    _lastPiecesTotalDone.clear();
     _peerPollingIds.clear();
     _fileSpeedTracker.clear();
   }
@@ -566,7 +568,9 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
       if (!_currentConfig.disableDht) {
         handle.forceDhtAnnounce();
       }
-      handle.forceLsdAnnounce();
+      if (!_currentConfig.disableLsd) {
+        handle.forceLsdAnnounce();
+      }
     } catch (_) {}
 
     _registerHandle(
@@ -650,7 +654,9 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
       if (!_currentConfig.disableDht) {
         handle.forceDhtAnnounce();
       }
-      handle.forceLsdAnnounce();
+      if (!_currentConfig.disableLsd) {
+        handle.forceLsdAnnounce();
+      }
     } catch (_) {}
 
     _registerHandle(
@@ -674,6 +680,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
     _lastSentPriorities.remove(id);
     _cachedSavePaths.remove(id);
     _lastPiecesDone.remove(id);
+    _lastPiecesTotalDone.remove(id);
     _peerPollingIds.remove(id);
     _fileSpeedTracker.remove(id);
     if (handle == null) return;
@@ -718,7 +725,9 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         if (!_currentConfig.disableDht) {
           handle.forceDhtAnnounce();
         }
-        handle.forceLsdAnnounce();
+        if (!_currentConfig.disableLsd) {
+          handle.forceLsdAnnounce();
+        }
       } catch (_) {}
     } catch (_) {}
   }
@@ -803,9 +812,11 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
         handle.forceDhtAnnounce();
       } catch (_) {}
     }
-    try {
-      handle.forceLsdAnnounce();
-    } catch (_) {}
+    if (!_currentConfig.disableLsd) {
+      try {
+        handle.forceLsdAnnounce();
+      } catch (_) {}
+    }
   }
 
   @override
@@ -1116,9 +1127,10 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
             prioritiesUnchanged = true;
           }
         }
-        final prevPiecesDone = _lastPiecesDone[id];
-        if (prevPiecesDone != null && prevPiecesDone == piecesDone) {
+        final prevTotalDone = _lastPiecesTotalDone[id];
+        if (prevTotalDone != null && prevTotalDone == st.totalDone) {
           piecesUnchanged = true;
+          piecesDone = _lastPiecesDone[id] ?? 0;
         } else {
           try {
             final pieceBytes = handle.getPieces();
@@ -1131,6 +1143,7 @@ class _LibtorrentPumpSessionBackend implements NativePumpSessionBackend {
               piecesDone = decoded.piecesDone;
               if (numPieces <= 0) numPieces = decoded.numPieces;
               _lastPiecesDone[id] = piecesDone;
+              _lastPiecesTotalDone[id] = st.totalDone;
             }
           } catch (_) {}
         }

@@ -70,9 +70,11 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
             value: s.maxDownloads,
             items: const [1, 2, 3, 5, 8],
             batterySaverOverride: s.batterySaverMode,
-            onChanged: (val) {
-              if (val != null) s.setMaxDownloads(val);
-            },
+            onChanged: s.batterySaverMode
+                ? null
+                : (val) {
+                    if (val != null) s.setMaxDownloads(val);
+                  },
           ),
         ),
       ),
@@ -96,9 +98,11 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
             value: s.defaultThreadCount,
             items: kAvailableThreadOptions,
             batterySaverOverride: s.batterySaverMode,
-            onChanged: (val) {
-              if (val != null) s.setDefaultThreadCount(val);
-            },
+            onChanged: s.batterySaverMode
+                ? null
+                : (val) {
+                    if (val != null) s.setDefaultThreadCount(val);
+                  },
           ),
         ),
       ),
@@ -138,7 +142,7 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
             value: s.speedLimitMb,
             min: 0,
             max: 100,
-            divisions: 100,
+            divisions: 200,
             onChanged: (val) => s.setSpeedLimit(val),
           ),
         ),
@@ -461,12 +465,14 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
                 value: settings.maxDownloads,
                 items: const [1, 2, 3, 5, 8],
                 batterySaverOverride: settings.batterySaverMode,
-                onChanged: (val) {
-                  if (val != null) {
-                    settings.setMaxDownloads(val);
-                    triggerHaptic(settings);
-                  }
-                },
+                onChanged: settings.batterySaverMode
+                    ? null
+                    : (val) {
+                        if (val != null) {
+                          settings.setMaxDownloads(val);
+                          triggerHaptic(settings);
+                        }
+                      },
               ),
               DropdownTile<int>(
                 accentColor: accent,
@@ -479,12 +485,14 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
                 value: settings.defaultThreadCount,
                 items: kAvailableThreadOptions,
                 batterySaverOverride: settings.batterySaverMode,
-                onChanged: (val) {
-                  if (val != null) {
-                    settings.setDefaultThreadCount(val);
-                    triggerHaptic(settings);
-                  }
-                },
+                onChanged: settings.batterySaverMode
+                    ? null
+                    : (val) {
+                        if (val != null) {
+                          settings.setDefaultThreadCount(val);
+                          triggerHaptic(settings);
+                        }
+                      },
               ),
               SwitchTile(
                 accentColor: accent,
@@ -505,7 +513,7 @@ class DownloadsSettingsPage extends StatelessWidget with HapticHelper {
                 value: settings.speedLimitMb,
                 min: 0,
                 max: 100,
-                divisions: 100,
+                divisions: 200,
                 onChanged: (val) {
                   settings.setSpeedLimit(val);
                 },

@@ -105,7 +105,6 @@ void main() {
         TransferState(
           totalSize: fileSize,
           threadCount: 1,
-          etag: '"v1"',
           chunks: [
             ChunkState(start: 0, end: fileSize - 1, downloaded: 100000),
           ],
@@ -128,7 +127,6 @@ void main() {
       job.stateForTesting = TransferState(
         totalSize: fileSize,
         threadCount: 1,
-        etag: '"v1"',
         chunks: [
           ChunkState(start: 0, end: fileSize - 1, downloaded: 100000),
         ],
@@ -235,6 +233,7 @@ void main() {
           receivePort.sendPort);
       try {
         await job.run();
+        await Future<void>.delayed(Duration.zero);
       } finally {
         receivePort.close();
       }

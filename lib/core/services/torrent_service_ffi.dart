@@ -400,9 +400,24 @@ class TorrentService {
   static double get shareRatioLimit => _shareRatioLimit;
   static int get maxSeedingTimeMinutes => _maxSeedingTimeMinutes;
 
-  static void configureSession([TorrentSessionSettings? settings]) {
+  static int? _lastDynamicDownloadLimitBps;
+  static int? _lastDynamicUploadLimitBps;
+
+  static void configureSession(
+    [TorrentSessionSettings? settings, bool preserveDynamicLimits = false]
+  ) {
     try {
       final s = settings ?? const TorrentSessionSettings();
+      if (!preserveDynamicLimits) {
+        _lastDynamicDownloadLimitBps = null;
+        _lastDynamicUploadLimitBps = null;
+      }
+      final effectiveDownloadRateLimit =
+          (preserveDynamicLimits ? _lastDynamicDownloadLimitBps : null) ??
+              (s.downloadRateLimitKbps * 1024);
+      final effectiveUploadRateLimit =
+          (preserveDynamicLimits ? _lastDynamicUploadLimitBps : null) ??
+              (s.uploadRateLimitKbps * 1024);
       // FIX: [Audit] Standardize FFI boundary to Bytes/sec by multiplying kbps * 1024
       final config = NativeBtConfig(
         disableDht: !s.enableDht,
@@ -413,8 +428,8 @@ class TorrentService {
         maxConnectionsPerTorrent: s.maxConnectionsPerTorrent,
         forceEncrypt: s.forceEncrypt,
         connectionsLimit: s.torrentConnectionsLimit,
-        downloadRateLimit: s.downloadRateLimitKbps * 1024,
-        uploadRateLimit: s.uploadRateLimitKbps * 1024,
+        downloadRateLimit: effectiveDownloadRateLimit,
+        uploadRateLimit: effectiveUploadRateLimit,
         disableUtp: !s.enableUtp,
         cacheSize: s.diskCacheSizeBytes,
       );
@@ -432,7 +447,9 @@ class TorrentService {
     }
   }
 
-  static void _configureSessionFromSettings() {
+  static void _configureSessionFromSettings({
+    bool preserveDynamicLimits = false,
+  }) {
     TorrentSessionSettings settings;
     try {
       settings = SettingsProvider.instance.toTorrentSessionSettings();
@@ -441,7 +458,30 @@ class TorrentService {
           'Failed to read torrent session settings, using defaults: $e');
       settings = const TorrentSessionSettings();
     }
-    configureSession(settings);
+    configureSession(settings, preserveDynamicLimits);
+    _applyProxyFromSettings();
+  }
+
+  static void _applyProxyFromSettings() {
+    try {
+      final sp = SettingsProvider.instance;
+      final proxyType = ProxyType.fromString(sp.proxyType);
+      if (sp.enableProxy &&
+          sp.proxyHost.isNotEmpty &&
+          proxyType != ProxyType.none) {
+        unawaited(setProxy(
+          host: sp.proxyHost,
+          port: sp.proxyPort,
+          type: proxyType,
+          username: (sp.proxyUsername ?? '').isEmpty ? null : sp.proxyUsername,
+          password: (sp.proxyPassword ?? '').isEmpty ? null : sp.proxyPassword,
+        ));
+      } else {
+        unawaited(setProxy(host: '', port: 0, type: ProxyType.none));
+      }
+    } catch (e) {
+      _log.warning('Failed to apply torrent proxy settings: $e');
+    }
   }
 
   static void _startTrackingAlerts() {
@@ -816,6 +856,7 @@ class TorrentService {
   }
 
   static void setDownloadLimit(int bytesPerSecond) {
+    _lastDynamicDownloadLimitBps = bytesPerSecond;
     if (!isInitialized) return;
     try {
       _native.setDownloadLimit(bytesPerSecond);
@@ -825,6 +866,7 @@ class TorrentService {
   }
 
   static void setUploadLimit(int bps) {
+    _lastDynamicUploadLimitBps = bps;
     if (!isInitialized) return;
     try {
       _native.setUploadLimit(bps);
@@ -883,6 +925,8 @@ class TorrentService {
     _filesCache.clear();
     _latestResumeBlobs.clear();
     _lastSavedDownloadedBytes.clear();
+    _lastDynamicDownloadLimitBps = null;
+    _lastDynamicUploadLimitBps = null;
     _lastResumeSaveAt.clear();
     _webSeeds.clear();
 
@@ -1931,7 +1975,8 @@ class TorrentService {
     } catch (_) {}
   }
 
-  static void reconfigureSession() => _configureSessionFromSettings();
+  static void reconfigureSession() =>
+      _configureSessionFromSettings(preserveDynamicLimits: true);
 
   /// Global torrent seeding master switch, driven by the user setting.
   /// When disabled, completed torrents are not promoted to the seeding cycle

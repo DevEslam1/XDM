@@ -78,6 +78,23 @@ void main() {
           reason: 'enableUtp:true must leave uTP enabled');
     });
 
+    test(
+        'reconfigureSession preserves live dynamic download/upload rate limits',
+        () {
+      TorrentService.configureSession(const TorrentSessionSettings(
+        downloadRateLimitKbps: 0,
+        uploadRateLimitKbps: 0,
+      ));
+      TorrentService.setDownloadLimit(1500 * 1024);
+      TorrentService.setUploadLimit(250 * 1024);
+
+      TorrentService.reconfigureSession();
+
+      expect(fakeNative.lastConfig, isNotNull);
+      expect(fakeNative.lastConfig!.downloadRateLimit, 1500 * 1024);
+      expect(fakeNative.lastConfig!.uploadRateLimit, 250 * 1024);
+    });
+
     test('unsupported toggles stay gated behind false capability flags', () {
       // libtorrent 1.9.2 exposes no BtConfig knob for these, so the settings UI
       // hides them. If a future bridge adds support and someone flips a flag

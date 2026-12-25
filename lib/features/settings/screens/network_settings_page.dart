@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -165,6 +167,13 @@ class NetworkSettingsPage extends StatefulWidget {
                   password: s.proxyPassword,
                 );
                 syncPolicyFromSettings(s);
+                unawaited(TorrentService.setProxy(
+                  host: val == ProxyType.none ? '' : s.proxyHost,
+                  port: val == ProxyType.none ? 0 : s.proxyPort,
+                  type: val,
+                  username: (s.proxyUsername ?? '').isEmpty ? null : s.proxyUsername,
+                  password: (s.proxyPassword ?? '').isEmpty ? null : s.proxyPassword,
+                ));
                 TorrentService.reconfigureSession();
               }
             },
@@ -343,14 +352,22 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage>
       username: newUser.isEmpty ? null : newUser,
       password: newPass.isEmpty ? null : newPass,
     );
+    final proxyEnabled = newType != ProxyType.none && newHost.isNotEmpty;
     DioNetworkPolicy.instance.update(
-      enableProxy: newType != ProxyType.none && newHost.isNotEmpty,
+      enableProxy: proxyEnabled,
       proxyType: newType,
       proxyHost: newHost,
       proxyPort: newPort,
       proxyUsername: newUser,
       proxyPassword: newPass,
     );
+    unawaited(TorrentService.setProxy(
+      host: proxyEnabled ? newHost : '',
+      port: proxyEnabled ? newPort : 0,
+      type: proxyEnabled ? newType : ProxyType.none,
+      username: newUser.isEmpty ? null : newUser,
+      password: newPass.isEmpty ? null : newPass,
+    ));
     TorrentService.reconfigureSession();
   }
 
