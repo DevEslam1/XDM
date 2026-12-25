@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -71,6 +72,8 @@ class WidgetDeepLinkHandler {
     'pause-all',
     'resume_all',
     'resume-all',
+    'quick_add',
+    'paste_download',
   };
 
   /// Validates whether [url] is a well-formed and recognized deep link (I-01/I-02).
@@ -214,6 +217,16 @@ class WidgetDeepLinkHandler {
       case 'resume_all':
       case 'resume-all':
         _runWhenNavigatorReady(() => _toggleAll(pause: false));
+        break;
+      case 'quick_add':
+        final quickUrl =
+            (uri.queryParameters['url'] ?? '').replaceAll(' ', '').trim();
+        if (quickUrl.isNotEmpty) {
+          _runWhenNavigatorReady(() => _quickEnqueueUrl(quickUrl));
+        }
+        break;
+      case 'paste_download':
+        _runWhenNavigatorReady(_pasteAndDownload);
         break;
       default:
         _log.fine('Unhandled dmx:// route: ${uri.host}');
@@ -445,5 +458,42 @@ class WidgetDeepLinkHandler {
       color: isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
       isDarkMode: isDark,
     );
+  }
+
+  static Future<void> _quickEnqueueUrl(String target) async {
+    final ctx = navigatorKey?.currentContext;
+    if (ctx == null) return;
+    try {
+      final provider = ctx.read<DownloadProvider>();
+      await provider.addDownload(url: target);
+      if (ctx.mounted) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        ThemedSnackbar.show(
+          ctx,
+          message: 'Download queued',
+          color: AppTheme.neonGreen,
+          icon: Icons.download_rounded,
+          isDarkMode: isDark,
+        );
+      }
+    } catch (e) {
+      _log.warning('Quick enqueue failed: $e');
+    }
+  }
+
+  static Future<void> _pasteAndDownload() async {
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim() ?? '';
+      if (text.isEmpty) return;
+      final lower = text.toLowerCase();
+      if (lower.startsWith('http://') ||
+          lower.startsWith('https://') ||
+          lower.startsWith('magnet:?')) {
+        _handleAddUrl(text);
+      }
+    } catch (e) {
+      _log.warning('Paste & Download failed: $e');
+    }
   }
 }

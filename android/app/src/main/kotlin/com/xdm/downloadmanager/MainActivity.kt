@@ -489,14 +489,34 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {}
         }
         tChan.setMethodCallHandler { call, result ->
-            if (call.method == "getThermalStatus") {
-                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    mapThermalStatus(pm.currentThermalStatus)
-                } else "none"
-                result.success(status)
-            } else {
-                result.notImplemented()
+            when (call.method) {
+                "getThermalStatus" -> {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        mapThermalStatus(pm.currentThermalStatus)
+                    } else "none"
+                    result.success(status)
+                }
+                "getBatteryTemperatureC" -> {
+                    try {
+                        val batteryIntent = registerReceiver(
+                            null,
+                            IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+                        )
+                        val rawTemp = batteryIntent?.getIntExtra(
+                            android.os.BatteryManager.EXTRA_TEMPERATURE,
+                            Int.MIN_VALUE
+                        ) ?: Int.MIN_VALUE
+                        if (rawTemp != Int.MIN_VALUE && rawTemp > 0) {
+                            result.success(rawTemp / 10.0)
+                        } else {
+                            result.success(null)
+                        }
+                    } catch (_: Exception) {
+                        result.success(null)
+                    }
+                }
+                else -> result.notImplemented()
             }
         }
         val pChan = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.dmx.app/power")
@@ -535,6 +555,19 @@ class MainActivity : FlutterActivity() {
                         pm?.isScreenOn ?: true
                     }
                     result.success(isScreenOn)
+                }
+                "getDeviceOemInfo" -> {
+                    result.success(
+                        mapOf(
+                            "manufacturer" to (Build.MANUFACTURER ?: ""),
+                            "brand" to (Build.BRAND ?: ""),
+                            "model" to (Build.MODEL ?: "")
+                        )
+                    )
+                }
+                "openOemAutoStartSettings" -> {
+                    val opened = openOemBackgroundSettings()
+                    result.success(opened)
                 }
                 else -> {
                     result.notImplemented()
@@ -586,6 +619,47 @@ class MainActivity : FlutterActivity() {
             } else {
                 result.notImplemented()
             }
+        }
+    }
+
+    private fun openOemBackgroundSettings(): Boolean {
+        val candidates = listOf(
+            // ColorOS / Realme / Oppo / OnePlus
+            android.content.ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            android.content.ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"),
+            android.content.ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+            // Xiaomi / MIUI / HyperOS
+            android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            // Huawei / Honor
+            android.content.ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            // Vivo / iQOO
+            android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
+            // Samsung Device Care
+            android.content.ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity")
+        )
+        for (cn in candidates) {
+            try {
+                val intent = Intent().apply {
+                    component = cn
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (packageManager.resolveActivity(intent, 0) != null) {
+                    startActivity(intent)
+                    return true
+                }
+            } catch (_: Exception) {}
+        }
+        return try {
+            val fallback = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(fallback)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 }

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="paste_download"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_paste_short"
+        android:shortcutLongLabel="@string/shortcut_paste_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="dmx://paste_download"
+            android:targetPackage="com.xdm.downloadmanager"
+            android:targetClass="com.xdm.downloadmanager.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="pause_all"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_pause_all_short"
+        android:shortcutLongLabel="@string/shortcut_pause_all_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="dmx://pause_all"
+            android:targetPackage="com.xdm.downloadmanager"
+            android:targetClass="com.xdm.downloadmanager.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="resume_all"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_resume_all_short"
+        android:shortcutLongLabel="@string/shortcut_resume_all_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="dmx://resume_all"
+            android:targetPackage="com.xdm.downloadmanager"
+            android:targetClass="com.xdm.downloadmanager.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_settings"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_settings_short"
+        android:shortcutLongLabel="@string/shortcut_settings_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="dmx://settings"
+            android:targetPackage="com.xdm.downloadmanager"
+            android:targetClass="com.xdm.downloadmanager.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -50,6 +50,10 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <meta-data
+              android:name="android.app.shortcuts"
+              android:resource="@xml/shortcuts"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -102,6 +106,30 @@
                 <data android:scheme="dmx" />
             </intent-filter>
         </activity>
+        <!-- Translucent Quick-Add Share Sheet overlay -->
+        <activity
+            android:name=".QuickShareActivity"
+            android:label="@string/quick_share_label"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/QuickShareTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <!-- Quick Settings Tile in Android notification shade -->
+        <service
+            android:name=".DmxQuickSettingsTile"
+            android:label="@string/qs_tile_label"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

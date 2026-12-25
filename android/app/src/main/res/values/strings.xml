@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dmx_widget_description">Live download dashboard: progress, speed, ETA, storage warnings and quick actions.</string>
+    <string name="qs_tile_label">XDM</string>
+    <string name="quick_share_label">XDM Quick Download</string>
+    <string name="shortcut_paste_short">Paste &amp; Download</string>
+    <string name="shortcut_paste_long">Paste Clipboard &amp; Download</string>
+    <string name="shortcut_pause_all_short">Pause All</string>
+    <string name="shortcut_pause_all_long">Pause All Downloads</string>
+    <string name="shortcut_resume_all_short">Resume All</string>
+    <string name="shortcut_resume_all_long">Resume All Downloads</string>
+    <string name="shortcut_settings_short">Settings</string>
+    <string name="shortcut_settings_long">Open XDM Settings</string>
 </resources>

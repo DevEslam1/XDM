@@ -21,6 +21,7 @@ import '../widgets/app_lock_screen.dart';
 import '../widgets/settings_section_header.dart';
 import '../widgets/settings_tiles.dart';
 import '../widgets/system_monitors_card.dart';
+import 'android_power_screen.dart';
 import 'backup_restore_screen.dart';
 
 class AdvancedSettingsPage extends StatefulWidget {
@@ -618,6 +619,24 @@ class _AdvancedSettingsPageState extends State<AdvancedSettingsPage>
                     context,
                     MaterialPageRoute<void>(
                       builder: (_) => const BackupRestoreScreen(),
+                    ),
+                  );
+                },
+              ),
+              ActionTile(
+                accentColor: accent,
+                icon: Icons.thermostat_rounded,
+                title: isRtl
+                    ? 'حماية البطارية والحرارة ونظام أندرويد'
+                    : 'Android Power & Thermal Guard',
+                subtitle: isRtl
+                    ? 'حماية الحرارة، فهرسة المعرض، وإعدادات التشغيل التلقائي'
+                    : 'Battery temp throttle, Gallery MediaScanner & OEM Auto-Start',
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AndroidPowerScreen(),
                     ),
                   );
                 },

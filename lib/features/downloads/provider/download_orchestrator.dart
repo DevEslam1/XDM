@@ -17,6 +17,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:synchronized/synchronized.dart';
 
 import '../../../core/interfaces/i_download_engine.dart';
+import '../../../core/services/android_system_bridge.dart';
 import '../../../core/services/background_service.dart';
 import '../../../core/services/checksum_service.dart';
 import '../../../core/services/database_service.dart';
@@ -1947,6 +1948,10 @@ class DownloadOrchestrator {
     SiteIntelligenceService().recordOutcome(current.url, true);
 
     XdmAnnouncer.announce('${current.fileName} download complete');
+
+    if (current.localFilePath.isNotEmpty) {
+      unawaited(AndroidSystemBridge.scanMediaFile(current.localFilePath));
+    }
 
     // Auto-unarchive completed archives when matching per-domain rule enables it.
     if (!current.isTorrent &&
