@@ -503,6 +503,35 @@ class HttpTransferJob {
   /// Weak ETags (`W/"..."`) are forbidden by RFC 9110 §13.1.5 in `If-Range`
   /// and cause conforming servers to return `200 OK` instead of `206`.
   @visibleForTesting
+  /// Computes an adaptive disk write-buffer flush threshold (256 KB to 2 MB)
+  /// with hysteresis to cut I/O wakeups on high-speed links without stalling
+  /// progress reporting on slow links.
+  static int computeAdaptiveWriteBufferBytes(
+    double speedBytesPerSec, {
+    int currentBytes = 256 * 1024,
+  }) {
+    const kb256 = 256 * 1024;
+    const kb512 = 512 * 1024;
+    const mb1 = 1024 * 1024;
+    const mb2 = 2 * 1024 * 1024;
+
+    if (speedBytesPerSec >= 60 * 1024 * 1024) return mb2;
+    if (speedBytesPerSec >= 30 * 1024 * 1024) {
+      return currentBytes >= mb2 && speedBytesPerSec >= 45 * 1024 * 1024
+          ? mb2
+          : mb1;
+    }
+    if (speedBytesPerSec >= 10 * 1024 * 1024) {
+      return currentBytes >= mb1 && speedBytesPerSec >= 20 * 1024 * 1024
+          ? mb1
+          : kb512;
+    }
+    if (currentBytes >= kb512 && speedBytesPerSec >= 6 * 1024 * 1024) {
+      return kb512;
+    }
+    return kb256;
+  }
+
   static String? strongIfRangeValidator(String? etag, String? lastModified) {
     final trimmedEtag = etag?.trim();
     if (trimmedEtag != null &&
@@ -1628,7 +1657,14 @@ class HttpTransferJob {
       await _verifyResumedChunkHashes(st, writer);
     }
 
-    final failover = MirrorFailover([cmd.punyUrl, ...?cmd.mirrorUrls]);
+    final allMirrorUrls = <String>[
+      cmd.punyUrl,
+      ...?cmd.mirrorUrls,
+    ];
+    final failover = MirrorFailover(allMirrorUrls);
+    final mirrorEngine = allMirrorUrls.length > 1
+        ? MirrorParallelEngine(allMirrorUrls, failover: failover)
+        : null;
 
     try {
       await _executeAdaptiveScheduling(
@@ -1637,6 +1673,7 @@ class HttpTransferJob {
         writer: writer,
         governor: governor,
         failover: failover,
+        mirrorEngine: mirrorEngine,
         maxConcurrency: targetConcurrency,
       );
 
@@ -1714,6 +1751,7 @@ class HttpTransferJob {
       }
       rethrow;
     } finally {
+      await mirrorEngine?.dispose();
       _activeWriter = null;
       _activeGovernor = null;
       governor.removeTaskLimit(cmd.taskId);
@@ -1758,6 +1796,7 @@ class HttpTransferJob {
     required PositionalFileWriter writer,
     required BandwidthGovernor governor,
     required MirrorFailover failover,
+    MirrorParallelEngine? mirrorEngine,
     required int maxConcurrency,
   }) async {
     final activeSpeedPredictors = <int, SpeedPredictor>{};
@@ -1857,6 +1896,9 @@ class HttpTransferJob {
               !failFast.isCompleted) {
             _throwIfCancelled();
             attempts++;
+            final preferredUrl = mirrorEngine?.selectMirrorForChunk(chunkIndex);
+            final chunkSw = Stopwatch()..start();
+            final beforeBytes = chunk.downloaded;
             try {
               await _runChunk(
                 dio: dio,
@@ -1865,8 +1907,20 @@ class HttpTransferJob {
                 writer: writer,
                 governor: governor,
                 failover: failover,
+                preferredUrl: preferredUrl,
                 speedPredictor: activeSpeedPredictors[workerId],
               );
+              chunkSw.stop();
+              if (mirrorEngine != null && preferredUrl != null) {
+                final deltaBytes = chunk.downloaded - beforeBytes;
+                final elapsedMs = chunkSw.elapsedMilliseconds;
+                if (deltaBytes > 0 && elapsedMs > 0) {
+                  mirrorEngine.reportMirrorSpeed(
+                    preferredUrl,
+                    deltaBytes * 1000.0 / elapsedMs,
+                  );
+                }
+              }
               chunkSuccess = true;
               break;
             } catch (e) {
@@ -2132,6 +2186,7 @@ class HttpTransferJob {
     required PositionalFileWriter writer,
     required BandwidthGovernor governor,
     required MirrorFailover failover,
+    String? preferredUrl,
     SpeedPredictor? speedPredictor,
   }) async {
     var attempts = 0;
@@ -2140,7 +2195,9 @@ class HttpTransferJob {
     final maxTotalAttempts =
         (failover.hasAlternatives ? failover.remainingAlternatives + 1 : 1) *
             maxAttempts;
-    var activeUrl = failover.activeUrl;
+    var activeUrl = (preferredUrl != null && preferredUrl.isNotEmpty)
+        ? preferredUrl
+        : failover.activeUrl;
     var skipIfRangeThisChunk = false;
     var range200Retries = 0;
     final chunkStartWallClock = DateTime.now();
@@ -3171,13 +3228,10 @@ class HttpTransferJob {
           final writeBuf = BytesBuilder(copy: false);
           var singleStreamFlushBytes = 256 * 1024;
           int adaptiveFlushThreshold() {
-            if (singleStreamFlushBytes == 256 * 1024 &&
-                _lastSpeed > 60 * 1024 * 1024) {
-              singleStreamFlushBytes = 512 * 1024;
-            } else if (singleStreamFlushBytes == 512 * 1024 &&
-                _lastSpeed < 30 * 1024 * 1024) {
-              singleStreamFlushBytes = 256 * 1024;
-            }
+            singleStreamFlushBytes = computeAdaptiveWriteBufferBytes(
+              _lastSpeed,
+              currentBytes: singleStreamFlushBytes,
+            );
             return singleStreamFlushBytes;
           }
           Future<void> flushWriteBuf() async {

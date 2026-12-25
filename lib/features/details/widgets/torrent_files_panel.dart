@@ -49,6 +49,23 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
   final Set<String> _collapsedFolders = <String>{};
   bool _isExpanded = true;
   String _searchQuery = '';
+  String _selectedCategory = 'all';
+
+  static String classifyFileCategory(String fileName) {
+    final lower = fileName.toLowerCase();
+    final dot = lower.lastIndexOf('.');
+    if (dot < 0 || dot == lower.length - 1) return 'other';
+    final ext = lower.substring(dot + 1);
+    const videoExts = {'mp4', 'mkv', 'avi', 'webm', 'mov', 'm4v', 'ts', 'flv', 'wmv'};
+    const audioExts = {'mp3', 'flac', 'aac', 'ogg', 'wav', 'm4a', 'opus', 'alac'};
+    const archiveExts = {'zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'iso'};
+    const docExts = {'pdf', 'epub', 'txt', 'doc', 'docx', 'srt', 'ass', 'vtt', 'nfo', 'md'};
+    if (videoExts.contains(ext)) return 'video';
+    if (audioExts.contains(ext)) return 'audio';
+    if (archiveExts.contains(ext)) return 'archive';
+    if (docExts.contains(ext)) return 'docs';
+    return 'other';
+  }
 
   @override
   void dispose() {
@@ -110,6 +127,10 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
       final rawName = (f['name'] as String? ?? 'file_${i + 1}').trim();
       if (lowerQuery.isNotEmpty &&
           !rawName.toLowerCase().contains(lowerQuery)) {
+        continue;
+      }
+      if (_selectedCategory != 'all' &&
+          classifyFileCategory(rawName) != _selectedCategory) {
         continue;
       }
 
@@ -469,6 +490,51 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
                       borderRadius: BorderRadius.circular(DmxTokens.radiusMd),
                       borderSide: BorderSide(color: blueClr, width: 1.2),
                     ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final entry in <(String, String)>[
+                        ('all', isRtl ? 'الكل' : 'All'),
+                        ('video', isRtl ? 'فيديو' : 'Video'),
+                        ('audio', isRtl ? 'صوت' : 'Audio'),
+                        ('archive', isRtl ? 'أرشيف' : 'Archives'),
+                        ('docs', isRtl ? 'مستندات' : 'Docs'),
+                        ('other', isRtl ? 'أخرى' : 'Other'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 6),
+                          child: ChoiceChip(
+                            label: Text(
+                              entry.$2,
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontBody,
+                                fontSize: 11.5,
+                                color: _selectedCategory == entry.$1
+                                    ? Colors.white
+                                    : textClr,
+                              ),
+                            ),
+                            selected: _selectedCategory == entry.$1,
+                            selectedColor: blueClr,
+                            backgroundColor: panelBg,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            side: BorderSide(
+                              color: _selectedCategory == entry.$1
+                                  ? blueClr
+                                  : hairline,
+                              width: 0.8,
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _selectedCategory = entry.$1),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 10),

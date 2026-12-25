@@ -22,6 +22,7 @@ class FakeTorrentNative implements ITorrentNative {
   final Map<int, List<String>> _webSeeds = {};
   final Set<int> _sequential = {};
   final Set<int> _superSeeding = {};
+  final Map<int, Map<int, int>> pieceDeadlines = {};
   final Map<int, List<int>> _savedResumeData = {};
   final Map<int, List<PeerConnectionQuality>> _peers = {};
 
@@ -227,6 +228,7 @@ class FakeTorrentNative implements ITorrentNative {
     _webSeeds.clear();
     _sequential.clear();
     _superSeeding.clear();
+    pieceDeadlines.clear();
     _savedResumeData.clear();
     if (!_alertCtrl.isClosed) {
       await _alertCtrl.close();
@@ -320,6 +322,7 @@ class FakeTorrentNative implements ITorrentNative {
     _savedResumeData.remove(id);
     _sequential.remove(id);
     _superSeeding.remove(id);
+    pieceDeadlines.remove(id);
     if (!_statusCtrl.isClosed) {
       _statusCtrl.add(Map.unmodifiable(_statuses));
     }
@@ -586,7 +589,9 @@ class FakeTorrentNative implements ITorrentNative {
   }
 
   @override
-  void setPieceDeadline(int id, int pieceIndex, int deadlineMs) {}
+  void setPieceDeadline(int id, int pieceIndex, int deadlineMs) {
+    pieceDeadlines.putIfAbsent(id, () => {})[pieceIndex] = deadlineMs;
+  }
 
   @override
   Future<String?> createTorrent({

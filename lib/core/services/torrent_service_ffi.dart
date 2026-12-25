@@ -955,10 +955,10 @@ class TorrentService {
     var added = 0;
     // Mix reliable UDP + HTTP/HTTPS trackers up to 8 total so magnets with
     // only 1-4 dead UDP trackers still resolve behind restrictive NATs.
-    final udpTrackers = TrackerManager.defaultTrackers
-        .where((t) => t.startsWith('udp://'))
-        .toList();
-    final httpTrackers = TrackerManager.defaultTrackers
+    final allTrackers = TrackerManager.effectiveDefaultTrackers;
+    final udpTrackers =
+        allTrackers.where((t) => t.startsWith('udp://')).toList();
+    final httpTrackers = allTrackers
         .where((t) => t.startsWith('http://') || t.startsWith('https://'))
         .toList();
     final interleaved = <String>[];
@@ -1997,7 +1997,7 @@ class TorrentService {
           .map((t) => t.url.trim().toLowerCase())
           .toSet();
       var added = 0;
-      for (final tr in TrackerManager.defaultTrackers) {
+      for (final tr in TrackerManager.effectiveDefaultTrackers) {
         if (added >= 6) break;
         if (!existingUrls.contains(tr.toLowerCase())) {
           _native.addTracker(torrentId, tr, tier: 1);
@@ -2010,8 +2010,61 @@ class TorrentService {
     }
   }
 
+  /// Computes non-overlapping leading and trailing piece indices (first/last
+  /// [edgePercent] of pieces, clamped to 1..[maxEdgePieces] per edge) for fast
+  /// video/archive header & footer preview.
+  static ({List<int> leading, List<int> trailing}) computeEdgePieceIndices(
+    int totalPieces, {
+    double edgePercent = 0.02,
+    int maxEdgePieces = 8,
+  }) {
+    if (totalPieces <= 0) {
+      return (leading: const <int>[], trailing: const <int>[]);
+    }
+    if (totalPieces == 1) {
+      return (leading: const <int>[0], trailing: const <int>[]);
+    }
+    final edgeCount = (totalPieces * edgePercent)
+        .ceil()
+        .clamp(1, maxEdgePieces);
+    final leadingCount = edgeCount.clamp(1, totalPieces);
+    final leading = List<int>.generate(leadingCount, (i) => i);
+    final trailingStart = (totalPieces - edgeCount).clamp(leadingCount, totalPieces);
+    final trailing = [
+      for (var i = trailingStart; i < totalPieces; i++) i,
+    ];
+    return (leading: leading, trailing: trailing);
+  }
+
+  /// Prioritizes the first and last pieces of [torrentId] via piece deadlines
+  /// so media headers (MP4 moov / MKV cues) and archive central directories
+  /// finish first. Returns the number of piece deadlines scheduled.
+  static int prioritizeFirstAndLastPieces(
+    int torrentId, {
+    required int totalPieces,
+    double edgePercent = 0.02,
+    int maxEdgePieces = 8,
+  }) {
+    if (torrentId < 0 || totalPieces <= 0) return 0;
+    final edges = computeEdgePieceIndices(
+      totalPieces,
+      edgePercent: edgePercent,
+      maxEdgePieces: maxEdgePieces,
+    );
+    var scheduled = 0;
+    for (var i = 0; i < edges.leading.length; i++) {
+      _native.setPieceDeadline(torrentId, edges.leading[i], 100 + i * 50);
+      scheduled++;
+    }
+    for (var i = 0; i < edges.trailing.length; i++) {
+      _native.setPieceDeadline(torrentId, edges.trailing[i], 200 + i * 50);
+      scheduled++;
+    }
+    return scheduled;
+  }
+
   static void autoEnableSequentialForVideo(int torrentId) {
-    if (!isInitialized || torrentId < 0 || !sequentialDownloadSupported) return;
+    if (!isInitialized || torrentId < 0) return;
     try {
       final nativeFiles = _native.getFiles(torrentId);
       final hasVideo = nativeFiles.any((f) {
@@ -2025,14 +2078,19 @@ class TorrentService {
                 lower.endsWith('.m4v') ||
                 lower.endsWith('.ts'));
       });
-      if (hasVideo) {
-        enableSequentialDownload(torrentId, true);
+      final hasArchive = nativeFiles.any((f) {
+        final lower = f.name.toLowerCase();
+        return lower.endsWith('.zip') ||
+            lower.endsWith('.rar') ||
+            lower.endsWith('.7z');
+      });
+      if (hasVideo || hasArchive) {
+        if (hasVideo && sequentialDownloadSupported) {
+          enableSequentialDownload(torrentId, true);
+        }
         final totalPieces = _latestStats[torrentId]?.piecesTotal ?? 0;
         if (totalPieces > 0) {
-          setPieceDeadline(torrentId, 0, 100);
-          if (totalPieces > 1) {
-            setPieceDeadline(torrentId, totalPieces - 1, 200);
-          }
+          prioritizeFirstAndLastPieces(torrentId, totalPieces: totalPieces);
         }
       }
     } catch (_) {}

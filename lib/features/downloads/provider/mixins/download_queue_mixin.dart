@@ -7,6 +7,7 @@ import '../../../../core/services/database_service.dart';
 import '../../../../core/services/download_engine.dart';
 import '../../../../core/services/engines/connection_warmer.dart';
 import '../../../../core/services/power_monitor.dart';
+import '../../../../core/services/protocol_fallback_memory.dart';
 import '../../../../features/settings/provider/settings_provider.dart';
 import '../../models/download_task.dart';
 
@@ -172,6 +173,29 @@ mixin DownloadQueueMixin {
   // ---------------------------------------------------------------------------
   // Queue pump
   // ---------------------------------------------------------------------------
+  /// Counts active downloads excluding stalled torrents (speed < [slowTorrentThresholdBps]
+  /// after [stalledGracePeriod]) so zero-seed torrents don't starve the queue.
+  static int countEffectiveActiveDownloads(
+    List<DownloadTask> tasks, {
+    DateTime? now,
+    double slowTorrentThresholdBps = 2048.0,
+    Duration stalledGracePeriod = const Duration(minutes: 2),
+  }) {
+    final currentTime = now ?? DateTime.now();
+    var count = 0;
+    for (final t in tasks) {
+      if (t.status != DownloadStatus.downloading) continue;
+      if (t.isTorrent) {
+        final age = currentTime.difference(t.updatedAt);
+        if (age >= stalledGracePeriod && t.speed < slowTorrentThresholdBps) {
+          continue;
+        }
+      }
+      count++;
+    }
+    return count;
+  }
+
   static const int _maxConsecutivePumps = 8;
   bool _pumpScheduled = false;
 
@@ -212,14 +236,20 @@ mixin DownloadQueueMixin {
 
         final settings = providerSettingsProvider;
         final tasksSnapshot = List<DownloadTask>.unmodifiable(providerTasks);
-        final activeCount = tasksSnapshot
+        final rawActiveCount = tasksSnapshot
             .where((t) => t.status == DownloadStatus.downloading)
             .length;
+        final activeCount = countEffectiveActiveDownloads(tasksSnapshot);
 
         final effectiveActive = activeCount + pendingStartCount;
         final maxActive = effectiveOverride ?? settings.maxDownloads;
+        // Hard safety ceiling so stalled torrents never cause unbounded active sessions.
+        final hardActiveCeiling = maxActive + 2;
 
-        if (effectiveActive >= maxActive) break;
+        if (effectiveActive >= maxActive ||
+            (rawActiveCount + pendingStartCount) >= hardActiveCeiling) {
+          break;
+        }
 
         final queued = tasksSnapshot
             .where((task) =>
@@ -252,7 +282,11 @@ mixin DownloadQueueMixin {
 
         var startedThisPass = 0;
         for (final task in queued) {
-          if (effectiveActive + startedThisPass >= maxActive) break;
+          if (effectiveActive + startedThisPass >= maxActive ||
+              (rawActiveCount + pendingStartCount + startedThisPass) >=
+                  hardActiveCeiling) {
+            break;
+          }
 
           final isRunning = tasksSnapshot.any(
             (t) => t.id == task.id && t.status == DownloadStatus.downloading,
@@ -268,7 +302,12 @@ mixin DownloadQueueMixin {
             settings.defaultThreadCount,
           );
           final effectiveThreads = max(1, baseLimit);
-          final clampedThreads = min(task.threadCount, effectiveThreads);
+          var clampedThreads = min(task.threadCount, effectiveThreads);
+          final learnedHostCap =
+              ProtocolFallbackMemory.getHostConcurrencyCap(task.url);
+          if (learnedHostCap != null && learnedHostCap > 0) {
+            clampedThreads = min(clampedThreads, learnedHostCap);
+          }
           effectiveThreadOverrides[task.id] = clampedThreads;
 
           try {

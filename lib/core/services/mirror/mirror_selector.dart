@@ -295,6 +295,36 @@ class MirrorParallelEngine implements DisposableService {
 
   List<String> get mirrorUrls => List.unmodifiable(_mirrorUrls);
 
+  /// Selects a healthy, non-slow mirror for [chunkIndex] so parallel chunk
+  /// workers stripe across fast mirrors instead of hammering a single host.
+  String? selectMirrorForChunk(int chunkIndex) {
+    if (_mirrorUrls.isEmpty) return null;
+    final nonBlacklisted = _mirrorUrls
+        .where((u) => !MirrorHealthStore.instance.isBlacklisted(u))
+        .toList();
+    final pool = nonBlacklisted.isNotEmpty ? nonBlacklisted : _mirrorUrls;
+    if (pool.length == 1) return pool.first;
+
+    List<String> fastPool = pool;
+    if (_mirrorStates.length > 1) {
+      final speeds = pool
+          .map((u) => _mirrorStates[u]?.averageSpeed ?? 0.0)
+          .where((s) => s > 0)
+          .toList();
+      if (speeds.length > 1) {
+        final avg = speeds.reduce((a, b) => a + b) / speeds.length;
+        final filtered = pool.where((u) {
+          final s = _mirrorStates[u]?.averageSpeed ?? 0.0;
+          return s <= 0 || s >= avg * 0.33;
+        }).toList();
+        if (filtered.isNotEmpty) {
+          fastPool = filtered;
+        }
+      }
+    }
+    return fastPool[chunkIndex.abs() % fastPool.length];
+  }
+
   int? _cachedTotalThreads;
   Map<String, List<int>>? _cachedDistribution;
 
