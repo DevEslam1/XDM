@@ -251,6 +251,7 @@ void main() {
           position: 0,
           createdAt: 1,
           lastVisitedAt: 1,
+          isPinned: false,
         ),
         const SavedBrowserTab(
           id: 'db2',
@@ -260,6 +261,7 @@ void main() {
           position: 1,
           createdAt: 1,
           lastVisitedAt: 2,
+          isPinned: false,
         ),
       ];
 
@@ -279,6 +281,7 @@ void main() {
           position: 0,
           createdAt: 1,
           lastVisitedAt: 1,
+          isPinned: false,
         ),
         const SavedBrowserTab(
           id: 'r2',
@@ -288,6 +291,7 @@ void main() {
           position: 1,
           createdAt: 1,
           lastVisitedAt: 2,
+          isPinned: false,
         ),
       ];
       await manager.applyRestoredTabs(saved);
@@ -325,6 +329,7 @@ void main() {
           position: 0,
           createdAt: 1,
           lastVisitedAt: 1,
+          isPinned: false,
         ),
         const SavedBrowserTab(
           id: 'safe1',
@@ -334,6 +339,7 @@ void main() {
           position: 1,
           createdAt: 2,
           lastVisitedAt: 2,
+          isPinned: false,
         ),
         const SavedBrowserTab(
           id: 'safe2',
@@ -343,6 +349,7 @@ void main() {
           position: 2,
           createdAt: 3,
           lastVisitedAt: 3,
+          isPinned: false,
         ),
       ];
       await manager.applyRestoredTabs(saved);

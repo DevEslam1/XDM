@@ -330,6 +330,7 @@ class HiveMigrationService {
               lastVisitedAt: val['lastVisitedAt'] as int? ??
                   DateTime.now().millisecondsSinceEpoch,
               faviconUrl: val['faviconUrl'] as String?,
+              isPinned: false,
             ),
           );
           parsedValues.add(val);

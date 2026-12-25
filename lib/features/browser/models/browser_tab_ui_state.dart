@@ -15,6 +15,7 @@ class BrowserTabUiState {
   bool hasVideoElement;
   bool isPlayingAudio;
   bool isDownloading;
+  bool isPinned;
   int lastVisitedAtMs;
   String? faviconUrl;
 
@@ -60,6 +61,7 @@ class BrowserTabUiState {
     this.hasVideoElement = false,
     this.isPlayingAudio = false,
     this.isDownloading = false,
+    this.isPinned = false,
     int? lastVisitedAtMs,
     this.faviconUrl,
     Uint8List? faviconBytes,

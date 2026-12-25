@@ -304,7 +304,7 @@ abstract class _BrowserScreenStateBase extends State<BrowserScreen>
 
   void _cleanupTabState(String tabId);
 
-  void _closeTabAtIndex(int index);
+  void _closeTabAtIndex(int index, {bool showUndo = true}); // ignore: unused_element_parameter
   bool _closeAdBlockedTabIfAppropriate(BrowserTab tab, {String? blockedUrl});
   void _openInNewTab(
     String url, {

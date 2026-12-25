@@ -117,14 +117,19 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                       (isDesktop(context) || isTabletLandscape(context)) &&
                           !isPhoneLandscape(context) &&
                           MediaQuery.of(context).size.height >= 600;
-                  final mainContent = Column(
-                    children: [
-                      ValueListenableBuilder<bool>(
+                  final isBottomBar = settings.bottomAddressBar;
+                  final bottomBarPad = isBottomBar
+                      ? MediaQuery.paddingOf(context).bottom
+                      : 0.0;
+                  final barHeight = kToolbarHeight +
+                      (isBottomBar ? bottomBarPad : statusBarHeight);
+                  final addressBarWidget = ValueListenableBuilder<bool>(
                         valueListenable: _showBarsNotifier,
                         builder: (context, showBars, child) {
                           return AnimatedSlide(
-                            offset:
-                                showBars ? Offset.zero : const Offset(0, -1.2),
+                            offset: showBars
+                                ? Offset.zero
+                                : Offset(0, isBottomBar ? 1.2 : -1.2),
                             duration: DmxMotion.effectiveDuration(
                                 context, DmxMotion.base),
                             curve: DmxMotion.decelerate,
@@ -136,9 +141,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                 duration: DmxMotion.effectiveDuration(
                                     context, DmxMotion.base),
                                 curve: DmxMotion.standard,
-                                height: showBars
-                                    ? (kToolbarHeight + statusBarHeight)
-                                    : 0,
+                                height: showBars ? barHeight : 0,
                                 clipBehavior: Clip.hardEdge,
                                 decoration: const BoxDecoration(),
                                 child: child,
@@ -152,8 +155,10 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                             sigmaX: 12,
                             sigmaY: 12,
                             child: Container(
-                              padding: EdgeInsets.only(top: statusBarHeight),
-                              height: kToolbarHeight + statusBarHeight,
+                              padding: isBottomBar
+                                  ? EdgeInsets.only(bottom: bottomBarPad)
+                                  : EdgeInsets.only(top: statusBarHeight),
+                              height: barHeight,
                               decoration: BoxDecoration(
                                 color: settings.isAmoledMode
                                     ? AppTheme.amoledBackground
@@ -166,7 +171,25 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                 : AppTheme.lightSurface)
                                             .withValues(alpha: 0.88)),
                                 border: Border(
-                                  bottom: BorderSide(
+                                  top: isBottomBar
+                                      ? BorderSide(
+                                          color: settings.isAmoledMode
+                                              ? (isDark
+                                                  ? AppTheme.amoledBorder
+                                                  : AppTheme.lightBorder)
+                                              : (settings.classicUi
+                                                  ? (isDark
+                                                      ? AppTheme.border
+                                                      : AppTheme.lightBorder)
+                                                  : (isDark
+                                                      ? AppTheme.glassBorder
+                                                      : AppTheme.lightGlassBorder)),
+                                          width: settings.classicUi ? 1.0 : 0.8,
+                                        )
+                                      : BorderSide.none,
+                                  bottom: isBottomBar
+                                      ? BorderSide.none
+                                      : BorderSide(
                                     color: settings.isAmoledMode
                                         ? (isDark
                                             ? AppTheme.amoledBorder
@@ -187,10 +210,11 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                 onHorizontalDragEnd: (details) {
                                   if (_isFocused) return;
                                   if (details.primaryVelocity == null) return;
+                                  final dir = isRtl ? -1 : 1;
                                   if (details.primaryVelocity! > 0) {
-                                    _switchToTabRelative(-1);
+                                    _switchToTabRelative(-1 * dir);
                                   } else if (details.primaryVelocity! < 0) {
-                                    _switchToTabRelative(1);
+                                    _switchToTabRelative(1 * dir);
                                   }
                                 },
                                 child: LayoutBuilder(
@@ -273,6 +297,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                           // Single unified SmartUrlBar capsule
                                           Expanded(
                                             child: SmartUrlBar(
+                                              openUpward: settings.bottomAddressBar,
                                               controller: _urlController,
                                               focusNode: _focusNode,
                                               isDark: isDark,
@@ -859,7 +884,19 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                             ),
                           ),
                         ),
-                      ),
+                      );
+                  final mainContent = Column(
+                    children: [
+                      if (!isBottomBar) addressBarWidget,
+                      if (isBottomBar && statusBarHeight > 0)
+                        Container(
+                          height: statusBarHeight,
+                          color: settings.isAmoledMode
+                              ? AppTheme.amoledBackground
+                              : (isDark
+                                  ? AppTheme.surface
+                                  : AppTheme.lightSurface),
+                        ),
                       // UX 3.15: Incognito banner (below the URL bar)
                       if ((activeTab.isIncognito ||
                               settings.incognitoEnabled) &&
@@ -1201,6 +1238,10 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                 bottom: MediaQuery.viewInsetsOf(context).bottom,
                                 child: SafeArea(
                                   top: false,
+                                  bottom:
+                                      MediaQuery.viewInsetsOf(context).bottom ==
+                                              0 &&
+                                          !isBottomBar,
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 8, vertical: 4),
@@ -1329,9 +1370,15 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                               Positioned(
                                 left: 0,
                                 right: 0,
-                                bottom: MediaQuery.viewInsetsOf(context).bottom,
+                                bottom: MediaQuery.viewInsetsOf(context).bottom +
+                                    (_findPanelVisible ? 56.0 : 0.0),
                                 child: SafeArea(
                                   top: false,
+                                  bottom:
+                                      MediaQuery.viewInsetsOf(context).bottom ==
+                                              0 &&
+                                          !_findPanelVisible &&
+                                          !isBottomBar,
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 12, vertical: 6),
@@ -1512,6 +1559,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                           ],
                         ),
                       ),
+                      if (isBottomBar) addressBarWidget,
                     ],
                   );
                   return Row(

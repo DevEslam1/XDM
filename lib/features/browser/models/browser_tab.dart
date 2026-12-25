@@ -55,6 +55,7 @@ class BrowserTab {
     Color? themeColor,
     bool isPlayingAudio = false,
     bool isDownloading = false,
+    bool isPinned = false,
   })  : _url = BrowserTabIdentity.normalizeUrl(url),
         identity = BrowserTabIdentity(
           id: id,
@@ -88,6 +89,7 @@ class BrowserTab {
           themeColor: themeColor,
           isPlayingAudio: isPlayingAudio,
           isDownloading: isDownloading,
+          isPinned: isPinned,
         ),
         isHome = isHome ?? BrowserTabIdentity.isHomeUrl(url);
 
@@ -230,6 +232,9 @@ class BrowserTab {
 
   bool get isDownloading => uiState.isDownloading;
   set isDownloading(bool val) => uiState.isDownloading = val;
+
+  bool get isPinned => uiState.isPinned;
+  set isPinned(bool val) => uiState.isPinned = val;
 
   int get lastVisitedAtMs => uiState.lastVisitedAtMs;
   set lastVisitedAtMs(int val) => uiState.lastVisitedAtMs = val;

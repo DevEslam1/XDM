@@ -3454,6 +3454,16 @@ class $BrowserTabsTable extends BrowserTabs
   late final GeneratedColumn<String> faviconUrl = GeneratedColumn<String>(
       'favicon_url', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _isPinnedMeta =
+      const VerificationMeta('isPinned');
+  @override
+  late final GeneratedColumn<bool> isPinned = GeneratedColumn<bool>(
+      'is_pinned', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_pinned" IN (0, 1))'),
+      defaultValue: const Constant(false));
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -3463,7 +3473,8 @@ class $BrowserTabsTable extends BrowserTabs
         position,
         createdAt,
         lastVisitedAt,
-        faviconUrl
+        faviconUrl,
+        isPinned
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3516,6 +3527,10 @@ class $BrowserTabsTable extends BrowserTabs
           faviconUrl.isAcceptableOrUnknown(
               data['favicon_url']!, _faviconUrlMeta));
     }
+    if (data.containsKey('is_pinned')) {
+      context.handle(_isPinnedMeta,
+          isPinned.isAcceptableOrUnknown(data['is_pinned']!, _isPinnedMeta));
+    }
     return context;
   }
 
@@ -3541,6 +3556,8 @@ class $BrowserTabsTable extends BrowserTabs
           .read(DriftSqlType.int, data['${effectivePrefix}last_visited_at'])!,
       faviconUrl: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}favicon_url']),
+      isPinned: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_pinned'])!,
     );
   }
 
@@ -3559,6 +3576,7 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
   final int createdAt;
   final int lastVisitedAt;
   final String? faviconUrl;
+  final bool isPinned;
   const SavedBrowserTab(
       {required this.id,
       required this.url,
@@ -3567,7 +3585,8 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
       required this.position,
       required this.createdAt,
       required this.lastVisitedAt,
-      this.faviconUrl});
+      this.faviconUrl,
+      required this.isPinned});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -3581,6 +3600,7 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
     if (!nullToAbsent || faviconUrl != null) {
       map['favicon_url'] = Variable<String>(faviconUrl);
     }
+    map['is_pinned'] = Variable<bool>(isPinned);
     return map;
   }
 
@@ -3596,6 +3616,7 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
       faviconUrl: faviconUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(faviconUrl),
+      isPinned: Value(isPinned),
     );
   }
 
@@ -3611,6 +3632,7 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
       createdAt: serializer.fromJson<int>(json['createdAt']),
       lastVisitedAt: serializer.fromJson<int>(json['lastVisitedAt']),
       faviconUrl: serializer.fromJson<String?>(json['faviconUrl']),
+      isPinned: serializer.fromJson<bool>(json['isPinned']),
     );
   }
   @override
@@ -3625,6 +3647,7 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
       'createdAt': serializer.toJson<int>(createdAt),
       'lastVisitedAt': serializer.toJson<int>(lastVisitedAt),
       'faviconUrl': serializer.toJson<String?>(faviconUrl),
+      'isPinned': serializer.toJson<bool>(isPinned),
     };
   }
 
@@ -3636,7 +3659,8 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
           int? position,
           int? createdAt,
           int? lastVisitedAt,
-          Value<String?> faviconUrl = const Value.absent()}) =>
+          Value<String?> faviconUrl = const Value.absent(),
+          bool? isPinned}) =>
       SavedBrowserTab(
         id: id ?? this.id,
         url: url ?? this.url,
@@ -3646,6 +3670,7 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
         createdAt: createdAt ?? this.createdAt,
         lastVisitedAt: lastVisitedAt ?? this.lastVisitedAt,
         faviconUrl: faviconUrl.present ? faviconUrl.value : this.faviconUrl,
+        isPinned: isPinned ?? this.isPinned,
       );
   SavedBrowserTab copyWithCompanion(BrowserTabsCompanion data) {
     return SavedBrowserTab(
@@ -3660,6 +3685,7 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
           : this.lastVisitedAt,
       faviconUrl:
           data.faviconUrl.present ? data.faviconUrl.value : this.faviconUrl,
+      isPinned: data.isPinned.present ? data.isPinned.value : this.isPinned,
     );
   }
 
@@ -3673,14 +3699,15 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
           ..write('position: $position, ')
           ..write('createdAt: $createdAt, ')
           ..write('lastVisitedAt: $lastVisitedAt, ')
-          ..write('faviconUrl: $faviconUrl')
+          ..write('faviconUrl: $faviconUrl, ')
+          ..write('isPinned: $isPinned')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
-      id, url, title, isActive, position, createdAt, lastVisitedAt, faviconUrl);
+  int get hashCode => Object.hash(id, url, title, isActive, position, createdAt,
+      lastVisitedAt, faviconUrl, isPinned);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3692,7 +3719,8 @@ class SavedBrowserTab extends DataClass implements Insertable<SavedBrowserTab> {
           other.position == this.position &&
           other.createdAt == this.createdAt &&
           other.lastVisitedAt == this.lastVisitedAt &&
-          other.faviconUrl == this.faviconUrl);
+          other.faviconUrl == this.faviconUrl &&
+          other.isPinned == this.isPinned);
 }
 
 class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
@@ -3704,6 +3732,7 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
   final Value<int> createdAt;
   final Value<int> lastVisitedAt;
   final Value<String?> faviconUrl;
+  final Value<bool> isPinned;
   final Value<int> rowid;
   const BrowserTabsCompanion({
     this.id = const Value.absent(),
@@ -3714,6 +3743,7 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
     this.createdAt = const Value.absent(),
     this.lastVisitedAt = const Value.absent(),
     this.faviconUrl = const Value.absent(),
+    this.isPinned = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BrowserTabsCompanion.insert({
@@ -3725,6 +3755,7 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
     required int createdAt,
     this.lastVisitedAt = const Value.absent(),
     this.faviconUrl = const Value.absent(),
+    this.isPinned = const Value.absent(),
     this.rowid = const Value.absent(),
   })  : id = Value(id),
         url = Value(url),
@@ -3738,6 +3769,7 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
     Expression<int>? createdAt,
     Expression<int>? lastVisitedAt,
     Expression<String>? faviconUrl,
+    Expression<bool>? isPinned,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3749,6 +3781,7 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
       if (createdAt != null) 'created_at': createdAt,
       if (lastVisitedAt != null) 'last_visited_at': lastVisitedAt,
       if (faviconUrl != null) 'favicon_url': faviconUrl,
+      if (isPinned != null) 'is_pinned': isPinned,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3762,6 +3795,7 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
       Value<int>? createdAt,
       Value<int>? lastVisitedAt,
       Value<String?>? faviconUrl,
+      Value<bool>? isPinned,
       Value<int>? rowid}) {
     return BrowserTabsCompanion(
       id: id ?? this.id,
@@ -3772,6 +3806,7 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
       createdAt: createdAt ?? this.createdAt,
       lastVisitedAt: lastVisitedAt ?? this.lastVisitedAt,
       faviconUrl: faviconUrl ?? this.faviconUrl,
+      isPinned: isPinned ?? this.isPinned,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3803,6 +3838,9 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
     if (faviconUrl.present) {
       map['favicon_url'] = Variable<String>(faviconUrl.value);
     }
+    if (isPinned.present) {
+      map['is_pinned'] = Variable<bool>(isPinned.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3820,6 +3858,7 @@ class BrowserTabsCompanion extends UpdateCompanion<SavedBrowserTab> {
           ..write('createdAt: $createdAt, ')
           ..write('lastVisitedAt: $lastVisitedAt, ')
           ..write('faviconUrl: $faviconUrl, ')
+          ..write('isPinned: $isPinned, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5739,6 +5778,7 @@ typedef $$BrowserTabsTableCreateCompanionBuilder = BrowserTabsCompanion
   required int createdAt,
   Value<int> lastVisitedAt,
   Value<String?> faviconUrl,
+  Value<bool> isPinned,
   Value<int> rowid,
 });
 typedef $$BrowserTabsTableUpdateCompanionBuilder = BrowserTabsCompanion
@@ -5751,6 +5791,7 @@ typedef $$BrowserTabsTableUpdateCompanionBuilder = BrowserTabsCompanion
   Value<int> createdAt,
   Value<int> lastVisitedAt,
   Value<String?> faviconUrl,
+  Value<bool> isPinned,
   Value<int> rowid,
 });
 
@@ -5786,6 +5827,9 @@ class $$BrowserTabsTableFilterComposer
 
   ColumnFilters<String> get faviconUrl => $composableBuilder(
       column: $table.faviconUrl, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isPinned => $composableBuilder(
+      column: $table.isPinned, builder: (column) => ColumnFilters(column));
 }
 
 class $$BrowserTabsTableOrderingComposer
@@ -5821,6 +5865,9 @@ class $$BrowserTabsTableOrderingComposer
 
   ColumnOrderings<String> get faviconUrl => $composableBuilder(
       column: $table.faviconUrl, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isPinned => $composableBuilder(
+      column: $table.isPinned, builder: (column) => ColumnOrderings(column));
 }
 
 class $$BrowserTabsTableAnnotationComposer
@@ -5855,6 +5902,9 @@ class $$BrowserTabsTableAnnotationComposer
 
   GeneratedColumn<String> get faviconUrl => $composableBuilder(
       column: $table.faviconUrl, builder: (column) => column);
+
+  GeneratedColumn<bool> get isPinned =>
+      $composableBuilder(column: $table.isPinned, builder: (column) => column);
 }
 
 class $$BrowserTabsTableTableManager extends RootTableManager<
@@ -5891,6 +5941,7 @@ class $$BrowserTabsTableTableManager extends RootTableManager<
             Value<int> createdAt = const Value.absent(),
             Value<int> lastVisitedAt = const Value.absent(),
             Value<String?> faviconUrl = const Value.absent(),
+            Value<bool> isPinned = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               BrowserTabsCompanion(
@@ -5902,6 +5953,7 @@ class $$BrowserTabsTableTableManager extends RootTableManager<
             createdAt: createdAt,
             lastVisitedAt: lastVisitedAt,
             faviconUrl: faviconUrl,
+            isPinned: isPinned,
             rowid: rowid,
           ),
           createCompanionCallback: ({
@@ -5913,6 +5965,7 @@ class $$BrowserTabsTableTableManager extends RootTableManager<
             required int createdAt,
             Value<int> lastVisitedAt = const Value.absent(),
             Value<String?> faviconUrl = const Value.absent(),
+            Value<bool> isPinned = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               BrowserTabsCompanion.insert(
@@ -5924,6 +5977,7 @@ class $$BrowserTabsTableTableManager extends RootTableManager<
             createdAt: createdAt,
             lastVisitedAt: lastVisitedAt,
             faviconUrl: faviconUrl,
+            isPinned: isPinned,
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0

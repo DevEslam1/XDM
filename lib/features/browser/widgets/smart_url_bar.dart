@@ -49,6 +49,7 @@ class SmartUrlBar extends StatefulWidget {
   final VoidCallback? onStopLoading;
   final VoidCallback? onShieldPressed;
   final bool isHttps;
+  final bool openUpward;
 
   const SmartUrlBar({
     super.key,
@@ -63,6 +64,7 @@ class SmartUrlBar extends StatefulWidget {
     this.onStopLoading,
     this.onShieldPressed,
     this.isHttps = false,
+    this.openUpward = false,
   });
 
   static final RegExp _whitespaceRegex = RegExp(r'\s');
@@ -639,7 +641,8 @@ class _SmartUrlBarState extends State<SmartUrlBar>
         final targetOffset = renderBox != null && renderBox.attached
             ? renderBox.localToGlobal(Offset.zero)
             : Offset.zero;
-        final barBottom = targetOffset.dy + (renderBox?.size.height ?? 42) + 8;
+        final barTop = targetOffset.dy;
+        final barBottom = barTop + (renderBox?.size.height ?? 42) + 8;
 
         final mq = MediaQuery.of(ctx);
         final viewInsets = mq.viewInsets.bottom;
@@ -649,17 +652,28 @@ class _SmartUrlBarState extends State<SmartUrlBar>
         final effectiveTop = barBottom
             .clamp(minTop, math.max(minTop, visibleBottom - 72.0))
             .toDouble();
-        final maxDropdownHeight = math
-            .min(mq.size.height * 0.45, visibleBottom - effectiveTop)
-            .clamp(64.0, mq.size.height * 0.45)
-            .toDouble();
+        final upwardBottom = math.max(
+          viewInsets + 8.0,
+          mq.size.height - barTop + 8.0,
+        );
+        final availableUpward = math.max(64.0, barTop - minTop - 8.0);
+        final maxDropdownHeight = widget.openUpward
+            ? math
+                .min(mq.size.height * 0.45, availableUpward)
+                .clamp(64.0, mq.size.height * 0.45)
+                .toDouble()
+            : math
+                .min(mq.size.height * 0.45, visibleBottom - effectiveTop)
+                .clamp(64.0, mq.size.height * 0.45)
+                .toDouble();
 
         return Directionality(
           textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
           child: Stack(
             children: [
               Positioned(
-                top: effectiveTop,
+                top: widget.openUpward ? null : effectiveTop,
+                bottom: widget.openUpward ? upwardBottom : null,
                 left: 12,
                 right: 12,
                 child: Center(

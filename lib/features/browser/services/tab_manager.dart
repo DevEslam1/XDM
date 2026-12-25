@@ -215,7 +215,8 @@ class TabManager extends ChangeNotifier {
       if (recentIds.contains(tab.id) ||
           tab.isHome ||
           tab.isPlayingAudio ||
-          tab.isDownloading) {
+          tab.isDownloading ||
+          tab.isPinned) {
         continue;
       }
       if (!tab.isSuspended ||
@@ -251,7 +252,7 @@ class TabManager extends ChangeNotifier {
         '[TabManager] Handling memory pressure: closing inactive tabs');
     final activeId = activeTab?.id;
     final inactiveIds = _tabs
-        .where((t) => t.id != activeId && !t.isDownloading)
+        .where((t) => t.id != activeId && !t.isDownloading && !t.isPinned)
         .map((t) => t.id)
         .toList();
     for (final id in inactiveIds) {
@@ -266,7 +267,7 @@ class TabManager extends ChangeNotifier {
     final cap = effectiveMaxTabs;
     if (_tabs.length < cap) return;
     final prevActiveId = activeTab?.id;
-    final inactive = _tabs.where((t) => t.id != prevActiveId).toList();
+    final inactive = _tabs.where((t) => t.id != prevActiveId && !t.isPinned).toList();
     if (inactive.isEmpty) return;
 
     final idleCandidates =
@@ -363,8 +364,78 @@ class TabManager extends ChangeNotifier {
     saveTabs();
   }
 
+  /// Toggles the pinned state of [tabId]. Pinned tabs are kept at the start of
+  /// the tab strip and protected from accidental close and LRU eviction.
+  bool togglePinTab(String tabId) {
+    if (_isDisposed) return false;
+    final idx = _tabs.indexWhere((t) => t.id == tabId);
+    if (idx == -1) return false;
+    final activeId = activeTab?.id;
+    final tab = _tabs[idx];
+    tab.isPinned = !tab.isPinned;
+
+    // Reorder so pinned tabs stay grouped at the start of the list.
+    _tabs.removeAt(idx);
+    if (tab.isPinned) {
+      int insertAt = 0;
+      while (insertAt < _tabs.length && _tabs[insertAt].isPinned) {
+        insertAt++;
+      }
+      _tabs.insert(insertAt, tab);
+    } else {
+      int firstUnpinned = 0;
+      while (firstUnpinned < _tabs.length && _tabs[firstUnpinned].isPinned) {
+        firstUnpinned++;
+      }
+      _tabs.insert(firstUnpinned, tab);
+    }
+
+    if (activeId != null) {
+      final restoredIdx = _tabs.indexWhere((t) => t.id == activeId);
+      if (restoredIdx != -1) _currentIndex = restoredIdx;
+    }
+    _safeNotifyListeners();
+    saveTabs();
+    return tab.isPinned;
+  }
+
+  /// Restores a recently closed tab (e.g. from the 3-second Undo snackbar),
+  /// inserting it near [insertAtIndex] and switching to it.
+  BrowserTab? restoreClosedTab({
+    required String url,
+    String title = '',
+    bool isIncognito = false,
+    bool isPinned = false,
+    int? insertAtIndex,
+  }) {
+    if (_isDisposed || !isActive()) return null;
+    if (!isSafeRestoredUrl(url)) return null;
+    final oldActive = activeTab;
+    final restored = createTab(
+      initialUrl: url,
+      isIncognito: isIncognito,
+      origin: TabOrigin.userDirect,
+    );
+    if (title.isNotEmpty) restored.title = title;
+    restored.isPinned = isPinned;
+    restored.lastVisitedAt = DateTime.now().millisecondsSinceEpoch;
+
+    final clampedIdx = (insertAtIndex ?? _tabs.length).clamp(0, _tabs.length);
+    _tabs.insert(clampedIdx, restored);
+    if (oldActive != null && oldActive.id != restored.id) {
+      _pushTabHistory(oldActive);
+    }
+    _currentIndex = clampedIdx;
+    _safeNotifyListeners();
+    syncUrlController();
+    updateNavState();
+    saveTabs();
+    return restored;
+  }
+
   /// Closes a tab by ID with atomic state update and smooth LRU/adjacent fallback.
-  void closeTab(String tabId) {
+  /// Pinned tabs are protected unless [force] is true.
+  void closeTab(String tabId, {bool force = false}) {
     if (_isDisposed) return;
     final targetIndex = _tabs.indexWhere((t) => t.id == tabId);
     if (targetIndex == -1) return;
@@ -372,6 +443,7 @@ class TabManager extends ChangeNotifier {
     final prevActiveId = activeTab?.id;
     final isClosingActive = targetIndex == _currentIndex;
     final closingTab = _tabs[targetIndex];
+    if (closingTab.isPinned && !force) return;
 
     // Dispose WebView controllers BEFORE removing from list (PERF-6)
     _disposeTabControllers(closingTab);
@@ -466,7 +538,8 @@ class TabManager extends ChangeNotifier {
                 t.origin == TabOrigin.redirect) &&
             t.id != prevActiveId &&
             !t.isPlayingAudio &&
-            !t.isDownloading)
+            !t.isDownloading &&
+            !t.isPinned)
         .toList()
       ..sort((a, b) => a.lastVisitedAt.compareTo(b.lastVisitedAt));
 
@@ -564,6 +637,7 @@ class TabManager extends ChangeNotifier {
             'url': tab.url,
             'title': tab.title,
             'isIncognito': false,
+            'isPinned': tab.isPinned,
           },
         )
         .toList();
@@ -597,6 +671,7 @@ class TabManager extends ChangeNotifier {
           createdAt: tab.createdAtMs,
           lastVisitedAt: tab.lastVisitedAt,
           faviconUrl: tab.faviconUrl,
+          isPinned: tab.isPinned,
         ),
       );
     }
@@ -739,6 +814,7 @@ class TabManager extends ChangeNotifier {
               autoLoad: false,
             );
             tab.title = title;
+            tab.isPinned = item['isPinned'] as bool? ?? false;
             loadedTabs.add(tab);
           }
         }
@@ -812,6 +888,7 @@ class TabManager extends ChangeNotifier {
       if (row.lastVisitedAt > 0) {
         tab.lastVisitedAt = row.lastVisitedAt;
       }
+      tab.isPinned = row.isPinned;
       newTabs.add(tab);
     }
 

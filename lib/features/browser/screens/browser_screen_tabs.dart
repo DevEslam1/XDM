@@ -978,7 +978,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                       // E21: Tab Switcher Tab Select/Deselect Animation & Swipe to Close
                                       return Dismissible(
                                         key: ValueKey(tab.id),
-                                        direction: DismissDirection.horizontal,
+                                        direction: tab.isPinned ? DismissDirection.none : DismissDirection.horizontal,
                                         background: Container(
                                           margin: const EdgeInsets.symmetric(
                                             vertical: 4,
@@ -1009,11 +1009,20 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                         ),
                                         onDismissed: (direction) {
                                           triggerHaptic(settings);
+                                          final closedUrl = tab.url;
+                                          final closedTitle = tab.title;
+                                          final closedIncognito = tab.isIncognito;
                                           setModalState(() {
                                             _recordClosedTab(tab);
                                             _tabManager.closeTab(tab.id);
                                             _updateLruOrder();
                                           });
+                                          _showUndoCloseTabSnackbar(
+                                            url: closedUrl,
+                                            title: closedTitle,
+                                            isIncognito: closedIncognito,
+                                            closedIndex: index,
+                                          );
                                         },
                                         child: AnimatedScale(
                                           scale: isActive ? 1.03 : 1.0,
@@ -1137,10 +1146,17 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                                           const Spacer(),
                                                           Semantics(
                                                             button: true,
-                                                            label: 'Close tab',
+                                                            label: tab.isPinned
+                                                                ? 'Unpin tab'
+                                                                : 'Pin tab',
                                                             child: Tooltip(
-                                                              message:
-                                                                  'Close tab',
+                                                              message: tab.isPinned
+                                                                  ? (L10n.isRtl(context)
+                                                                      ? 'إلغاء تثبيت التبويب'
+                                                                      : 'Unpin tab')
+                                                                  : (L10n.isRtl(context)
+                                                                      ? 'تثبيت التبويب'
+                                                                      : 'Pin tab'),
                                                               child: InkWell(
                                                                 borderRadius:
                                                                     BorderRadius
@@ -1151,28 +1167,90 @@ mixin _TabsMixin on _BrowserScreenStateBase {
                                                                       settings);
                                                                   setModalState(
                                                                       () {
-                                                                    _recordClosedTab(
-                                                                        tab);
                                                                     _tabManager
-                                                                        .closeTab(
+                                                                        .togglePinTab(
                                                                             tab.id);
                                                                   });
+                                                                  if (mounted) {
+                                                                    setState(() {});
+                                                                  }
                                                                 },
-                                                                child:
-                                                                    const Padding(
+                                                                child: Padding(
                                                                   padding:
-                                                                      EdgeInsets
+                                                                      const EdgeInsets
                                                                           .all(
                                                                               6),
                                                                   child: Icon(
-                                                                    Icons
-                                                                        .close_rounded,
-                                                                    size: 15,
+                                                                    tab.isPinned
+                                                                        ? Icons
+                                                                            .push_pin_rounded
+                                                                        : Icons
+                                                                            .push_pin_outlined,
+                                                                    size: 14,
+                                                                    color: tab.isPinned
+                                                                        ? tabClr
+                                                                        : null,
                                                                   ),
                                                                 ),
                                                               ),
                                                             ),
                                                           ),
+                                                          if (!tab.isPinned)
+                                                            Semantics(
+                                                              button: true,
+                                                              label: 'Close tab',
+                                                              child: Tooltip(
+                                                                message:
+                                                                    'Close tab',
+                                                                child: InkWell(
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              12),
+                                                                  onTap: () {
+                                                                    triggerHaptic(
+                                                                        settings);
+                                                                    final closedUrl =
+                                                                        tab.url;
+                                                                    final closedTitle =
+                                                                        tab.title;
+                                                                    final closedIncognito =
+                                                                        tab.isIncognito;
+                                                                    setModalState(
+                                                                        () {
+                                                                      _recordClosedTab(
+                                                                          tab);
+                                                                      _tabManager
+                                                                          .closeTab(
+                                                                              tab.id);
+                                                                      _updateLruOrder();
+                                                                    });
+                                                                    _showUndoCloseTabSnackbar(
+                                                                      url:
+                                                                          closedUrl,
+                                                                      title:
+                                                                          closedTitle,
+                                                                      isIncognito:
+                                                                          closedIncognito,
+                                                                      closedIndex:
+                                                                          index,
+                                                                    );
+                                                                  },
+                                                                  child:
+                                                                      const Padding(
+                                                                    padding:
+                                                                        EdgeInsets
+                                                                            .all(
+                                                                                6),
+                                                                    child: Icon(
+                                                                      Icons
+                                                                          .close_rounded,
+                                                                      size: 15,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
                                                         ],
                                                       ),
                                                     ),
@@ -1744,23 +1822,80 @@ mixin _TabsMixin on _BrowserScreenStateBase {
     final tabIdx = _tabs.indexWhere((t) => t.id == tab.id);
     if (tabIdx < 0) return false;
     _log.info('[AdBlocker] Auto-closing ad-blocked tab: ${blockedUrl ?? tab.url}');
-    _closeTabAtIndex(tabIdx);
+    _closeTabAtIndex(tabIdx, showUndo: false);
     return true;
   }
 
+  void _showUndoCloseTabSnackbar({
+    required String url,
+    required String title,
+    required bool isIncognito,
+    required int closedIndex,
+  }) {
+    if (!mounted || isIncognito) return;
+    if (url.isEmpty || url == 'about:blank' || url == BrowserTab.canonicalBlankUrl) {
+      return;
+    }
+    final isRtl = L10n.isRtl(context);
+    final isDark = _settings.isDarkMode;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isDark ? AppTheme.surface : AppTheme.lightSurface,
+        content: Text(
+          isRtl ? 'تم إغلاق التبويب' : 'Tab closed',
+          style: TextStyle(color: AppTheme.textPrimaryOf(isDark)),
+        ),
+        action: SnackBarAction(
+          label: isRtl ? 'تراجع' : 'Undo',
+          textColor: isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue,
+          onPressed: () {
+            if (!mounted) return;
+            setState(() {
+              _tabManager.restoreClosedTab(
+                url: url,
+                title: title,
+                isIncognito: isIncognito,
+                insertAtIndex: closedIndex,
+              );
+              _updateLruOrder();
+            });
+          },
+        ),
+      ),
+    );
+  }
+
   @override
-  void _closeTabAtIndex(int index) {
+  void _closeTabAtIndex(int index, {bool showUndo = true}) {
     if (index < 0 || index >= _tabs.length) return;
 
     final tab = _tabs[index];
+    if (tab.isPinned) {
+      if (mounted) {
+        final isRtl = L10n.isRtl(context);
+        ThemedSnackbar.show(
+          context,
+          message: isRtl
+              ? 'هذا التبويب مثبت — ألغِ التثبيت أولاً لإغلاقه'
+              : 'Tab is pinned — unpin it first to close',
+          icon: Icons.push_pin_rounded,
+          color: AppTheme.neonAmber,
+          isDarkMode: _settings.isDarkMode,
+        );
+      }
+      return;
+    }
+    final closedUrl = tab.url;
+    final closedTitle = tab.title;
+    final closedIncognito = tab.isIncognito;
     _tabIdHistory.removeWhere((id) => id == tab.id);
     _recordClosedTab(tab);
     setState(() {
-      // TabManager.closeTab() removes the tab from its internal list, recalculates
-      // _currentIndex (LRU-aware), syncs the URL bar, persists state, and disposes
-      // the tab post-frame. If this was the last tab it creates a fresh blank tab.
-      // Do NOT manually write to _tabs (it is unmodifiable) or re-adjust
-      // _currentTabIndex here — that would double-shift the index.
       _tabManager.closeTab(tab.id);
       _updateLruOrder();
       if (_currentTabIndex >= 0 && _currentTabIndex < _tabs.length) {
@@ -1770,14 +1905,21 @@ mixin _TabsMixin on _BrowserScreenStateBase {
         }
       }
     });
-    // Ensure address bars are visible after closing, especially the last tab.
     _showBarsNotifier.value = true;
+    if (showUndo) {
+      _showUndoCloseTabSnackbar(
+        url: closedUrl,
+        title: closedTitle,
+        isIncognito: closedIncognito,
+        closedIndex: index,
+      );
+    }
   }
 
   void _closeOtherTabs(int keepIndex) {
     if (keepIndex < 0 || keepIndex >= _tabs.length) return;
     final keep = _tabs[keepIndex];
-    final closed = _tabs.where((t) => t.id != keep.id).toList();
+    final closed = _tabs.where((t) => t.id != keep.id && !t.isPinned).toList();
     setState(() {
       // Record closed-tab history first (before tabs are removed), then close
       // each via TabManager which handles removal, index adjustment, disposal, and saving.
@@ -1796,7 +1938,7 @@ mixin _TabsMixin on _BrowserScreenStateBase {
   }
 
   void _closeAllTabsFromStrip() {
-    final list = List<BrowserTab>.from(_tabs);
+    final list = _tabs.where((t) => !t.isPinned).toList();
     setState(() {
       for (final t in list) {
         _recordClosedTab(t);

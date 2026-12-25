@@ -675,7 +675,7 @@ mixin _WebViewMixin on _BrowserScreenStateBase {
       // Only suspend tabs that haven't been visited recently, so switching
       // back to a recent tab is instant rather than requiring a full reload.
       if (_lruTabIds.contains(tab.id)) continue;
-      if (tab.isPlayingAudio || tab.isDownloading) continue;
+      if (tab.isPlayingAudio || tab.isDownloading || tab.isPinned) continue;
       try {
         tab.controller?.evaluateJavascript(source: '''
           try { window.stop(); } catch(e) {}

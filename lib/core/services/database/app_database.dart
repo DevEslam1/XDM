@@ -398,6 +398,7 @@ class BrowserTabs extends Table {
   IntColumn get createdAt => integer()();
   IntColumn get lastVisitedAt => integer().withDefault(const Constant(0))();
   TextColumn get faviconUrl => text().nullable()();
+  BoolColumn get isPinned => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -578,7 +579,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 29;
+  int get schemaVersion => 30;
 
   @visibleForTesting
   Future<void> addColumnIfMissingForTesting(
@@ -1087,9 +1088,14 @@ class AppDatabase extends _$AppDatabase {
             await _recreateTaskSummaryView();
           }
 
-          if (to > 29) {
+          if (from < 30) {
+            await _addColumnIfMissing('browser_tabs', 'is_pinned',
+                'ALTER TABLE browser_tabs ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0');
+          }
+
+          if (to > 30) {
             _dbLog.warning(
-                'AppDatabase: Upgrade target version $to is higher than version 29, no specific migrations defined!');
+                'AppDatabase: Upgrade target version $to is higher than version 30, no specific migrations defined!');
           }
         },
         beforeOpen: (details) async {

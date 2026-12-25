@@ -551,6 +551,7 @@ mixin _LifecycleMixin on _BrowserScreenStateBase {
             createdAt: t.createdAtMs,
             lastVisitedAt: t.lastVisitedAt,
             faviconUrl: t.faviconUrl,
+            isPinned: false,
           ),
         );
       }

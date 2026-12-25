@@ -26,6 +26,7 @@ void main() {
         position: position,
         createdAt: 1000 + position,
         lastVisitedAt: 2000 + position,
+        isPinned: false,
       );
 
   group('BrowserTabRepository', () {

@@ -687,12 +687,24 @@ mixin _PopupsAdsMixin on _BrowserScreenStateBase {
     final downloadProvider = context.read<DownloadProvider>();
     if (downloadProvider.activeTabIndex != 1) return;
 
-    _showBarsNotifier.value = true;
-    bool shouldShow = true;
-    if (y <= 0 || y < _lastScrollY) {
+    final activeTab = _tabManager.activeTab;
+    final allowAutoHide = _settings.autoHideToolbar &&
+        !_isFocused &&
+        !_findPanelVisible &&
+        activeTab != null &&
+        !activeTab.isHome &&
+        !_isFullscreenVideo;
+    final delta = y - _lastScrollY;
+    bool shouldShow = _showBarsNotifier.value;
+    if (!allowAutoHide || y <= 16) {
       shouldShow = true;
-    } else if (y - _lastScrollY > 40) {
+    } else if (delta > 28 && y > 56) {
       shouldShow = false;
+    } else if (delta < -14) {
+      shouldShow = true;
+    }
+    if (_showBarsNotifier.value != shouldShow) {
+      _showBarsNotifier.value = shouldShow;
     }
 
     if (_lastNavbarVisible != shouldShow) {
