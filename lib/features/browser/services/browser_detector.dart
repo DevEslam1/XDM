@@ -140,6 +140,9 @@ class BrowserDetector {
     '.zst': DetectedMediaKind.archive,
     '.apk': DetectedMediaKind.executable,
     '.xapk': DetectedMediaKind.executable,
+    '.apks': DetectedMediaKind.executable,
+    '.apkm': DetectedMediaKind.executable,
+    '.obb': DetectedMediaKind.archive,
     '.exe': DetectedMediaKind.executable,
     '.dmg': DetectedMediaKind.executable,
     '.pkg': DetectedMediaKind.executable,
@@ -287,7 +290,17 @@ class BrowserDetector {
         host == 'apkmirror.com' ||
         host == 'www.apkmirror.com' ||
         host == 'uptodown.com' ||
-        host.endsWith('.uptodown.com')) {
+        host.endsWith('.uptodown.com') ||
+        host == 'a2zapk.io' ||
+        host == 'www.a2zapk.io' ||
+        host == 'a2zapk.dev' ||
+        host == 'www.a2zapk.dev' ||
+        host == 'a2zapk.com' ||
+        host == 'www.a2zapk.com' ||
+        host == 'a2zapk.co' ||
+        host == 'www.a2zapk.co' ||
+        host == 'liteapks.com' ||
+        host == 'www.liteapks.com') {
       // Direct APK binaries are served from dedicated CDN hosts (e.g. d.apkpure.com)
       final hasDirectBinaryExt = _extensionMap.keys.any(
         (ext) =>

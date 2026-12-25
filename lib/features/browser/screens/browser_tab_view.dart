@@ -1202,38 +1202,12 @@ class _BrowserTabViewState extends State<_BrowserTabView> {
                             widget.state._blockedAdsNotifierFor(tab.id).value =
                                 count;
 
-                            // Return non-hanging response:
-                            // Returning 204 or text/plain on scripts/styles hangs Blink's loader.
-                            // Returning valid empty JS/CSS or 403 allows the HTML parser to proceed smoothly.
-                            final blockedPath =
-                                (Uri.tryParse(url)?.path ?? '').toLowerCase();
-                            if (blockedPath.endsWith('.js') ||
-                                blockedPath.endsWith('.mjs')) {
-                              return WebResourceResponse(
-                                contentType: 'application/javascript',
-                                contentEncoding: 'utf-8',
-                                statusCode: 200,
-                                reasonPhrase: 'OK',
-                                data: Uint8List.fromList(
-                                    '/* blocked */'.codeUnits),
-                              );
-                            }
-                            if (blockedPath.endsWith('.css')) {
-                              return WebResourceResponse(
-                                contentType: 'text/css',
-                                contentEncoding: 'utf-8',
-                                statusCode: 200,
-                                reasonPhrase: 'OK',
-                                data: Uint8List.fromList(
-                                    '/* blocked */'.codeUnits),
-                              );
-                            }
-                            return WebResourceResponse(
-                              contentType: 'text/plain',
-                              contentEncoding: 'utf-8',
-                              statusCode: 403,
-                              reasonPhrase: 'Blocked by AdBlocker',
-                              data: Uint8List(0),
+                            // Return non-hanging surrogate response (200 empty
+                            // JS/CSS, 2x2 transparent PNG for ad/bait images,
+                            // or 403 for other blocked subresources).
+                            return AdBlockerService.buildBlockedResponse(
+                              url,
+                              requestHeaders: request.headers,
                             );
                           }
                           return null;

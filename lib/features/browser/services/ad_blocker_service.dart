@@ -155,6 +155,10 @@ class AdBlockerService {
 
     const downloadExtensions = [
       '.apk',
+      '.xapk',
+      '.apks',
+      '.apkm',
+      '.obb',
       '.zip',
       '.rar',
       '.7z',
@@ -200,6 +204,7 @@ class AdBlockerService {
     if (lowerPath.contains('/download') ||
         lowerPath.contains('/downloads') ||
         lowerPath.contains('/dl/') ||
+        lowerPath.contains('/dload/') ||
         lowerPath.contains('/getfile') ||
         lowerPath.contains('/files/') ||
         lower.contains('download_file') ||
@@ -212,6 +217,102 @@ class AdBlockerService {
     }
 
     return false;
+  }
+
+  /// Valid 2x2 transparent RGBA PNG (68 bytes) returned as a surrogate for
+  /// blocked ad-image / anti-adblock bait requests (e.g. Google `/simgad/`
+  /// bait images on download portals) so `<img>` loads cleanly with non-zero
+  /// dimensions instead of firing `onerror`.
+  static final Uint8List transparent2x2PngBytes = Uint8List.fromList(const [
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+    0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02,
+    0x08, 0x06, 0x00, 0x00, 0x00, 0x72, 0xB6, 0x0D, 0x24, 0x00, 0x00, 0x00,
+    0x0B, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0x60, 0x40, 0x07, 0x00,
+    0x00, 0x12, 0x00, 0x01, 0xE4, 0x55, 0x8D, 0xE7, 0x00, 0x00, 0x00, 0x00,
+    0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  ]);
+
+  static const Set<String> _blockedImageExtensions = {
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.webp',
+    '.bmp',
+    '.ico',
+    '.avif',
+  };
+
+  /// Builds a non-hanging [WebResourceResponse] for a blocked subresource:
+  /// - `.js`/`.mjs` -> 200 empty JS
+  /// - `.css` -> 200 empty CSS
+  /// - `.svg` -> 200 2x2 transparent SVG
+  /// - Image requests (by extension, ad-bait paths like `/simgad/` or
+  ///   `/pagead/imgad`, or `Accept: image/...` header) -> 200 2x2 PNG surrogate
+  /// - Everything else -> 403 empty text/plain
+  static WebResourceResponse buildBlockedResponse(
+    String url, {
+    Map<String, String>? requestHeaders,
+  }) {
+    final blockedPath = (Uri.tryParse(url)?.path ?? '').toLowerCase();
+    if (blockedPath.endsWith('.js') || blockedPath.endsWith('.mjs')) {
+      return WebResourceResponse(
+        contentType: 'application/javascript',
+        contentEncoding: 'utf-8',
+        statusCode: 200,
+        reasonPhrase: 'OK',
+        data: Uint8List.fromList('/* blocked */'.codeUnits),
+      );
+    }
+    if (blockedPath.endsWith('.css')) {
+      return WebResourceResponse(
+        contentType: 'text/css',
+        contentEncoding: 'utf-8',
+        statusCode: 200,
+        reasonPhrase: 'OK',
+        data: Uint8List.fromList('/* blocked */'.codeUnits),
+      );
+    }
+    if (blockedPath.endsWith('.svg')) {
+      return WebResourceResponse(
+        contentType: 'image/svg+xml',
+        contentEncoding: 'utf-8',
+        statusCode: 200,
+        reasonPhrase: 'OK',
+        data: Uint8List.fromList(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"></svg>'
+              .codeUnits,
+        ),
+      );
+    }
+    var acceptHeader = '';
+    if (requestHeaders != null) {
+      for (final entry in requestHeaders.entries) {
+        if (entry.key.toLowerCase() == 'accept') {
+          acceptHeader = entry.value.trim().toLowerCase();
+          break;
+        }
+      }
+    }
+    final isImageRequest = _blockedImageExtensions.any(blockedPath.endsWith) ||
+        blockedPath.contains('/simgad/') ||
+        blockedPath.contains('/pagead/imgad') ||
+        acceptHeader.startsWith('image/');
+    if (isImageRequest) {
+      return WebResourceResponse(
+        contentType: 'image/png',
+        statusCode: 200,
+        reasonPhrase: 'OK',
+        data: transparent2x2PngBytes,
+      );
+    }
+    return WebResourceResponse(
+      contentType: 'text/plain',
+      contentEncoding: 'utf-8',
+      statusCode: 403,
+      reasonPhrase: 'Blocked by AdBlocker',
+      data: Uint8List(0),
+    );
   }
 
   static const _lastUpdateKey = 'last_adblock_update';
@@ -360,7 +461,7 @@ class AdBlockerService {
   function isDownloadElement(el) {
     if (!el || el.nodeType !== 1) return false;
     try {
-      var sel = 'a[download], a[href*="download" i], a[href*="/dl/" i], a[href*="/file/" i], ' +
+      var sel = 'a[download], a[href*="download" i], a[href*="/dl/" i], a[href*="/dload/" i], a[href*="/file/" i], #dll, #apkdl, ' +
                 'a[href*="/files/" i], a[href*="getfile" i], a[href*="torrent" i], a[href^="magnet:" i], ' +
                 '[class*="download" i], [id*="download" i], [class*="btn-download" i], ' +
                 '[class*="download-btn" i], [class*="download-button" i], [class*="dl-btn" i], ' +
@@ -373,7 +474,7 @@ class AdBlockerService {
         return true;
       }
       if (el.querySelector && el.querySelector(sel)) return true;
-      var fileSel = 'a[href*=".apk" i], a[href*=".zip" i], a[href*=".rar" i], a[href*=".exe" i], ' +
+      var fileSel = 'a[href*=".apk" i], a[href*=".xapk" i], a[href*=".apks" i], a[href*=".apkm" i], a[href*=".obb" i], a[href*=".zip" i], a[href*=".rar" i], a[href*=".exe" i], ' +
                     'a[href*=".7z" i], a[href*=".tar" i], a[href*=".pdf" i], a[href*=".torrent" i]';
       if (el.matches && el.matches(fileSel)) return true;
       if (el.querySelector && el.querySelector(fileSel)) return true;
@@ -902,6 +1003,10 @@ class AdBlockerService {
       '#adblock-warning',
       '#adblock-overlay',
       '#adblock-modal',
+      '#ab-modal',
+      '#adblockDetected',
+      '#g207',
+      '#id207',
       '#anti-adblock',
       '#antiadblock',
     ];
@@ -918,12 +1023,19 @@ class AdBlockerService {
   a[download],
   a[href*="download" i],
   a[href*="/dl/" i],
+  a[href*="/dload/" i],
   a[href*="/file/" i],
   a[href*="/files/" i],
   a[href*="getfile" i],
   a[href*="torrent" i],
   a[href^="magnet:" i],
   a[href*=".apk" i],
+  a[href*=".xapk" i],
+  a[href*=".apks" i],
+  a[href*=".apkm" i],
+  a[href*=".obb" i],
+  #dll,
+  #apkdl,
   a[href*=".zip" i],
   a[href*=".rar" i],
   a[href*=".exe" i],

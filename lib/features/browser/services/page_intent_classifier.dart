@@ -402,6 +402,14 @@ class PageIntentClassifier {
             lowerTarget.contains('sourceforge.net') ||
             lowerTarget.contains('apkpure.com') ||
             lowerTarget.contains('apkmirror.com') ||
+            lowerTarget.contains('uptodown.com') ||
+            lowerTarget.contains('a2zapk.') ||
+            lowerTarget.contains('liteapks.') ||
+            lowerTarget.contains('uploadrar.') ||
+            lowerTarget.contains('devuploads.') ||
+            lowerTarget.contains('dgdrive.') ||
+            lowerTarget.contains('apkadmin.') ||
+            lowerTarget.contains('dropapk.') ||
             lowerTarget.contains('drive.google.com') ||
             lowerTarget.contains('dropbox.com') ||
             lowerTarget.contains('archive.org');
