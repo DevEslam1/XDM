@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
+import '../../../core/utils/responsive.dart';
 import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/dmx_app_icon.dart';
 import '../../categories/screens/categories_screen.dart';
@@ -53,6 +54,7 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
     final panelBg = AppTheme.panelBg(isDark, isAmoled: isAmoled);
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
     final screenWidth = MediaQuery.sizeOf(context).width;
+    final horizontalPad = screenPadding(context).left;
 
     return AppBar(
       toolbarHeight: kToolbarHeight + 8,
@@ -74,9 +76,9 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
           width: DmxTokens.borderThin,
         ),
       ),
-      leadingWidth: 62,
+      leadingWidth: 48 + horizontalPad,
       leading: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 14),
+        padding: EdgeInsetsDirectional.only(start: horizontalPad),
         child: Center(
           child: Builder(
             builder: (ctx) => _HeaderIconChip(
@@ -210,7 +212,7 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
               isSearching ? accentClr.withValues(alpha: 0.40) : borderClr,
           onPressed: onToggleSearch,
         ),
-        const SizedBox(width: 14),
+        SizedBox(width: horizontalPad),
       ],
     );
   }
@@ -485,6 +487,7 @@ class HomeSelectionAppBar extends StatelessWidget
         AppTheme.surfaceColor(isDark, isAmoled: isAmoled, elevated: true);
     final panelBg = AppTheme.panelBg(isDark, isAmoled: isAmoled);
     final borderClr = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
+    final horizontalPad = screenPadding(context).left;
 
     return AppBar(
       toolbarHeight: kToolbarHeight + 8,
@@ -495,9 +498,9 @@ class HomeSelectionAppBar extends StatelessWidget
       shape: Border(
         bottom: BorderSide(color: borderClr, width: DmxTokens.borderThin),
       ),
-      leadingWidth: 62,
+      leadingWidth: 48 + horizontalPad,
       leading: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 14),
+        padding: EdgeInsetsDirectional.only(start: horizontalPad),
         child: Center(
           child: _HeaderIconChip(
             icon: Icons.close_rounded,

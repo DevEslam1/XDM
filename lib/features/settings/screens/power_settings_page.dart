@@ -412,7 +412,7 @@ class PowerSettingsPage extends StatelessWidget with HapticHelper {
       padding: EdgeInsetsDirectional.only(
         start: 12.0,
         end: 12.0,
-        top: 12.0,
+        top: 16.0,
         bottom: isTablet(context) ? 108.0 : 88.0,
       ),
       child: Column(

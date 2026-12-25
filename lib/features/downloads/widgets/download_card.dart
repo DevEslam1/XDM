@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dmx/shared/mixins/pausable_loop_animation.dart';
 import 'package:flutter/foundation.dart';
@@ -28,6 +27,7 @@ import '../../../core/utils/torrent_id_resolver.dart';
 import '../../../shared/accessibility/xdm_semantics.dart';
 import '../../../shared/design/dmx_design.dart';
 import '../../../shared/design/dmx_semantics.dart';
+import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/dmx_bottom_sheet.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../../details/screens/details_screen.dart';
@@ -222,11 +222,15 @@ class _DownloadCardState extends State<DownloadCard>
         '$semanticPercent% downloaded, '
         '${task.speedFormatted}';
 
+    final isDarkSwipe = Theme.of(context).brightness == Brightness.dark;
+    final swipeGreen =
+        isDarkSwipe ? AppTheme.neonGreen : AppTheme.lightNeonGreen;
+    final swipeRed = isDarkSwipe ? AppTheme.neonRed : AppTheme.lightNeonRed;
+
     final Widget cardWidget = Semantics(
       label: semanticLabel,
       selected: isSelected,
-      child: RepaintBoundary(
-        child: task.isTorrent
+      child: task.isTorrent
             ? _TorrentCard(
                 task: task,
                 compact: compact,
@@ -246,7 +250,6 @@ class _DownloadCardState extends State<DownloadCard>
                     isSelected: isSelected,
                     isSelectionMode: isSelectionMode,
                   ),
-      ),
     );
 
     bool? pendingDeleteFiles;
@@ -260,8 +263,8 @@ class _DownloadCardState extends State<DownloadCard>
               alignment: AlignmentDirectional.centerStart,
               padding: const EdgeInsetsDirectional.only(start: 20),
               decoration: BoxDecoration(
-                color: AppTheme.neonGreen.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(16),
+                color: swipeGreen.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
               ),
               child: Icon(
                 task.status == DownloadStatus.paused
@@ -269,18 +272,17 @@ class _DownloadCardState extends State<DownloadCard>
                     : (task.status == DownloadStatus.failed
                         ? Icons.refresh_rounded
                         : Icons.folder_open_rounded),
-                color: AppTheme.neonGreen,
+                color: swipeGreen,
               ),
             ),
             secondaryBackground: Container(
               alignment: AlignmentDirectional.centerEnd,
               padding: const EdgeInsetsDirectional.only(end: 20),
               decoration: BoxDecoration(
-                color: AppTheme.neonRed.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(16),
+                color: swipeRed.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(DmxTokens.radiusLg),
               ),
-              child: const Icon(Icons.delete_outline_rounded,
-                  color: AppTheme.neonRed),
+              child: Icon(Icons.delete_outline_rounded, color: swipeRed),
             ),
             confirmDismiss: (direction) async {
               runHaptic(context.read<SettingsProvider>());
@@ -347,23 +349,13 @@ class _DownloadCardState extends State<DownloadCard>
             child: cardWidget,
           );
 
-    final Widget wrappedCard = RepaintBoundary(
-      child: Hero(
-        tag: 'download_card_${task.id}',
-        createRectTween: (begin, end) => RectTween(begin: begin, end: end),
-        child: interactiveCard,
-      ),
+    final Widget wrappedCard = Hero(
+      tag: 'download_card_${task.id}',
+      createRectTween: (begin, end) => RectTween(begin: begin, end: end),
+      child: interactiveCard,
     );
 
-    final Widget sizedCard = (MediaQuery.sizeOf(context).width >= 600)
-        ? Align(
-            alignment: Alignment.center,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 450.0),
-              child: wrappedCard,
-            ),
-          )
-        : wrappedCard;
+    final Widget sizedCard = wrappedCard;
 
     return Semantics(
       container: true,
@@ -441,8 +433,7 @@ class _CardShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final effectiveAccent = accent ?? AppTheme.accent(isDark);
-    return RepaintBoundary(
-      child: Semantics(
+    return Semantics(
         container: true,
         selected: isSelected,
         label: L10n.of(context, 'details_title'),
@@ -488,8 +479,7 @@ class _CardShell extends StatelessWidget {
                 : child,
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

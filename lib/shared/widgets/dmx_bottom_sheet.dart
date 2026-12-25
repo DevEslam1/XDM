@@ -13,7 +13,7 @@ bool _resolveIsDark(BuildContext context, bool? override) {
 bool _resolveIsAmoled(BuildContext context, bool? override) {
   if (override != null) return override;
   try {
-    return context.watch<SettingsProvider>().isAmoledMode;
+    return context.select<SettingsProvider, bool>((s) => s.isAmoledMode);
   } catch (_) {
     return SettingsProvider.instance.isAmoledMode;
   }
@@ -33,6 +33,14 @@ Future<T?> showDmxModalBottomSheet<T>({
   RouteSettings? routeSettings,
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
+  var isAmoled = false;
+  if (isDark) {
+    try {
+      isAmoled = context.read<SettingsProvider>().isAmoledMode;
+    } catch (_) {
+      isAmoled = SettingsProvider.instance.isAmoledMode;
+    }
+  }
   return showModalBottomSheet<T>(
     context: context,
     builder: builder,
@@ -44,7 +52,9 @@ Future<T?> showDmxModalBottomSheet<T>({
     backgroundColor: Colors.transparent,
     elevation: 0,
     barrierColor: barrierColor ??
-        (isDark ? AppTheme.overlayScrim : AppTheme.lightOverlayScrim),
+        (isDark
+            ? (isAmoled ? AppTheme.amoledOverlayScrim : AppTheme.overlayScrim)
+            : AppTheme.lightOverlayScrim),
     routeSettings: routeSettings,
     constraints: const BoxConstraints(maxWidth: double.infinity),
   );

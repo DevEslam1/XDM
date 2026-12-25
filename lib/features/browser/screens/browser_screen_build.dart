@@ -198,12 +198,9 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                     final barW = barConstraints.maxWidth;
                                     final isWideBar = barW >= 460;
                                     final isUltraNarrow = barW < 360;
-                                    final navBtnWidth = isWideBar
-                                        ? 48.0
-                                        : (isUltraNarrow ? 32.0 : 40.0);
-                                    final trailingBtnWidth = isWideBar
-                                        ? 48.0
-                                        : (isUltraNarrow ? 36.0 : 44.0);
+                                    final navBtnWidth = isWideBar ? 48.0 : 40.0;
+                                    final trailingBtnWidth =
+                                        isWideBar ? 48.0 : 42.0;
                                     final isReaderActiveOnTab =
                                         _readerControlsVisible &&
                                             _readerTabId == activeTab.id;
@@ -340,9 +337,8 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                             ),
                                           ),
 
-                                          // Live Shield blocked-count indicator pill
-                                          if (!activeTab.isHome &&
-                                              !isUltraNarrow)
+                                          // Live Shield blocked-count indicator pill (wide bars; narrow phones use SmartUrlBar prefix shield)
+                                          if (!activeTab.isHome && isWideBar)
                                             ValueListenableBuilder<int>(
                                               valueListenable:
                                                   _blockedAdsNotifierFor(
@@ -525,7 +521,7 @@ mixin _BuildMixin on _BrowserScreenStateBase {
                                                   }
                                                 : null,
                                           ),
-                                          if (!isUltraNarrow ||
+                                          if (isWideBar ||
                                               activeTab.canGoForward)
                                             IconButton(
                                               padding: EdgeInsets.zero,

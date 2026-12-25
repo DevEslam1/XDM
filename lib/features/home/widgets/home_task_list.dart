@@ -172,7 +172,7 @@ class HomeTaskList extends StatelessWidget {
           tasks: p.filteredTasks,
           isSelectionMode: p.isSelectionMode,
           selectedCount: p.selectedTaskIds.length,
-          selectedHash: Object.hashAllUnordered(p.selectedTaskIds),
+          selectedHash: p.isSelectionMode ? Object.hashAllUnordered(p.selectedTaskIds) : 0,
           isReconciling: p.isReconciling,
         ),
         shouldRebuild: (prev, next) {
@@ -352,8 +352,8 @@ class HomeTaskList extends StatelessWidget {
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
                         mainAxisExtent: (220 * textScale).clamp(220.0, 380.0),
-                        crossAxisSpacing: 14,
-                        mainAxisSpacing: 14,
+                        crossAxisSpacing: DmxTokens.spaceMd,
+                        mainAxisSpacing: DmxTokens.spaceMd,
                       ),
                       findChildIndexCallback: (Key key) {
                         if (key is ValueKey<String>) return idToIndex[key.value];
@@ -423,13 +423,14 @@ class HomeTaskList extends StatelessWidget {
           final Widget bodyWithReconcileIndicator = provider.isReconciling
               ? Column(
                   children: [
-                    const SizedBox(
+                    SizedBox(
                       height: 3,
                       child: LinearProgressIndicator(
                         value: null,
                         backgroundColor: Colors.transparent,
-                        valueColor:
-                            AlwaysStoppedAnimation<Color>(AppTheme.neonGreen),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isDark ? AppTheme.neonGreen : AppTheme.lightNeonGreen,
+                        ),
                       ),
                     ),
                     Expanded(child: contentWidget),

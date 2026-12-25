@@ -219,7 +219,7 @@ class HomeSectionHeader extends StatelessWidget {
                   side:
                       BorderSide(color: borderClr, width: DmxTokens.borderThin),
                 ),
-                offset: const Offset(0, 42),
+                offset: const Offset(0, 48),
                 onSelected: (option) {
                   final p = context.read<DownloadProvider>();
                   if (p.sortOption == option) {
@@ -311,6 +311,11 @@ class HomeSectionHeader extends StatelessWidget {
                     child: Tooltip(
                       message: L10n.of(context, 'clear_all'),
                       child: Container(
+                        constraints: const BoxConstraints(
+                          minWidth: DmxTokens.touchTargetMin,
+                          minHeight: DmxTokens.touchTargetMin,
+                        ),
+                        alignment: Alignment.center,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 11,
                           vertical: 8,

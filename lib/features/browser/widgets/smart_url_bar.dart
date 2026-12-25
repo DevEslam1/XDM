@@ -1160,8 +1160,8 @@ class _SmartUrlBarState extends State<SmartUrlBar>
                                   },
                                   child: Container(
                                     margin: const EdgeInsetsDirectional.only(
-                                        start: 6, end: 4),
-                                    padding: const EdgeInsets.all(6),
+                                        start: 4, end: 2),
+                                    padding: const EdgeInsets.all(4),
                                     child: Icon(
                                       prefixIconData,
                                       key: ValueKey(prefixKey),
@@ -1174,14 +1174,11 @@ class _SmartUrlBarState extends State<SmartUrlBar>
                             ),
                             suffixIconConstraints: const BoxConstraints(
                                 minWidth: 48, minHeight: 48),
-                            suffixIcon: Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                  end: 4, start: 4),
-                              child: IconButton(
-                                key: ValueKey(suffixKey),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                    minWidth: 48, minHeight: 48),
+                            suffixIcon: IconButton(
+                              key: ValueKey(suffixKey),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 48, minHeight: 48),
                                 style: IconButton.styleFrom(
                                   tapTargetSize: MaterialTapTargetSize.padded,
                                 ),
@@ -1222,7 +1219,6 @@ class _SmartUrlBarState extends State<SmartUrlBar>
                                   }
                                 },
                               ),
-                            ),
                           ),
                           onSubmitted: _submitInput,
                         );

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/app_theme.dart';
 import '../../core/services/download_engine.dart';
 import '../../core/services/power_monitor.dart';
+import '../../features/settings/provider/settings_provider.dart';
 import '../mixins/pausable_loop_animation.dart';
 
 /// Inherited provider for a single shared shimmer animation across all skeleton children.
@@ -50,28 +52,24 @@ class _SkeletonCardState extends State<SkeletonCard>
   Animation<double>? _localAnimation;
 
   @override
-  AnimationController get loopController =>
-      _localController ?? AnimationController(vsync: this);
-
-  @override
-  void initState() {
-    super.initState();
-    _localController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-    _localAnimation = Tween<double>(begin: 0.25, end: 0.75).animate(
-      CurvedAnimation(parent: _localController!, curve: Curves.easeInOut),
-    );
-  }
+  AnimationController get loopController => _localController!;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final parentAnimation = SkeletonShimmerScope.maybeOf(context);
     if (parentAnimation == null) {
+      if (_localController == null) {
+        _localController = AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 1200),
+        );
+        _localAnimation = Tween<double>(begin: 0.25, end: 0.75).animate(
+          CurvedAnimation(parent: _localController!, curve: Curves.easeInOut),
+        );
+      }
       startPausableLoop();
-    } else {
+    } else if (_localController != null) {
       stopPausableLoop();
     }
   }
@@ -91,10 +89,21 @@ class _SkeletonCardState extends State<SkeletonCard>
     final animation = sharedAnimation ?? _localAnimation;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final baseColor = isDark ? AppTheme.surface : AppTheme.lightSurface;
-    final highlightColor =
-        isDark ? AppTheme.surfaceRaised : AppTheme.lightBgSunken;
-    final borderColor = AppTheme.hairlineBorder(isDark);
+    var isAmoled = false;
+    if (isDark) {
+      try {
+        isAmoled = context.select<SettingsProvider, bool>(
+          (s) => s.isAmoledMode,
+        );
+      } catch (_) {
+        isAmoled = false;
+      }
+    }
+    final baseColor = AppTheme.surfaceColor(isDark, isAmoled: isAmoled);
+    final highlightColor = isDark
+        ? AppTheme.surfaceColor(true, isAmoled: isAmoled, elevated: true)
+        : AppTheme.lightBgSunken;
+    final borderColor = AppTheme.hairlineBorder(isDark, isAmoled: isAmoled);
 
     if (animation == null ||
         PowerMonitor.screenOff ||

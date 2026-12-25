@@ -227,7 +227,7 @@ class _DetailsScreenState extends State<DetailsScreen>
                     fontSize: 16,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: DmxTokens.spaceMd),
                 OutlinedButton.icon(
                   onPressed: () => Navigator.pop(context),
                   icon: Icon(
@@ -421,8 +421,8 @@ class _DetailsScreenState extends State<DetailsScreen>
                     width: contentMaxWidth(context),
                     child: SingleChildScrollView(
                       physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: DmxTokens.spaceLg,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: screenPadding(context).left,
                         vertical: DmxTokens.spaceMd,
                       ),
                       child: isTwoColumn
@@ -436,11 +436,11 @@ class _DetailsScreenState extends State<DetailsScreen>
                                         CrossAxisAlignment.stretch,
                                     children: [
                                       heroWidget,
-                                      const SizedBox(height: 14),
+                                      const SizedBox(height: DmxTokens.spaceMd),
                                       actionRailWidget,
-                                      const SizedBox(height: 14),
+                                      const SizedBox(height: DmxTokens.spaceMd),
                                       primaryTelemetryWidget,
-                                      const SizedBox(height: 14),
+                                      const SizedBox(height: DmxTokens.spaceMd),
                                       bandwidthWidget,
                                       const SizedBox(height: 24),
                                     ],
@@ -455,7 +455,7 @@ class _DetailsScreenState extends State<DetailsScreen>
                                     children: [
                                       speedGraphWidget,
                                       if (_graphExpanded)
-                                        const SizedBox(height: 14),
+                                        const SizedBox(height: DmxTokens.spaceMd),
                                       if (task.isTorrent) ...[
                                         _stagger(
                                           0.5,
@@ -465,7 +465,7 @@ class _DetailsScreenState extends State<DetailsScreen>
                                             settings: settings,
                                           ),
                                         ),
-                                        const SizedBox(height: 14),
+                                        const SizedBox(height: DmxTokens.spaceMd),
                                       ],
                                       metadataWidget,
                                       const SizedBox(height: 24),
@@ -478,15 +478,15 @@ class _DetailsScreenState extends State<DetailsScreen>
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 heroWidget,
-                                const SizedBox(height: 14),
+                                const SizedBox(height: DmxTokens.spaceMd),
                                 actionRailWidget,
-                                const SizedBox(height: 14),
+                                const SizedBox(height: DmxTokens.spaceMd),
                                 primaryTelemetryWidget,
-                                const SizedBox(height: 14),
+                                const SizedBox(height: DmxTokens.spaceMd),
                                 bandwidthWidget,
-                                const SizedBox(height: 14),
+                                const SizedBox(height: DmxTokens.spaceMd),
                                 speedGraphWidget,
-                                if (_graphExpanded) const SizedBox(height: 14),
+                                if (_graphExpanded) const SizedBox(height: DmxTokens.spaceMd),
                                 if (task.isTorrent) ...[
                                   _stagger(
                                     0.5,
@@ -496,7 +496,7 @@ class _DetailsScreenState extends State<DetailsScreen>
                                       settings: settings,
                                     ),
                                   ),
-                                  const SizedBox(height: 14),
+                                  const SizedBox(height: DmxTokens.spaceMd),
                                 ],
                                 metadataWidget,
                                 const SizedBox(height: 24),

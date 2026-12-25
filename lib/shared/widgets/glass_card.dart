@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
 import '../../core/app_theme.dart';
 import '../../core/services/background_gate.dart';
 import '../../core/services/performance_monitor.dart';
 import '../../core/services/power_monitor.dart';
+import '../../features/settings/provider/settings_provider.dart';
 import '../accessibility/high_contrast_detector.dart';
 
 /// A refined surface panel with crisp hairline border, optional accent rail,
@@ -14,6 +17,7 @@ class GlassCard extends StatefulWidget {
   final double borderRadius;
   final EdgeInsetsGeometry? padding;
   final bool isDarkMode;
+  final bool? isAmoled;
   final Border? border;
   final Color? accentColor;
   final bool showRail;
@@ -28,6 +32,7 @@ class GlassCard extends StatefulWidget {
     this.borderRadius = 16.0,
     this.padding,
     this.isDarkMode = true,
+    this.isAmoled,
     this.border,
     this.accentColor,
     this.showRail = false,
@@ -43,6 +48,7 @@ class GlassCard extends StatefulWidget {
     this.borderRadius = 16.0,
     this.padding,
     this.isDarkMode = true,
+    this.isAmoled,
     this.border,
     this.accentColor,
     this.showRail = false,
@@ -61,6 +67,7 @@ class GlassCard extends StatefulWidget {
     this.borderRadius = 16.0,
     this.padding,
     this.isDarkMode = true,
+    this.isAmoled,
     this.border,
     this.accentColor,
     this.showRail = false,
@@ -90,11 +97,25 @@ class _GlassCardState extends State<GlassCard> {
     final accent = widget.accentColor ??
         (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue);
 
-    final baseSurface =
-        AppTheme.surfaceColor(isDark, elevated: widget.elevated);
+    var resolvedAmoled = widget.isAmoled ?? false;
+    if (widget.isAmoled == null && isDark) {
+      try {
+        resolvedAmoled = context.select<SettingsProvider, bool>(
+          (s) => s.isAmoledMode,
+        );
+      } catch (_) {
+        resolvedAmoled = false;
+      }
+    }
+
+    final baseSurface = AppTheme.surfaceColor(
+      isDark,
+      isAmoled: resolvedAmoled,
+      elevated: widget.elevated,
+    );
     final bgColor = highContrast
         ? (isDark ? AppTheme.hcSurfaceDark : AppTheme.hcSurfaceLight)
-        : (translucent
+        : (translucent && !resolvedAmoled
             ? baseSurface.withValues(alpha: isDark ? 0.88 : 0.94)
             : baseSurface);
 
@@ -106,16 +127,17 @@ class _GlassCardState extends State<GlassCard> {
                   ? accent.withValues(alpha: isDark ? 0.30 : 0.26)
                   : AppTheme.hairlineBorder(
                       isDark,
+                      isAmoled: resolvedAmoled,
                       strong: widget.elevated,
                     )),
           width: highContrast ? 1.5 : (widget.accentColor != null ? 1.0 : 0.8),
         );
 
-    final shadows = (isLowEnd || highContrast)
+    final shadows = (isLowEnd || highContrast || (isDark && resolvedAmoled))
         ? null
         : (widget.elevated
-            ? AppTheme.cardShadow(isDark, elevated: true)
-            : AppTheme.cardShadow(isDark));
+            ? AppTheme.cardShadow(isDark, isAmoled: resolvedAmoled, elevated: true)
+            : AppTheme.cardShadow(isDark, isAmoled: resolvedAmoled));
 
     final Widget baseCard = Container(
       padding: widget.padding,

@@ -59,11 +59,13 @@ class _DmxAppIconState extends State<DmxAppIcon>
 
   @override
   Widget build(BuildContext context) {
-    final settings = Provider.of<SettingsProvider>(context);
-    final isDark = settings.isDarkMode;
+    final (:isDark, :enableGlow) =
+        context.select<SettingsProvider, ({bool isDark, bool enableGlow})>(
+      (s) => (isDark: s.isDarkMode, enableGlow: s.enableGlow),
+    );
     final accentClr = widget.customColor ??
         (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue);
-    final glowOn = isDark && widget.showGlow && settings.enableGlow;
+    final glowOn = isDark && widget.showGlow && enableGlow;
 
     return SizedBox(
       width: widget.size,

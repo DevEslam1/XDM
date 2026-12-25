@@ -262,7 +262,7 @@ class _StatusFilterPills extends StatelessWidget {
     final isScrollable = filters.length > 3;
     if (isScrollable) {
       return SizedBox(
-        height: 38,
+        height: 44,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
@@ -274,7 +274,7 @@ class _StatusFilterPills extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 38,
+      height: 44,
       child: Row(
         children: [
           for (int i = 0; i < filters.length; i++) ...[
@@ -333,7 +333,7 @@ class _StatusFilterPills extends StatelessWidget {
           child: AnimatedContainer(
             duration: DmxTokens.animFast,
             curve: DmxTokens.animCurve,
-            height: 36,
+            height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: selected ? null : inactiveBg,
@@ -435,8 +435,8 @@ class _CategoryChip extends StatelessWidget {
       button: true,
       label: 'Remove filter: $label ($count)',
       child: Container(
-        height: 32,
-        padding: const EdgeInsetsDirectional.only(start: 10, end: 4),
+        height: 36,
+        padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
         decoration: BoxDecoration(
           color: bgColor,
           borderRadius: BorderRadius.circular(DmxTokens.radiusFull),
@@ -473,8 +473,8 @@ class _CategoryChip extends StatelessWidget {
                   onTap: onRemove,
                   borderRadius: BorderRadius.circular(DmxTokens.radiusFull),
                   child: Padding(
-                    padding: const EdgeInsets.all(4.0),
-                    child: Icon(Icons.close_rounded, size: 14, color: color),
+                    padding: const EdgeInsets.all(8.0),
+                    child: Icon(Icons.close_rounded, size: 15, color: color),
                   ),
                 ),
               ),

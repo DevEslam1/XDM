@@ -15,8 +15,8 @@ class AppTheme {
   static const Color background = Color(0xFF0F1117);
   static const Color bgSunken = Color(0xFF0B0D12);
   static const Color surface = Color(0xFF161A22);
-  static const Color surfaceRaised = Color(0xFF1B202B);
-  static const Color cardBg = Color(0xFF1B202B);
+  static const Color surfaceRaised = Color(0xFF202634);
+  static const Color cardBg = Color(0xFF181D27);
   static const Color overlayScrim = Color(0xB3070910);
 
   // ── Surfaces (AMOLED dark) ──
@@ -33,15 +33,15 @@ class AppTheme {
   static const Color lightBackground = Color(0xFFF3F5F9);
   static const Color lightBgSunken = Color(0xFFE9EDF4);
   static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightSurfaceRaised = Color(0xFFFBFCFE);
-  static const Color lightCardBg = Color(0xFFFBFCFE);
+  static const Color lightSurfaceRaised = Color(0xFFF7F9FC);
+  static const Color lightCardBg = Color(0xFFFFFFFF);
   static const Color lightOverlayScrim = Color(0x66101828);
 
   // ── Borders ──
   static const Color border = Color(0xFF2A3040);
   static const Color borderStrong = Color(0xFF3A4154);
   static const Color borderSubtle = Color(0xFF1E2330);
-  static const Color lightBorder = Color(0xFFD4DAE5);
+  static const Color lightBorder = Color(0xFFC5CDDC);
   static const Color lightBorderStrong = Color(0xFFB9C1D0);
   static const Color lightBorderSubtle = Color(0xFFE4E8F0);
 
@@ -157,7 +157,7 @@ class AppTheme {
   static const Duration motionSlow = Duration(milliseconds: 340);
   static const Duration motionReveal = Duration(milliseconds: 480);
   static const Curve motionCurve = Cubic(0.2, 0.0, 0.0, 1.0);
-  static const Curve motionSpring = Curves.easeOutQuart;
+  static const Curve motionSpring = Curves.easeOutCubic;
 
   /// Picks the higher-contrast ink color (#101318 vs #FFFFFF) for WCAG AA+.
   static Color inkOn(Color accent) {
@@ -218,9 +218,13 @@ class AppTheme {
   /// Calm, consistent elevation shadows for cards and floating surfaces.
   static List<BoxShadow> cardShadow(
     bool isDark, {
+    bool isAmoled = false,
     bool elevated = false,
     Color? glowColor,
   }) {
+    if (isAmoled && isDark && glowColor == null) {
+      return const [];
+    }
     if (glowColor != null) {
       return [
         BoxShadow(

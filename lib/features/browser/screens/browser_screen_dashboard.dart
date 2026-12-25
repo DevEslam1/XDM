@@ -251,7 +251,11 @@ mixin _DashboardMixin on _BrowserScreenStateBase {
           LayoutBuilder(
             builder: (context, gridConstraints) {
               final maxW = gridConstraints.maxWidth;
-              final cols = maxW >= 840 ? 3 : (maxW < 330 ? 1 : 2);
+              final cols = maxW >= 840
+                  ? 4
+                  : (maxW > 600 ? 3 : (maxW < 300 ? 1 : 2));
+              final textScale =
+                  MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
               return GridView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -259,7 +263,7 @@ mixin _DashboardMixin on _BrowserScreenStateBase {
                   crossAxisCount: cols,
                   mainAxisSpacing: 12,
                   crossAxisSpacing: 12,
-                  mainAxisExtent: 68,
+                  mainAxisExtent: (64.0 * textScale).roundToDouble(),
                 ),
                 children: [
                   _buildShortcutCard(

@@ -180,15 +180,17 @@ class _SnackbarBodyState extends State<_SnackbarBody>
     final textClr = isDark ? AppTheme.textPrimary : AppTheme.lightTextPrimary;
     final mutedClr =
         isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary;
-    final reduceVisuals =
-        context.select((SettingsProvider s) => s.reduceVisuals);
+    final (:reduceVisuals, :isAmoled) = context.select(
+      (SettingsProvider s) =>
+          (reduceVisuals: s.reduceVisuals, isAmoled: s.isAmoledMode),
+    );
 
     return Material(
       color: Colors.transparent,
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: (isDark ? AppTheme.surface : AppTheme.lightSurface).withValues(
+          color: AppTheme.surfaceColor(isDark, isAmoled: isAmoled).withValues(
             alpha: 0.97,
           ),
           borderRadius: BorderRadius.circular(14),
@@ -264,7 +266,7 @@ class _SnackbarBodyState extends State<_SnackbarBody>
                       child: ScaleTransition(
                         scale: CurvedAnimation(
                           parent: _iconPop,
-                          curve: Curves.elasticOut,
+                          curve: AppTheme.motionSpring,
                         ),
                         child: Container(
                           width: 34,

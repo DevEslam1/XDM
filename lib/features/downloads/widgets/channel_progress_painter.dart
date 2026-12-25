@@ -65,7 +65,7 @@ class ChannelProgressPainter extends CustomPainter {
         ..color = accent
         ..style = PaintingStyle.fill;
       final highlightPaint = Paint()
-        ..color = AppTheme.textPrimary.withValues(alpha: isDark ? 0.16 : 0.24)
+        ..color = AppTheme.textPrimaryOf(isDark).withValues(alpha: isDark ? 0.16 : 0.24)
         ..style = PaintingStyle.fill;
       final stripePaint = Paint()
         ..color = accent.withValues(alpha: 0.34)

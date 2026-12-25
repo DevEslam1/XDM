@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/utils/haptic_helper.dart';
 import '../../../core/utils/localization.dart';
+import '../../../shared/design/dmx_tokens.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../provider/settings_provider.dart';
@@ -21,11 +22,17 @@ class SettingsSectionGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<SettingsProvider>();
-    final classicUi = settings.classicUi;
-    final isDark = settings.isDarkMode;
-    final isAmoled = settings.isAmoledMode;
-    final glow = settings.enableGlow && accentColor != null;
+    final (:classicUi, :isDark, :isAmoled, :enableGlow) = context.select<
+        SettingsProvider,
+        ({bool classicUi, bool isDark, bool isAmoled, bool enableGlow})>(
+      (s) => (
+        classicUi: s.classicUi,
+        isDark: s.isDarkMode,
+        isAmoled: s.isAmoledMode,
+        enableGlow: s.enableGlow,
+      ),
+    );
+    final glow = enableGlow && accentColor != null;
 
     final baseSurface = AppTheme.surfaceColor(isDark, isAmoled: isAmoled);
     final backgroundColor =
@@ -702,7 +709,7 @@ class TextFieldTile extends StatelessWidget {
           Expanded(
             flex: 5,
             child: Container(
-              constraints: const BoxConstraints(minHeight: 44),
+              constraints: const BoxConstraints(minHeight: DmxTokens.touchTargetMin),
               decoration: BoxDecoration(
                 color: isDark
                     ? AppTheme.surfaceRaised

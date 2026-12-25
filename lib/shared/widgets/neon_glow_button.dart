@@ -13,7 +13,7 @@ class NeonGlowButton extends StatefulWidget {
   final VoidCallback? onPressed;
   final String text;
   final IconData? icon;
-  final Color color;
+  final Color? color;
   final Color? glowColor;
   final bool isFilled;
   final bool hasGlow;
@@ -25,7 +25,7 @@ class NeonGlowButton extends StatefulWidget {
     required this.onPressed,
     required this.text,
     this.icon,
-    this.color = AppTheme.neonBlue,
+    this.color,
     this.glowColor,
     this.isFilled = false,
     this.hasGlow = false,
@@ -87,11 +87,12 @@ class _NeonGlowButtonState extends State<NeonGlowButton>
       (s) => (isDark: s.isDarkMode, enableGlow: s.enableGlow),
     );
     final isLowEnd = PowerMonitor.isLowEndDevice || !NeonGlowButton.enabled;
-    final filledContentColor =
-        isDark ? AppTheme.background : AppTheme.lightBackground;
+    final resolvedColor = widget.color ??
+        (isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue);
+    final filledContentColor = AppTheme.inkOn(resolvedColor);
     final effectiveGlow = !isLowEnd && (widget.hasGlow || enableGlow);
     final enabled = widget.onPressed != null && !widget.isLoading;
-    final glow = widget.glowColor ?? widget.color;
+    final glow = widget.glowColor ?? resolvedColor;
 
     Widget content = Row(
       mainAxisSize: MainAxisSize.min,
@@ -104,7 +105,7 @@ class _NeonGlowButtonState extends State<NeonGlowButton>
             child: CircularProgressIndicator(
               strokeWidth: 2,
               valueColor: AlwaysStoppedAnimation<Color>(
-                widget.isFilled ? filledContentColor : widget.color,
+                widget.isFilled ? filledContentColor : resolvedColor,
               ),
             ),
           ),
@@ -113,14 +114,14 @@ class _NeonGlowButtonState extends State<NeonGlowButton>
           Icon(
             widget.icon,
             size: 18,
-            color: widget.isFilled ? filledContentColor : widget.color,
+            color: widget.isFilled ? filledContentColor : resolvedColor,
           ),
           const SizedBox(width: 8),
         ],
         Text(
           widget.text,
           style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: widget.isFilled ? filledContentColor : widget.color,
+                color: widget.isFilled ? filledContentColor : resolvedColor,
                 fontWeight: FontWeight.w600,
               ),
         ),
@@ -210,19 +211,19 @@ class _NeonGlowButtonState extends State<NeonGlowButton>
                   ? FilledButton(
                       onPressed: enabled ? () => widget.onPressed!() : null,
                       style: FilledButton.styleFrom(
-                        backgroundColor: widget.color,
+                        backgroundColor: resolvedColor,
                         foregroundColor: filledContentColor,
                         overlayColor: isDark
                             ? AppTheme.focusRing.withValues(alpha: 0.3)
                             : AppTheme.lightFocusRing.withValues(alpha: 0.3),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: isDark
-                                ? AppTheme.focusRing
-                                : AppTheme.lightFocusRing,
-                            width: 0,
-                          ),
+                          side: effectiveGlow && enabled
+                              ? BorderSide(
+                                  color: glow.withValues(alpha: 0.45),
+                                  width: 1.0,
+                                )
+                              : BorderSide.none,
                         ),
                         minimumSize: Size(
                           widget.isExpanded ? double.infinity : 0,
@@ -230,28 +231,19 @@ class _NeonGlowButtonState extends State<NeonGlowButton>
                         ),
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                       ),
-                      child: effectiveGlow && enabled
-                          ? Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: glow.withValues(alpha: 0.4),
-                                  width: 1.0,
-                                ),
-                              ),
-                              child: label,
-                            )
-                          : label,
+                      child: label,
                     )
                   : OutlinedButton(
                       onPressed: enabled ? () => widget.onPressed!() : null,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: widget.color,
+                        foregroundColor: resolvedColor,
                         overlayColor: isDark
                             ? AppTheme.focusRing.withValues(alpha: 0.3)
                             : AppTheme.lightFocusRing.withValues(alpha: 0.3),
                         side: BorderSide(
-                          color: widget.color.withValues(alpha: 0.3),
+                          color: effectiveGlow && enabled
+                              ? glow.withValues(alpha: 0.55)
+                              : resolvedColor.withValues(alpha: 0.35),
                           width: 1.0,
                         ),
                         shape: RoundedRectangleBorder(
@@ -263,18 +255,7 @@ class _NeonGlowButtonState extends State<NeonGlowButton>
                         ),
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                       ),
-                      child: effectiveGlow && enabled
-                          ? Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: glow.withValues(alpha: 0.4),
-                                  width: 1.0,
-                                ),
-                              ),
-                              child: label,
-                            )
-                          : label,
+                      child: label,
                     ),
             ),
           ),

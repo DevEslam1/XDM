@@ -22,8 +22,6 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
             (isDark: settings.isDarkMode, classicUi: settings.classicUi),
         builder: (context, settingsState, _) {
           final isDark = settingsState.isDark;
-          final provider = context.read<DownloadProvider>();
-          final accentClr = getActiveFilterColor(provider, isDark);
           final violetClr =
               isDark ? AppTheme.neonViolet : AppTheme.lightNeonViolet;
           final greenClr =
@@ -38,29 +36,33 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
           final dividerClr =
               isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle;
 
-          return DmxCardShell(
-            accent: accentClr,
-            showRail: false,
-            radius: DmxTokens.radiusXl,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
-              child: Selector<DownloadProvider, _StatsData>(
-                selector: (_, p) => _StatsData(
-                  speed: p.currentDownloadSpeedFormatted,
-                  active: p.downloadingTasksCount,
-                  queued: p.queuedTasksCount,
-                  completed: p.completedTasksCount,
-                  failed: p.failedTasksCount,
-                  paused: p.pausedTasksCount,
-                  totalBytes: p.totalDownloadedBytes,
-                  hasActive:
-                      p.downloadingTasksCount > 0 || p.queuedTasksCount > 0,
-                  statusFilter: p.statusFilter,
-                ),
-                builder: (context, data, _) {
+          return Selector<DownloadProvider, _StatsData>(
+            selector: (_, p) => _StatsData(
+              speed: p.currentDownloadSpeedFormatted,
+              active: p.downloadingTasksCount,
+              queued: p.queuedTasksCount,
+              completed: p.completedTasksCount,
+              failed: p.failedTasksCount,
+              paused: p.pausedTasksCount,
+              totalBytes: p.totalDownloadedBytes,
+              hasActive:
+                  p.downloadingTasksCount > 0 || p.queuedTasksCount > 0,
+              statusFilter: p.statusFilter,
+              accent: getActiveFilterColor(p, isDark),
+            ),
+            builder: (context, data, _) {
+              final accentClr = data.accent;
+              return DmxCardShell(
+                accent: accentClr,
+                showRail: false,
+                radius: DmxTokens.radiusXl,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Builder(
+                    builder: (context) {
                   final healthColor = data.failed > 0
                       ? redClr
                       : (data.hasActive ? greenClr : mutedClr);
@@ -282,9 +284,11 @@ class DownloadStatsPanel extends StatelessWidget with HapticHelper {
                       ),
                     ],
                   );
-                },
-              ),
-            ),
+                    },
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
@@ -323,8 +327,8 @@ class _ToggleAllActionButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             onTap: onTap,
             child: Container(
-              width: 42,
-              height: 42,
+              width: DmxTokens.touchTargetMin,
+              height: DmxTokens.touchTargetMin,
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(13),
@@ -474,6 +478,7 @@ class _StatsData {
   final int totalBytes;
   final bool hasActive;
   final String statusFilter;
+  final Color accent;
 
   const _StatsData({
     required this.speed,
@@ -485,6 +490,7 @@ class _StatsData {
     required this.totalBytes,
     required this.hasActive,
     required this.statusFilter,
+    required this.accent,
   });
 
   @override
@@ -500,7 +506,8 @@ class _StatsData {
           paused == other.paused &&
           totalBytes == other.totalBytes &&
           hasActive == other.hasActive &&
-          statusFilter == other.statusFilter;
+          statusFilter == other.statusFilter &&
+          accent == other.accent;
 
   @override
   int get hashCode => Object.hash(
@@ -513,5 +520,6 @@ class _StatsData {
         totalBytes,
         hasActive,
         statusFilter,
+        accent,
       );
 }
