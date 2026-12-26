@@ -2370,7 +2370,26 @@ class DownloadOrchestrator {
                       ? (audioBytesSoFar / audioContribution).clamp(0.0, 0.95)
                       : base.audioProgress));
 
+          // Once real bytes are actively transferring, ensure the task status
+          // is promoted out of queued/waiting and any stale updatingLinks or
+          // urlExpired state is cleared so the UI always shows Downloading.
+          final bool isActivelyTransferring = !base.isMergeInProgress &&
+              (combinedSpeed > 0 ||
+                  cycleStateOverride == CycleState.downloading);
+          final DownloadStatus effectiveStatus =
+              (isActivelyTransferring && base.status == DownloadStatus.queued)
+                  ? DownloadStatus.downloading
+                  : base.status;
+          final CycleState? effectiveCycleState = base.isMergeInProgress
+              ? null
+              : (isActivelyTransferring &&
+                      cycleStateOverride != CycleState.verifying &&
+                      cycleStateOverride != CycleState.merging
+                  ? CycleState.downloading
+                  : cycleStateOverride);
+
           final updated = base.copyWith(
+            status: effectiveStatus,
             fileName: fileNameOverride ?? base.fileName,
             localFilePath: localFilePathOverride ?? base.localFilePath,
             tempFilePath: tempFilePathOverride ?? base.tempFilePath,
@@ -2391,7 +2410,11 @@ class DownloadOrchestrator {
             torrentFiles: torrentFilesOverride ?? base.torrentFiles,
             // Merge owns the cycle state once it starts, so a trailing engine
             // tick must not reset it back to downloading.
-            cycleState: base.isMergeInProgress ? null : cycleStateOverride,
+            cycleState: effectiveCycleState,
+            clearPauseReason: isActivelyTransferring,
+            clearError: isActivelyTransferring,
+            clearFailureCategory: isActivelyTransferring,
+            clearRecoveryHint: isActivelyTransferring,
             statusMessage: (statusMessageOverride == 'Completed' &&
                     hasAudio &&
                     audioBytesSoFar < audioContribution)
@@ -2402,6 +2425,9 @@ class DownloadOrchestrator {
                 audioBytesSoFar < audioContribution),
           );
 
+          final bool lifecyclePromoted = base.status != updated.status ||
+              base.cycleState != updated.cycleState ||
+              base.pauseReason != updated.pauseReason;
           final bool hasNewlyResolvedMetadata =
               (base.fileSize <= 0 && updated.fileSize > 0) ||
                   ((base.torrentFiles == null || base.torrentFiles!.isEmpty) &&
@@ -2409,7 +2435,7 @@ class DownloadOrchestrator {
                           updated.torrentFiles!.isNotEmpty)) ||
                   (base.fileName != updated.fileName);
 
-          if (hasNewlyResolvedMetadata) {
+          if (hasNewlyResolvedMetadata || lifecyclePromoted) {
             unawaited(_host.setTaskState(updated).catchError((e) => debugPrint(
                 '[DMX] setTaskState failed on metadata update: $e')));
           }
@@ -2419,7 +2445,7 @@ class DownloadOrchestrator {
           final throttleMs = PowerMonitor.screenOff
               ? 30000
               : (DownloadEngine.isInBackground ? 5000 : 250);
-          if (now - lastUpdate >= throttleMs) {
+          if (now - lastUpdate >= throttleMs || lifecyclePromoted) {
             _host.lastProgressUpdateTimes[task.id] = now;
             _host.updateProgressTask(updated);
             // FIX-BG-08: Skip UI notify when backgrounded but still write model

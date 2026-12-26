@@ -175,7 +175,9 @@ class _FileCard extends StatelessWidget with HapticHelper {
                   task.recoveryHint != null &&
                   task.recoveryHint!.isNotEmpty)
                 _RecoveryHintRow(text: task.recoveryHint!, isDark: isDark),
-              if (task.pauseReason == PauseReason.urlExpired &&
+              if (task.status != DownloadStatus.downloading &&
+                  task.status != DownloadStatus.completed &&
+                  task.pauseReason == PauseReason.urlExpired &&
                   task.downloadPageUrl != null &&
                   task.downloadPageUrl!.isNotEmpty)
                 Padding(

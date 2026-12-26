@@ -275,6 +275,14 @@ class _StatusChipState extends State<_StatusChip> {
       color = getEffectiveCardAccent(task, provider, isDark,
           filterColor: filterColor);
       label = L10n.translateStatusName(context, task.status);
+    } else if ((task.status == DownloadStatus.downloading ||
+            task.status == DownloadStatus.queued) &&
+        task.speed > 0 &&
+        task.cycleState != CycleState.verifying &&
+        task.cycleState != CycleState.merging) {
+      color = getEffectiveCardAccent(task, provider, isDark,
+          filterColor: filterColor);
+      label = L10n.translateStatusName(context, DownloadStatus.downloading);
     } else if (task.cycleState == CycleState.verifying) {
       color = isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
       label = 'Re-verifying';
@@ -299,10 +307,12 @@ class _StatusChipState extends State<_StatusChip> {
     } else if (task.cycleState == CycleState.fetchingMetadata) {
       color = isDark ? AppTheme.neonBlue : AppTheme.lightNeonBlue;
       label = 'Fetching Metadata';
-    } else if (task.pauseReason == PauseReason.diskFull) {
+    } else if (task.status != DownloadStatus.downloading &&
+        task.pauseReason == PauseReason.diskFull) {
       color = isDark ? AppTheme.neonRed : AppTheme.lightNeonRed;
       label = 'Paused — disk full';
-    } else if (task.pauseReason == PauseReason.urlExpired) {
+    } else if (task.status != DownloadStatus.downloading &&
+        task.pauseReason == PauseReason.urlExpired) {
       color = isDark ? AppTheme.neonAmber : AppTheme.lightNeonAmber;
       label = 'Link expired — tap to refresh';
     } else {
@@ -439,7 +449,7 @@ class _QueuedSubtext extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (task.status != DownloadStatus.queued) return const SizedBox.shrink();
+    if (task.status != DownloadStatus.queued || task.speed > 0) return const SizedBox.shrink();
     final activeCount =
         context.select((DownloadProvider p) => p.downloadingTasksCount);
     // FIX-P3: select() the single setting instead of watching the whole provider.

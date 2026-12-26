@@ -277,7 +277,7 @@ void main() {
       };
 
       for (final entry in states.entries) {
-        final task = createTestTask(id: 'cycle-${entry.key.name}')
+        final task = createTestTask(id: 'cycle-${entry.key.name}', speed: 0)
             .copyWith(cycleState: entry.key);
         await tester.pumpWidget(createTestApp(
           child: DownloadCard(task: task),
@@ -308,6 +308,52 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       _drain(tester);
       expect(find.text('Link expired — tap to refresh'), findsWidgets);
+    });
+
+    testWidgets(
+        'active download with speed > 0 shows Downloading and hides Refresh link',
+        (tester) async {
+      _size(tester, 590, 1400);
+      final task = createTestTask(
+        id: 'active-no-stale',
+        status: DownloadStatus.downloading,
+        speed: 2097152.0,
+      ).copyWith(
+        cycleState: CycleState.updatingLinks,
+        pauseReason: PauseReason.urlExpired,
+        downloadPageUrl: 'https://example.com/download-page',
+      );
+
+      await tester.pumpWidget(createTestApp(child: DownloadCard(task: task)));
+      await tester.pump(const Duration(milliseconds: 200));
+      _drain(tester);
+
+      expect(find.text('Downloading'), findsWidgets);
+      expect(find.text('Refreshing link…'), findsNothing);
+      expect(find.text('Link expired — tap to refresh'), findsNothing);
+      expect(find.text('Refresh download link'), findsNothing);
+      expect(find.text('Queued'), findsNothing);
+    });
+
+    testWidgets(
+        'paused urlExpired task still shows expired badge and Refresh link button',
+        (tester) async {
+      _size(tester, 590, 1400);
+      final task = createTestTask(
+        id: 'paused-expired-btn',
+        status: DownloadStatus.paused,
+        speed: 0,
+      ).copyWith(
+        pauseReason: PauseReason.urlExpired,
+        downloadPageUrl: 'https://example.com/download-page',
+      );
+
+      await tester.pumpWidget(createTestApp(child: DownloadCard(task: task)));
+      await tester.pump(const Duration(milliseconds: 200));
+      _drain(tester);
+
+      expect(find.text('Link expired — tap to refresh'), findsWidgets);
+      expect(find.text('Refresh download link'), findsOneWidget);
     });
 
     testWidgets('wifi-waiting paused task shows waiting chip', (tester) async {

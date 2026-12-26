@@ -4085,7 +4085,17 @@ class HttpTransferJob {
 
     if (dueReport && !PowerMonitor.screenOff) {
       _lastReportMs = nowMs;
-      _emitProgress(nowMs, writer: writer);
+      if (st.status == DmxStateStatus.active) {
+        st.cycleState = CycleState.downloading.name;
+        st.pauseReason = null;
+      }
+      _emitProgress(
+        nowMs,
+        cycleStateOverride: st.status == DmxStateStatus.active
+            ? CycleState.downloading
+            : null,
+        writer: writer,
+      );
     }
   }
 

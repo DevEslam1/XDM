@@ -1974,7 +1974,9 @@ class DownloadProvider extends ChangeNotifier
     }
     if (durableState != null ||
         task.failureCategory != null ||
-        task.recoveryHint != null) {
+        task.recoveryHint != null ||
+        task.cycleState != null ||
+        task.pauseReason != null) {
       await _setTask(task.copyWith(
         downloadedBytes: durableState?.downloadedBytes ?? task.downloadedBytes,
         fileSize: (durableState != null && durableState.totalSize > 0)
@@ -1985,6 +1987,8 @@ class DownloadProvider extends ChangeNotifier
                 durableState.chunks,
               )
             : null,
+        clearCycleState: true,
+        clearPauseReason: true,
         clearError: true,
         clearFailureCategory: true,
         clearRecoveryHint: true,
@@ -2681,6 +2685,7 @@ class DownloadProvider extends ChangeNotifier
         clearError: true,
         clearFailureCategory: true,
         clearRecoveryHint: true,
+        clearCycleState: true,
         clearStatusMessage: true,
         clearPauseReason: true,
         pausedByUser: false,
