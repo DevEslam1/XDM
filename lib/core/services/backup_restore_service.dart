@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -138,9 +139,11 @@ class BackupRestoreService {
     final iv = Uint8List.fromList(
       List<int>.generate(_ivLength, (_) => rng.nextInt(256)),
     );
-    final key = _deriveKey(passphrase, salt, _pbkdf2Iterations);
     final plaintext = Uint8List.fromList(utf8.encode(canonicalJson));
-    final ciphertext = _aesGcmEncrypt(key, iv, plaintext);
+    final ciphertext = await Isolate.run(() {
+      final key = _deriveKey(passphrase, salt, _pbkdf2Iterations);
+      return _aesGcmEncrypt(key, iv, plaintext);
+    });
 
     return jsonEncode({
       'format': 'dmx_backup',
@@ -154,6 +157,14 @@ class BackupRestoreService {
       'ciphertext': base64Encode(ciphertext),
     });
   }
+
+  /// Async version of [parseBackup] that runs PBKDF2 + AES-256-GCM decryption
+  /// on a background isolate so the UI never freezes.
+  Future<BackupPayload> parseBackupAsync(
+    String rawJson, {
+    String? passphrase,
+  }) =>
+      Isolate.run(() => parseBackup(rawJson, passphrase: passphrase));
 
   /// Parses, verifies (and decrypts if encrypted) a backup JSON string.
   ///

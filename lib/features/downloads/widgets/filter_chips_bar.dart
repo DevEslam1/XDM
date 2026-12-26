@@ -40,14 +40,23 @@ class FilterChipsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Selector<SettingsProvider,
-        ({bool isDark, bool isAmoled, bool vibration, bool classicUi, bool glow})>(
+    return Selector<
+        SettingsProvider,
+        ({
+          bool isDark,
+          bool isAmoled,
+          bool vibration,
+          bool classicUi,
+          bool glow,
+          String languageCode,
+        })>(
       selector: (_, s) => (
         isDark: s.isDarkMode,
         isAmoled: s.isAmoledMode,
         vibration: s.vibration,
         classicUi: s.classicUi,
         glow: s.enableGlow,
+        languageCode: s.languageCode,
       ),
       builder: (context, settings, _) {
         final isDark = settings.isDark;

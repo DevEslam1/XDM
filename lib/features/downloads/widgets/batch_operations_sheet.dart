@@ -260,6 +260,7 @@ class _BatchOperationsSheetState extends State<BatchOperationsSheet> {
                                   return status == DownloadStatus.paused ||
                                       status == DownloadStatus.failed;
                                 }).toList();
+                                if (resumableIds.isEmpty) return;
                                 _runBatchAction(
                                   action: () => provider
                                       .resumeMultipleTasks(resumableIds),
@@ -277,11 +278,22 @@ class _BatchOperationsSheetState extends State<BatchOperationsSheet> {
                               badge: activeCount > 0 ? '$activeCount' : null,
                               isDark: isDark,
                               onTap: () {
+                                final pausableIds =
+                                    widget.selectedTaskIds.where((id) {
+                                  final matches =
+                                      provider.tasks.where((t) => t.id == id);
+                                  if (matches.isEmpty) return false;
+                                  final status = matches.first.status;
+                                  return status == DownloadStatus.downloading ||
+                                      status == DownloadStatus.queued ||
+                                      status == DownloadStatus.merging;
+                                }).toList();
+                                if (pausableIds.isEmpty) return;
                                 _runBatchAction(
-                                  action: () => provider.pauseMultipleTasks(
-                                      widget.selectedTaskIds),
+                                  action: () =>
+                                      provider.pauseMultipleTasks(pausableIds),
                                   successMessage:
-                                      'Paused ${widget.selectedTaskIds.length} downloads',
+                                      'Paused ${pausableIds.length} downloads',
                                   isDark: isDark,
                                 );
                               },

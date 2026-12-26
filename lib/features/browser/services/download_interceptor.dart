@@ -371,8 +371,9 @@ class DownloadInterceptor {
             '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
         'Accept':
             'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        if (referer != null && referer.isNotEmpty) 'Referer': referer,
-        if (origin.isNotEmpty) 'Origin': origin,
+        if (!isIncognitoProbe && referer != null && referer.isNotEmpty)
+          'Referer': referer,
+        if (!isIncognitoProbe && origin.isNotEmpty) 'Origin': origin,
         if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
       };
 
@@ -426,7 +427,15 @@ class DownloadInterceptor {
             currentHeaders.remove('Cookie');
             currentHeaders.remove('Origin');
           }
+          if (currentUri != null &&
+              currentUri.scheme == 'https' &&
+              nextUri.scheme == 'http') {
+            currentHeaders.remove('Referer');
+          }
           currentUrl = nextUri.toString();
+          if (hop == 7) {
+            return (response: resp, resolvedUrl: currentUrl);
+          }
         }
         final finalResp = await send(currentUrl, currentHeaders);
         return (response: finalResp, resolvedUrl: currentUrl);
@@ -1096,7 +1105,10 @@ class DownloadInterceptor {
         (activeTab != null && !activeTab.isHome && !activeTab.isIncognito
             ? activeTab.url
             : null);
-    final fileName = name ?? fileNameFromUrl(url);
+    final rawName = (name != null && name.trim().isNotEmpty)
+        ? name.trim().replaceAll(RegExp(r'[/\\]+'), '_').replaceAll('..', '_')
+        : fileNameFromUrl(url);
+    final fileName = rawName.isNotEmpty ? rawName : fileNameFromUrl(url);
     final category = resolveCategorySmart(url: url, fileName: fileName);
     final customHeaders = await _buildRequestHeaders(
       url,

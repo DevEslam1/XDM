@@ -152,6 +152,8 @@ abstract class ITorrentTrackers {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   });
   void addWebSeed(int torrentId, String url);
   void removeWebSeed(int torrentId, String url);

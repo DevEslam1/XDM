@@ -53,7 +53,7 @@ class ShareUrlHandler {
     if (lastHandled != null &&
         now.difference(lastHandled).inMilliseconds < 1500) {
       _log.info(
-          '[ShareUrlHandler] Dropped duplicate handle invocation for URL: $trimmedUrl');
+          '[ShareUrlHandler] Dropped duplicate handle invocation for URL: ${LoggingService.redactUrl(trimmedUrl)}');
       return;
     }
     _recentlyHandledUrls[trimmedUrl] = now;

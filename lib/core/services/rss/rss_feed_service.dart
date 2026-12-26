@@ -161,6 +161,7 @@ class RssFeedService {
     required String feedUrl,
     required List<RssItem> items,
     required List<RssAutoDownloadRule> rules,
+    bool recordSeen = true,
   }) async {
     final applicableRules = rules
         .where((r) => r.enabled && r.feedUrl.trim() == feedUrl.trim())
@@ -169,22 +170,38 @@ class RssFeedService {
 
     final seen = await loadSeenGuids();
     final matches = <RssMatch>[];
+    final localSeen = <String>{};
 
     for (final item in items) {
-      if (item.guid.isEmpty || seen.contains(item.guid)) continue;
+      if (item.guid.isEmpty ||
+          seen.contains(item.guid) ||
+          localSeen.contains(item.guid)) {
+        continue;
+      }
       for (final rule in applicableRules) {
         if (rule.matches(item)) {
           matches.add(RssMatch(rule: rule, item: item));
-          seen.add(item.guid);
+          localSeen.add(item.guid);
+          if (recordSeen) {
+            seen.add(item.guid);
+          }
           break;
         }
       }
     }
 
-    if (matches.isNotEmpty) {
+    if (recordSeen && matches.isNotEmpty) {
       await saveSeenGuids(seen);
     }
     return matches;
+  }
+
+  Future<void> markGuidsSeen(Iterable<String> guids) async {
+    final nonEmpty = guids.where((g) => g.isNotEmpty).toList();
+    if (nonEmpty.isEmpty) return;
+    final seen = await loadSeenGuids();
+    seen.addAll(nonEmpty);
+    await saveSeenGuids(seen);
   }
 
   Future<List<RssAutoDownloadRule>> loadRules() async {

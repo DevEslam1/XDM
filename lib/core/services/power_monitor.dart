@@ -159,7 +159,11 @@ class PowerMonitor {
       _notifyThrottleFactor();
       _startThermalTimer();
       if (!on) {
-        DownloadJournal.flushAllActive();
+        unawaited(
+          DownloadJournal.flushAllActive().catchError((Object e) {
+            _log.fine('[Power] flushAllActive on screen off failed: $e');
+          }),
+        );
       }
     }
   }
@@ -190,9 +194,20 @@ class PowerMonitor {
     isChargingNotifier.value = isCharging;
   }
 
+  static double _thermalGuardFactor = 1.0;
+
+  /// Applies an explicit thermal-guard throttle factor (e.g. 0.5 when battery
+  /// temperature exceeds the user's ThermalGuardConfig threshold, 1.0 normal).
+  static void setThermalGuardFactor(double factor) {
+    final clamped = factor.clamp(0.1, 1.0);
+    if ((clamped - _thermalGuardFactor).abs() < 0.001) return;
+    _thermalGuardFactor = clamped;
+    _notifyThrottleFactor();
+  }
+
   /// Master "aggression" scalar: 1.0 = full power, 0.3 = conserve hard.
   static double get throttleFactor {
-    if (!powerBandwidthThrottlingEnabled) return 1.0;
+    if (!powerBandwidthThrottlingEnabled) return _thermalGuardFactor;
     var f = 1.0;
     if (!isCharging) {
       if (_level < kBatterySaverAggressiveThreshold) {
@@ -219,12 +234,16 @@ class PowerMonitor {
       default:
         break;
     }
-    double floor = 0.3;
-    if (batterySaverMode == BatterySaverMode.moderate) {
-      floor = 0.6;
-    } else if (batterySaverMode == BatterySaverMode.aggressive) {
-      floor = 0.3;
-    }
+    f *= _thermalGuardFactor;
+    // Only apply the moderate 0.6 floor when thermal stress is not actively
+    // demanding a stricter slowdown.
+    final hasThermalStress =
+        effectiveThermal.index >= ThermalStatus.moderate.index ||
+            _thermalGuardFactor < 1.0;
+    final double floor =
+        (!hasThermalStress && batterySaverMode == BatterySaverMode.moderate)
+            ? 0.6
+            : 0.3;
     return f.clamp(floor, 1.0);
   }
 
@@ -283,6 +302,7 @@ class PowerMonitor {
 
   static Future<void> _pollThermalOnce() async {
     if (kIsWeb) return;
+    final prevThermal = _thermal;
     try {
       if (Platform.isAndroid) {
         final status = await _channel.invokeMethod<String>('getThermalStatus');
@@ -306,6 +326,9 @@ class PowerMonitor {
       }
       _level = await _battery.batteryLevel;
       _notifyThrottleFactor();
+      if (_thermal != prevThermal) {
+        _startThermalTimer();
+      }
     } catch (e) {
       _log.info('[PowerMonitor] thermal poll skipped: $e');
     }

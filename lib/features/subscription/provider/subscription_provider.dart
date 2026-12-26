@@ -152,7 +152,7 @@ class SubscriptionProvider extends ChangeNotifier {
       return success;
     } catch (e) {
       _error = e.toString();
-      _restoreEmptyMessage = 'No active purchases were found for this account.';
+      _restoreEmptyMessage = null;
       _safeNotify();
       return false;
     } finally {

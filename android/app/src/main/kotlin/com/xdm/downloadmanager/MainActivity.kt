@@ -228,13 +228,14 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "getStreams" -> {
                     val url = call.argument<String>("url")
+                    val cookies = call.argument<String>("cookies")
                     if (url.isNullOrBlank()) {
                         result.error("invalid_url", "A media URL is required.", null)
                         return@setMethodCallHandler
                     }
                     backgroundExecutor.execute {
                         try {
-                            val streams = YoutubeExtractor.getStreams(url)
+                            val streams = YoutubeExtractor.getStreams(url, cookies)
                             runOnUiThread { result.success(streams) }
                         } catch (error: Exception) {
                             runOnUiThread { result.error("extractor_failed", error.message, null) }

@@ -676,6 +676,8 @@ abstract class ITorrentNative {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   });
 
   Future<bool> loadIpFilter(String filePath);

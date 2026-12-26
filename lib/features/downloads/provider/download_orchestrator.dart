@@ -1118,8 +1118,40 @@ class DownloadOrchestrator {
             current.fileSize > 0 ? (current.fileSize * 0.9).round() : 1024;
         if (mergedLen >= expectedMinLen) {
           debugPrint(
-            '[DMX] FIX-S2: Merge output already exists ($mergedLen bytes), skipping FFmpeg execution',
+            '[DMX] FIX-S2: Merge output already exists ($mergedLen bytes), finalizing move without re-running FFmpeg',
           );
+          final targetFile = File(current.localFilePath);
+          if (mergedPath != current.localFilePath) {
+            if (await targetFile.exists()) {
+              try {
+                await targetFile.delete();
+              } catch (e, st) {
+                LoggingService.logger('DownloadOrchestrator')
+                    .warning('Operation failed', e, st);
+              }
+            }
+            try {
+              await mergedFile.rename(current.localFilePath);
+            } catch (_) {
+              await mergedFile.copy(current.localFilePath);
+              final copiedLen = await File(current.localFilePath).length();
+              if (copiedLen == mergedLen) {
+                await mergedFile.delete();
+              } else {
+                throw Exception('File copy verification failed after merge.');
+              }
+            }
+          }
+          for (final audioSidecar in [
+            '${current.tempFilePath}.audio',
+            '${current.tempFilePath}.audio.dmxstate',
+            '${current.tempFilePath}.audio.journal',
+          ]) {
+            try {
+              final f = File(audioSidecar);
+              if (await f.exists()) await f.delete();
+            } catch (_) {}
+          }
           return true;
         } else {
           debugPrint(
@@ -1153,6 +1185,7 @@ class DownloadOrchestrator {
             '[DMX] FIX-B4: _mergeAudioVideo: video file missing: $actualVideoPath');
         await _host.setTaskState(
           current.copyWith(
+            status: DownloadStatus.failed,
             statusMessage: DownloadStatusMessages.ffmpegMergeFailed,
             errorMessage: 'Video file missing. Please retry the download.',
           ),
@@ -1164,6 +1197,7 @@ class DownloadOrchestrator {
             '[DMX] FIX-B4: _mergeAudioVideo: audio file missing: $actualAudioPath');
         await _host.setTaskState(
           current.copyWith(
+            status: DownloadStatus.failed,
             statusMessage: DownloadStatusMessages.ffmpegMergeFailed,
             errorMessage: 'Audio file missing. Please retry the download.',
           ),
@@ -1252,9 +1286,9 @@ class DownloadOrchestrator {
         return false;
       }
 
-      // ── FIX-1: Validate audio file integrity before merge ──
+      // ── FIX-1: Validate audio file integrity before merge (95% tolerance matching retryMergeOnly) ──
       final expectedAudioSize = current.audioSize;
-      if (expectedAudioSize > 0 && audioLen < expectedAudioSize) {
+      if (expectedAudioSize > 0 && audioLen < (expectedAudioSize * 0.95).toInt()) {
         final deficit = expectedAudioSize - audioLen;
         final deficitPct =
             (deficit / expectedAudioSize * 100).toStringAsFixed(1);
@@ -1297,8 +1331,13 @@ class DownloadOrchestrator {
 
       Duration? expectedDuration;
       try {
+        final escapedVideoPath = actualVideoPath
+            .replaceAll(r'\', r'\\')
+            .replaceAll('"', r'\"')
+            .replaceAll(r'$', r'\$')
+            .replaceAll('`', r'\`');
         final probe = await FFprobeKit.execute(
-          '-v error -show_entries format=duration -of default=noprint_wrappers=1 "$actualVideoPath"',
+          '-v error -show_entries format=duration -of default=noprint_wrappers=1 "$escapedVideoPath"',
         );
         final logs = await probe.getLogsAsString();
         final match = RegExp(r'duration=([\d.]+)').firstMatch(logs);
@@ -1535,7 +1574,23 @@ class DownloadOrchestrator {
                 .warning('Operation failed', e, st);
           }
         }
-        await mergedFile.rename(task.localFilePath);
+        final destFile = File(task.localFilePath);
+        if (await destFile.exists()) {
+          try {
+            await destFile.delete();
+          } catch (_) {}
+        }
+        try {
+          await mergedFile.rename(task.localFilePath);
+        } catch (_) {
+          final mergedLen = await mergedFile.length();
+          await mergedFile.copy(task.localFilePath);
+          if (await File(task.localFilePath).length() == mergedLen) {
+            await mergedFile.delete();
+          } else {
+            throw Exception('File copy verification failed during retryMergeOnly.');
+          }
+        }
         await _finalizeDownload(task.id, _host.notifications.idFor(task.id));
         return;
       }
@@ -1728,7 +1783,9 @@ class DownloadOrchestrator {
     }
 
     var updatedTask = current;
-    if (current.expectedSha256 != null && current.expectedSha256!.isNotEmpty) {
+    var sha256AlreadyVerified = false;
+    if (current.expectedSha256 != null &&
+        current.expectedSha256!.trim().isNotEmpty) {
       try {
         final file = File(current.localFilePath);
         // Skip SHA-256 for multi-file torrents where localFilePath is a directory.
@@ -1737,16 +1794,27 @@ class DownloadOrchestrator {
           final digest = await Isolate.run(
             () => ChecksumService.sha256File(current.localFilePath),
           );
-          if (digest.toLowerCase() != current.expectedSha256!.toLowerCase()) {
+          final matches =
+              digest.toLowerCase() == current.expectedSha256!.trim().toLowerCase();
+          if (metrics != null) {
+            metrics.checksumAlgorithm = 'SHA-256';
+            metrics.checksumVerified = true;
+            metrics.checksumPassed = matches;
+          }
+          if (!matches) {
             await _host.setTaskState(
               current.copyWith(
                 status: DownloadStatus.failed,
                 errorMessage:
                     'Checksum verification failed: expected ${current.expectedSha256}, got $digest',
+                failureCategory: FailureCategory.integrityError,
+                recoveryHint:
+                    'The downloaded file failed SHA-256 verification. Tap Restart Download to re-fetch from the source.',
               ),
             );
             return;
           }
+          sha256AlreadyVerified = true;
         }
       } catch (e) {
         debugPrint('[DMX] SHA-256 verification failed: $e');
@@ -1775,6 +1843,7 @@ class DownloadOrchestrator {
             metrics.checksumVerified = true;
             metrics.checksumPassed = true;
           }
+          sha256AlreadyVerified = true;
         }
       } catch (e) {
         debugPrint('[DMX] Auto-SHA-256 computation failed: $e');
@@ -1847,8 +1916,9 @@ class DownloadOrchestrator {
         }
       }
 
-      // 4. SHA-256 Checksum validation gate
-      if (current.expectedSha256 != null &&
+      // 4. SHA-256 Checksum validation gate (skip if already computed & verified above)
+      if (!sha256AlreadyVerified &&
+          current.expectedSha256 != null &&
           current.expectedSha256!.trim().isNotEmpty) {
         final expectedHash = current.expectedSha256!.trim();
         final matches = await ChecksumService.verify(
@@ -1944,8 +2014,8 @@ class DownloadOrchestrator {
       HapticFeedback.vibrate();
     }
 
-    // FIX-INTEL: Record successful outcome
-    SiteIntelligenceService().recordOutcome(current.url, true);
+    // FIX-INTEL: Record successful outcome on shared singleton
+    SiteIntelligenceService.instance.recordOutcome(current.url, true);
 
     XdmAnnouncer.announce('${current.fileName} download complete');
 
@@ -1974,7 +2044,9 @@ class DownloadOrchestrator {
       }
     }
 
-    final finalPath = p.join(current.savePath, current.fileName);
+    final finalPath = current.localFilePath.isNotEmpty
+        ? current.localFilePath
+        : p.join(current.savePath, current.fileName);
     if (Platform.isAndroid && finalPath.isNotEmpty) {
       if (current.isTorrent && Directory(finalPath).existsSync()) {
         // Multi-file torrent: finalPath is a directory — insert each file.

@@ -138,6 +138,7 @@ class DownloadProvider extends ChangeNotifier
           category: category,
         );
       },
+      onThermalPauseAll: pauseAllTasks,
     );
     _orchestrator = DownloadOrchestrator(this);
     _engineAdapter = DownloadEngineAdapter(
@@ -1588,6 +1589,7 @@ class DownloadProvider extends ChangeNotifier
     Map<String, String>? customHeaders,
     int? speedLimitKbps,
   }) async {
+    lastError = null;
     DomainRule? domainRule;
     if (url.startsWith('http://') || url.startsWith('https://')) {
       try {

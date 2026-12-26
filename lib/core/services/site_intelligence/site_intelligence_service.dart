@@ -376,29 +376,6 @@ class SiteIntelligenceService
     if (uri == null) return _fallbackResult();
     final host = uri.host.toLowerCase();
 
-    // Fast path: Host-level cache lookup before regex / extension analysis (PERF-05)
-    final cachedHost = _fastPathCache[host];
-    if (cachedHost != null && !cleanUrl.contains('?')) {
-      final rawFileName = p.basename(uri.path);
-      final validFileName =
-          (rawFileName == '/' || rawFileName.isEmpty) ? null : rawFileName;
-      final extension =
-          validFileName != null ? p.extension(validFileName) : null;
-      return UrlAnalysisResult(
-        siteType: cachedHost.siteType,
-        profile: cachedHost.profile,
-        contentHint: cachedHost.contentHint,
-        recommendedStrategy: cachedHost.recommendedStrategy,
-        detectedFileName: validFileName,
-        detectedExtension: extension,
-        detectedQuality: null,
-        isExpiredOrSigned: cachedHost.isExpiredOrSigned,
-        recommendedHeaders: cachedHost.recommendedHeaders,
-        inferredCategory: cachedHost.inferredCategory,
-        confidence: cachedHost.confidence,
-      );
-    }
-
     SiteProfile? profile;
     String? matchedDomain;
     final parts = host.split('.');
@@ -414,7 +391,8 @@ class SiteIntelligenceService
 
     String? fileName = p.basename(uri.path);
     if (fileName == '/' || fileName.isEmpty) fileName = null;
-    final String? extension = fileName != null ? p.extension(fileName) : null;
+    final String? extension =
+        fileName != null ? p.extension(fileName).toLowerCase() : null;
 
     final cacheKey = '$host|${extension ?? ''}';
     final cached = _fastPathCache[cacheKey];
@@ -502,7 +480,6 @@ class SiteIntelligenceService
     );
 
     if (profile == null && quality == null && !cleanUrl.contains('?')) {
-      _fastPathCache[host] = result;
       _fastPathCache[cacheKey] = result;
     }
 

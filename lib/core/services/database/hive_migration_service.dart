@@ -213,8 +213,10 @@ class HiveMigrationService {
             mode: drift.InsertMode.insertOrReplace,
           ),
         );
-      } catch (e) {
-        failedItems.addAll(parsedValues);
+      } catch (e, st) {
+        _log.severe('$downloadsBoxName: DB batch insert failed; preserving Hive box.', e, st);
+        await _backupHiveBox(box, downloadsBoxName);
+        return false;
       }
     }
     if (failedItems.isNotEmpty) {
@@ -277,8 +279,10 @@ class HiveMigrationService {
             mode: drift.InsertMode.insertOrReplace,
           ),
         );
-      } catch (e) {
-        failedItems.addAll(parsedValues);
+      } catch (e, st) {
+        _log.severe('$bookmarksBoxName: DB batch insert failed; preserving Hive box.', e, st);
+        await _backupHiveBox(box, bookmarksBoxName);
+        return false;
       }
     }
     if (failedItems.isNotEmpty) {
@@ -350,8 +354,10 @@ class HiveMigrationService {
             mode: drift.InsertMode.insertOrReplace,
           ),
         );
-      } catch (e) {
-        failedItems.addAll(parsedValues);
+      } catch (e, st) {
+        _log.severe('$browserTabsBoxName: DB batch insert failed; preserving Hive box.', e, st);
+        await _backupHiveBox(box, browserTabsBoxName);
+        return false;
       }
     }
     if (failedItems.isNotEmpty) {
@@ -409,13 +415,10 @@ class HiveMigrationService {
             mode: drift.InsertMode.insertOrReplace,
           ),
         );
-      } catch (e) {
-        final existingFailed = Set<dynamic>.identity()..addAll(failedItems);
-        for (final value in box.values) {
-          if (!existingFailed.contains(value)) {
-            failedItems.add(value);
-          }
-        }
+      } catch (e, st) {
+        _log.severe('$browserHistoryBoxName: DB batch insert failed; preserving Hive box.', e, st);
+        await _backupHiveBox(box, browserHistoryBoxName);
+        return false;
       }
     }
     if (failedItems.isNotEmpty) {

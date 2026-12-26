@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/app_theme.dart';
+import '../../../core/services/power_automation_coordinator.dart';
 import '../../../core/services/rss/rss_feed_service.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
@@ -40,6 +41,7 @@ class _RssRulesScreenState extends State<RssRulesScreen> {
 
   Future<void> _saveRules(List<RssAutoDownloadRule> next) async {
     await _service.saveRules(next);
+    PowerAutomationCoordinator.instance?.pollRssNow();
     if (!mounted) return;
     setState(() => _rules = next);
   }
@@ -48,14 +50,15 @@ class _RssRulesScreenState extends State<RssRulesScreen> {
     if (_testing) return;
     final isRtl = L10n.isRtl(context);
     setState(() => _testing = true);
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 15),
+        responseType: ResponseType.plain,
+      ),
+    );
     try {
-      final resp = await Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 15),
-          responseType: ResponseType.plain,
-        ),
-      ).get<String>(rule.feedUrl);
+      final resp = await dio.get<String>(rule.feedUrl);
       final xml = resp.data ?? '';
       final items = RssFeedService.parseFeedXml(xml);
       final matched = items.where(rule.matches).toList();
@@ -117,6 +120,7 @@ class _RssRulesScreenState extends State<RssRulesScreen> {
         ThemedSnackbar.show(context, message: isRtl ? 'فشل جلب الخلاصة: $e' : 'Failed to fetch feed: $e', color: AppTheme.neonRed, icon: Icons.error_outline, isDarkMode: Theme.of(context).brightness == Brightness.dark);
       }
     } finally {
+      dio.close();
       if (mounted) setState(() => _testing = false);
     }
   }
@@ -260,17 +264,58 @@ class _RssRulesScreenState extends State<RssRulesScreen> {
           ThemedSnackbar.show(context, message: isRtl ? 'الاسم ورابط الخلاصة مطلوبان' : 'Name and Feed URL are required', color: AppTheme.neonRed, icon: Icons.error_outline, isDarkMode: Theme.of(context).brightness == Brightness.dark);
         }
       } else {
+        final incPattern = incCtrl.text.trim();
+        final excPattern = excCtrl.text.trim();
+        String? regexError;
+        if (incPattern.isNotEmpty) {
+          try {
+            RegExp(incPattern);
+          } catch (_) {
+            regexError = isRtl
+                ? 'تعبير التضمين (Include Regex) غير صالح'
+                : 'Invalid Include Regex pattern';
+          }
+        }
+        if (regexError == null && excPattern.isNotEmpty) {
+          try {
+            RegExp(excPattern);
+          } catch (_) {
+            regexError = isRtl
+                ? 'تعبير الاستبعاد (Exclude Regex) غير صالح'
+                : 'Invalid Exclude Regex pattern';
+          }
+        }
+        if (regexError != null) {
+          if (mounted) {
+            ThemedSnackbar.show(
+              context,
+              message: regexError,
+              color: AppTheme.neonRed,
+              icon: Icons.error_outline,
+              isDarkMode: Theme.of(context).brightness == Brightness.dark,
+            );
+          }
+          nameCtrl.dispose();
+          urlCtrl.dispose();
+          incCtrl.dispose();
+          excCtrl.dispose();
+          minMbCtrl.dispose();
+          maxMbCtrl.dispose();
+          pathCtrl.dispose();
+          return;
+        }
         final minMb = int.tryParse(minMbCtrl.text.trim());
         final maxMb = int.tryParse(maxMbCtrl.text.trim());
         final updatedRule = RssAutoDownloadRule(
           id: existing?.id ?? const Uuid().v4(),
           name: name,
           feedUrl: url,
-          includeRegex: incCtrl.text.trim(),
-          excludeRegex: excCtrl.text.trim().isEmpty ? null : excCtrl.text.trim(),
+          includeRegex: incPattern,
+          excludeRegex: excPattern.isEmpty ? null : excPattern,
           minSizeBytes: minMb != null && minMb > 0 ? minMb * 1024 * 1024 : null,
           maxSizeBytes: maxMb != null && maxMb > 0 ? maxMb * 1024 * 1024 : null,
           savePath: pathCtrl.text.trim().isEmpty ? null : pathCtrl.text.trim(),
+          category: existing?.category,
           enabled: existing?.enabled ?? true,
         );
         final next = List<RssAutoDownloadRule>.from(_rules);

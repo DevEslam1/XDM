@@ -437,6 +437,8 @@ class FakeITorrentService implements ITorrentService {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) async {
     return outputPath;
   }

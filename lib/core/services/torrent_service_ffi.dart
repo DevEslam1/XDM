@@ -1777,6 +1777,8 @@ class TorrentService {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) async {
     if (!isInitialized) return null;
     return _native.createTorrent(
@@ -1786,6 +1788,8 @@ class TorrentService {
       comment: comment,
       pieceSize: pieceSize,
       isPrivate: isPrivate,
+      webSeeds: webSeeds,
+      sourceTag: sourceTag,
     );
   }
 
@@ -2461,6 +2465,8 @@ class TorrentServiceImpl implements ITorrentService {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) =>
       TorrentService.createTorrent(
         sourcePath: sourcePath,
@@ -2726,6 +2732,8 @@ class TorrentServiceStub implements ITorrentService {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) async =>
       null;
 

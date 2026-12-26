@@ -258,7 +258,8 @@ class _YoutubePlaylistSheetState extends State<YoutubePlaylistSheet> {
     final settings = context.read<SettingsProvider>();
     final isDark = settings.isDarkMode;
     final isRtl = L10n.isRtl(context);
-    final selectedVideos = _videos.where((v) => v['selected'] == true).toList();
+    final selectedVideos =
+        _filteredVideos.where((v) => v['selected'] == true).toList();
     if (selectedVideos.isEmpty) return;
 
     setState(() {

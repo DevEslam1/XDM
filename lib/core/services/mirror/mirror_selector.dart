@@ -686,7 +686,10 @@ class MirrorFailover {
         );
         await MirrorHealthStore.instance
             .recordSuccess(url, speedBps: measuredBytesPerSec);
-        await MirrorHealthStore.instance.recordSpeed(url, measuredBytesPerSec);
+        if (measuredBytesPerSec > 0) {
+          await MirrorHealthStore.instance
+              .recordSpeed(url, measuredBytesPerSec);
+        }
         circuit.recordSuccess();
         _index = _urls.indexOf(url);
         if (_index == -1) _index = 0;
@@ -701,7 +704,8 @@ class MirrorFailover {
               status >= 400 &&
               status < 500 &&
               status != 408 &&
-              status != 429) {
+              status != 429 &&
+              candidateUrls.length <= 1) {
             return null;
           }
         }

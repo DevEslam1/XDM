@@ -263,7 +263,9 @@ class MirrorHealthStore implements DisposableService {
     final state = _cache!.putIfAbsent(url, () => PersistedMirrorState());
     state.failures = 0;
     state.lastSuccess = DateTime.now().millisecondsSinceEpoch;
-    state.averageSpeedBps = speedBps;
+    if (speedBps > 0) {
+      state.averageSpeedBps = speedBps;
+    }
     state.blacklistedUntil = 0;
     _touch(url);
     _evictLruIfNeeded();
@@ -924,6 +926,19 @@ class MirrorBenchmarkService
           validateStatus: (_) => true,
         ),
       );
+
+      final statusCode = response.statusCode ?? 0;
+      if (statusCode < 200 || statusCode >= 300) {
+        if (!cancelToken.isCancelled) {
+          cancelToken.cancel('benchmark_http_error_$statusCode');
+        }
+        throw DioException(
+          requestOptions: response.requestOptions,
+          response: response,
+          type: DioExceptionType.badResponse,
+          message: 'Mirror benchmark returned HTTP $statusCode',
+        );
+      }
 
       int bytesReceived = 0;
       try {

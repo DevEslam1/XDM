@@ -1687,21 +1687,12 @@ class AdBlockFilterUpdater {
         _parseFilterLinesIsolate,
         (lines: lines, type: FilterType.ads),
       );
-      final totalRules = parsed.blocked.length +
-          parsed.excepted.length +
-          parsed.cosmeticRules.length +
-          parsed.siteCosmeticRules.length +
-          parsed.scriptletRules.length +
-          parsed.siteScriptletRules.length +
-          parsed.urlPatterns.length +
-          parsed.domainScopedBlocks.length +
-          parsed.domainScopedExceptions.length +
-          parsed.elemhideExemptDomains.length +
-          parsed.cosmeticExceptions.length +
-          parsed.scriptletExceptions.length;
+      final persistedRules = parsed.blocked.length + parsed.excepted.length;
 
-      if (totalRules == 0) {
-        final failed = sub.copyWith(lastError: 'No valid filter rules found');
+      if (persistedRules == 0) {
+        final failed = sub.copyWith(
+          lastError: 'No supported domain filter rules found in this list',
+        );
         list[idx] = failed;
         await _saveCustomSubscriptions(list);
         return failed;
@@ -1719,7 +1710,7 @@ class AdBlockFilterUpdater {
 
       final updated = sub.copyWith(
         lastUpdatedMs: DateTime.now().millisecondsSinceEpoch,
-        ruleCount: totalRules,
+        ruleCount: persistedRules,
         clearError: true,
       );
       list[idx] = updated;

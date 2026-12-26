@@ -640,7 +640,9 @@ class MediaSniffer extends ChangeNotifier {
                   bestScore = s;
                 }
               }
-              detectedDownloadUrls[tab.id] = best['src'] as String;
+              if (bestScore >= 0) {
+                detectedDownloadUrls[tab.id] = best['src'] as String;
+              }
             }
           });
         }

@@ -220,6 +220,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                             icon: Icon(Icons.clear_rounded,
                                                 size: 16, color: accentClr),
                                             onPressed: () {
+                                              _debounceTimer?.cancel();
                                               _searchController.clear();
                                               setState(() {
                                                 _searchQuery = '';
@@ -301,6 +302,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                         historyTasksFromProvider.isNotEmpty,
                                     hasQuery: _searchQuery.trim().isNotEmpty,
                                     onClearSearch: () {
+                                      _debounceTimer?.cancel();
                                       _searchController.clear();
                                       if (mounted) {
                                         setState(() => _searchQuery = '');

@@ -161,8 +161,10 @@ class _CustomFilterListsScreenState extends State<CustomFilterListsScreen> {
     );
     final name = nameCtrl.text.trim();
     final url = urlCtrl.text.trim();
-    nameCtrl.dispose();
-    urlCtrl.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      nameCtrl.dispose();
+      urlCtrl.dispose();
+    });
     if (confirmed == true && url.isNotEmpty) {
       await _addSubscription(
         name: name.isNotEmpty ? name : (Uri.tryParse(url)?.host ?? 'Custom'),

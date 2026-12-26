@@ -40,6 +40,8 @@ class _NullCreateNative extends FakeTorrentNative {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) async {
     return null;
   }
@@ -54,6 +56,8 @@ class _ThrowingCreateNative extends FakeTorrentNative {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) async {
     throw Exception('boom');
   }

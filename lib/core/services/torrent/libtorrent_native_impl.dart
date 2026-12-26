@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:libtorrent_dart/libtorrent_dart.dart' as lt;
@@ -711,6 +714,52 @@ class LibtorrentNativeImpl implements ITorrentNative {
     );
   }
 
+  static void _encodeBencode(dynamic value, BytesBuilder out) {
+    if (value is int) {
+      out.add(utf8.encode('i${value}e'));
+    } else if (value is Uint8List) {
+      out.add(utf8.encode('${value.length}:'));
+      out.add(value);
+    } else if (value is List<int>) {
+      out.add(utf8.encode('${value.length}:'));
+      out.add(value);
+    } else if (value is String) {
+      final bytes = utf8.encode(value);
+      out.add(utf8.encode('${bytes.length}:'));
+      out.add(bytes);
+    } else if (value is List) {
+      out.addByte(0x6C); // 'l'
+      for (final item in value) {
+        _encodeBencode(item, out);
+      }
+      out.addByte(0x65); // 'e'
+    } else if (value is Map) {
+      out.addByte(0x64); // 'd'
+      final entries = value.entries.map((e) {
+        final keyBytes = e.key is Uint8List
+            ? e.key as Uint8List
+            : Uint8List.fromList(utf8.encode(e.key.toString()));
+        return MapEntry(keyBytes, e.value);
+      }).toList()
+        ..sort((a, b) {
+          final len = a.key.length < b.key.length ? a.key.length : b.key.length;
+          for (var i = 0; i < len; i++) {
+            final diff = a.key[i] - b.key[i];
+            if (diff != 0) return diff;
+          }
+          return a.key.length - b.key.length;
+        });
+      for (final entry in entries) {
+        out.add(utf8.encode('${entry.key.length}:'));
+        out.add(entry.key);
+        _encodeBencode(entry.value, out);
+      }
+      out.addByte(0x65); // 'e'
+    } else {
+      throw FormatException('Unsupported bencode value type: ${value.runtimeType}');
+    }
+  }
+
   @override
   Future<String?> createTorrent({
     required String sourcePath,
@@ -719,6 +768,8 @@ class LibtorrentNativeImpl implements ITorrentNative {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) async {
     if (sourcePath.isEmpty || outputPath.isEmpty) return null;
     if (!File(sourcePath).existsSync() && !Directory(sourcePath).existsSync()) {
@@ -729,13 +780,62 @@ class LibtorrentNativeImpl implements ITorrentNative {
       if (!outDir.existsSync()) {
         outDir.createSync(recursive: true);
       }
-      lt.createTorrentFile(
-        sourcePath: sourcePath,
-        outputPath: outputPath,
-        trackerUrl: trackers.isNotEmpty ? trackers.first : null,
-        pieceSize: pieceSize,
-      );
-      return File(outputPath).existsSync() ? outputPath : null;
+      final cleanTrackers =
+          trackers.map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
+      final cleanWebSeeds =
+          webSeeds.map((w) => w.trim()).where((w) => w.isNotEmpty).toList();
+      final cleanComment = comment.trim();
+      final cleanSourceTag = sourceTag.trim();
+
+      return await Isolate.run(() {
+        lt.createTorrentFile(
+          sourcePath: sourcePath,
+          outputPath: outputPath,
+          trackerUrl: cleanTrackers.isNotEmpty ? cleanTrackers.first : null,
+          pieceSize: pieceSize,
+        );
+        final outFile = File(outputPath);
+        if (!outFile.existsSync()) return null;
+
+        final needsPatch = isPrivate ||
+            cleanTrackers.length > 1 ||
+            cleanComment.isNotEmpty ||
+            cleanWebSeeds.isNotEmpty ||
+            cleanSourceTag.isNotEmpty;
+        if (needsPatch) {
+          final rawBytes = outFile.readAsBytesSync();
+          final decoded = BencodeDecoder(rawBytes).decode();
+          if (decoded is Map) {
+            final root = Map<String, dynamic>.from(decoded);
+            if (cleanTrackers.length > 1) {
+              root['announce-list'] = cleanTrackers.map((t) => [t]).toList();
+            }
+            if (cleanComment.isNotEmpty) {
+              root['comment'] = cleanComment;
+            }
+            if (cleanWebSeeds.length == 1) {
+              root['url-list'] = cleanWebSeeds.first;
+            } else if (cleanWebSeeds.length > 1) {
+              root['url-list'] = cleanWebSeeds;
+            }
+            final rawInfo = root['info'];
+            if (rawInfo is Map && (isPrivate || cleanSourceTag.isNotEmpty)) {
+              final info = Map<String, dynamic>.from(rawInfo);
+              if (isPrivate) {
+                info['private'] = 1;
+              }
+              if (cleanSourceTag.isNotEmpty) {
+                info['source'] = cleanSourceTag;
+              }
+              root['info'] = info;
+            }
+            final builder = BytesBuilder(copy: false);
+            _encodeBencode(root, builder);
+            outFile.writeAsBytesSync(builder.takeBytes(), flush: true);
+          }
+        }
+        return outFile.existsSync() ? outputPath : null;
+      });
     } catch (e) {
       debugPrint('[LibtorrentNative] createTorrent failed: $e');
       return null;

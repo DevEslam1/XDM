@@ -146,8 +146,12 @@ class YoutubeService {
       );
     }
 
+    final args = <String, dynamic>{
+      'url': url,
+      if (_cookies != null && _cookies!.isNotEmpty) 'cookies': _cookies,
+    };
     final res = await _extractorChannel
-        .invokeMethod<List<dynamic>>('getStreams', {'url': url})
+        .invokeMethod<List<dynamic>>('getStreams', args)
         .timeout(
           const Duration(seconds: 35),
           onTimeout: () => throw TimeoutException(
@@ -531,11 +535,18 @@ class YoutubeService {
           return uri.pathSegments.first;
         }
       }
-      if (uri.path.contains('shorts')) {
+      if (uri.pathSegments.contains('shorts')) {
         final parts = uri.pathSegments;
         final shortsIdx = parts.indexOf('shorts');
         if (shortsIdx >= 0 && shortsIdx + 1 < parts.length) {
           return parts[shortsIdx + 1];
+        }
+      }
+      if (uri.pathSegments.contains('live')) {
+        final parts = uri.pathSegments;
+        final liveIdx = parts.indexOf('live');
+        if (liveIdx >= 0 && liveIdx + 1 < parts.length) {
+          return parts[liveIdx + 1];
         }
       }
       if (uri.queryParameters.containsKey('v')) {
@@ -680,12 +691,15 @@ class YoutubeService {
     final audioSizeValue =
         map['audioSize'] ?? map['audio_size'] ?? map['audio_size_bytes'] ?? 0;
 
+    final existingLabel = (map['label'] as String?)?.trim();
     final normalized = <String, dynamic>{
       'type': appType,
       'quality': qualityLabel,
-      'label': appType == 'audio'
-          ? 'Audio Only ${ext.toUpperCase()}'
-          : '$qualityLabel ${ext.toUpperCase()}',
+      'label': (existingLabel != null && existingLabel.isNotEmpty)
+          ? existingLabel
+          : (appType == 'audio'
+              ? 'Audio Only ${ext.toUpperCase()}'
+              : '$qualityLabel ${ext.toUpperCase()}'),
       'src': directUrl,
       'audioSrc': audioUrl,
       'videoSize': videoSizeValue is num
@@ -699,6 +713,10 @@ class YoutubeService {
       'title': title ?? 'Untitled',
       'thumbnailUrl': thumbnailUrl,
       if (map.containsKey('itag')) 'itag': map['itag'],
+      if (map.containsKey('audioItag')) 'audioItag': map['audioItag'],
+      if (map.containsKey('audioExt')) 'audioExt': map['audioExt'],
+      if (map.containsKey('bitrate')) 'bitrate': map['bitrate'],
+      if (map.containsKey('duration')) 'duration': map['duration'],
       if (map.containsKey('format_id')) 'format_id': map['format_id'],
       if (map.containsKey('format')) 'format': map['format'],
     };
@@ -741,6 +759,19 @@ class YoutubeService {
     }
 
     results.sort((a, b) {
+      final aType = a['type'] as String? ?? '';
+      final bType = b['type'] as String? ?? '';
+      if (aType == 'audio' && bType == 'audio') {
+        final aBr = (a['bitrate'] as num?)?.toInt() ??
+            parseQualityHeight(a['quality'] as String? ?? '');
+        final bBr = (b['bitrate'] as num?)?.toInt() ??
+            parseQualityHeight(b['quality'] as String? ?? '');
+        if (bBr != aBr) return bBr.compareTo(aBr);
+      } else {
+        final aH = parseQualityHeight(a['quality'] as String? ?? '');
+        final bH = parseQualityHeight(b['quality'] as String? ?? '');
+        if (bH != aH) return bH.compareTo(aH);
+      }
       final aExt = (a['ext'] as String? ?? '').toLowerCase();
       final bExt = (b['ext'] as String? ?? '').toLowerCase();
       if (aExt == 'mp4' && bExt != 'mp4') return -1;
@@ -822,7 +853,14 @@ class YoutubeService {
 
       if (preset == 'audio_only') {
         final audioStreams =
-            streams.where((s) => s['type'] == 'audio').toList();
+            streams.where((s) => s['type'] == 'audio').toList()
+              ..sort((a, b) {
+                final aBr = (a['bitrate'] as num?)?.toInt() ??
+                    parseQualityHeight(a['quality'] as String? ?? '');
+                final bBr = (b['bitrate'] as num?)?.toInt() ??
+                    parseQualityHeight(b['quality'] as String? ?? '');
+                return bBr.compareTo(aBr);
+              });
         if (audioStreams.isNotEmpty) return audioStreams.first;
         return streams.isNotEmpty ? streams.first : null;
       }

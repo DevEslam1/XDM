@@ -137,6 +137,8 @@ class TorrentService {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) async =>
       null;
 
@@ -348,6 +350,8 @@ class TorrentServiceImpl implements ITorrentService {
     String comment = '',
     int pieceSize = 0,
     bool isPrivate = false,
+    List<String> webSeeds = const [],
+    String sourceTag = '',
   }) async =>
       null;
 

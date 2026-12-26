@@ -47,6 +47,7 @@ object YoutubeExtractor {
             Regex("""youtu\.be/([a-zA-Z0-9_-]{11})"""),
             Regex("""youtube\.com/shorts/([a-zA-Z0-9_-]{11})"""),
             Regex("""youtube\.com/embed/([a-zA-Z0-9_-]{11})"""),
+            Regex("""youtube\.com/live/([a-zA-Z0-9_-]{11})"""),
         )
         for (pattern in patterns) {
             val match = pattern.find(url)
@@ -55,10 +56,19 @@ object YoutubeExtractor {
         return ""
     }
 
-    fun getStreams(url: String): List<Map<String, Any>> {
+    fun getStreams(url: String, cookies: String? = null): List<Map<String, Any>> {
         if (!isValidHttpUrl(url)) return emptyList()
 
         ensureInitialized()
+        NewPipeHttpDownloader.requestCookies.set(cookies?.takeIf { it.isNotBlank() })
+        try {
+            return getStreamsInternal(url)
+        } finally {
+            NewPipeHttpDownloader.requestCookies.remove()
+        }
+    }
+
+    private fun getStreamsInternal(url: String): List<Map<String, Any>> {
         val service = try {
             NewPipe.getServiceByUrl(url)
         } catch (_: Exception) {
@@ -277,6 +287,10 @@ object YoutubeExtractor {
 
 /** Small HTTP implementation required by NewPipe Extractor. */
 private class NewPipeHttpDownloader : Downloader() {
+    companion object {
+        val requestCookies: ThreadLocal<String?> = ThreadLocal()
+    }
+
     override fun execute(request: Request): Response {
         val connection = (URL(request.url()).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
@@ -284,22 +298,33 @@ private class NewPipeHttpDownloader : Downloader() {
             connectTimeout = 20_000
             readTimeout = 30_000
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+            val cookieHeader = requestCookies.get()
+            if (!cookieHeader.isNullOrBlank()) {
+                val host = URL(request.url()).host.lowercase()
+                if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" || host.endsWith(".googlevideo.com")) {
+                    setRequestProperty("Cookie", cookieHeader)
+                }
+            }
             request.headers().forEach { (name, values) ->
                 values.forEach { value -> addRequestProperty(name, value) }
             }
         }
-        val body = request.dataToSend()
-        if (body != null && body.isNotEmpty()) {
-            connection.doOutput = true
-            connection.outputStream.use { output: OutputStream -> output.write(body) }
+        try {
+            val body = request.dataToSend()
+            if (body != null && body.isNotEmpty()) {
+                connection.doOutput = true
+                connection.outputStream.use { output: OutputStream -> output.write(body) }
+            }
+            val code = connection.responseCode
+            val stream = if (code >= 400) connection.errorStream else connection.inputStream
+            val responseBody = stream?.bufferedReader(StandardCharsets.UTF_8)?.use(BufferedReader::readText).orEmpty()
+            val headers = connection.headerFields
+                .filterKeys { it != null }
+                .mapKeys { it.key!! }
+                .mapValues { it.value ?: emptyList() }
+            return Response(code, connection.responseMessage.orEmpty(), headers, responseBody, connection.url.toString())
+        } finally {
+            connection.disconnect()
         }
-        val code = connection.responseCode
-        val stream = if (code >= 400) connection.errorStream else connection.inputStream
-        val responseBody = stream?.bufferedReader(StandardCharsets.UTF_8)?.use(BufferedReader::readText).orEmpty()
-        val headers = connection.headerFields
-            .filterKeys { it != null }
-            .mapKeys { it.key!! }
-            .mapValues { it.value ?: emptyList() }
-        return Response(code, connection.responseMessage.orEmpty(), headers, responseBody, connection.url.toString())
     }
 }

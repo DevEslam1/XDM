@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dmx/core/services/logging_service.dart';
@@ -12,8 +13,11 @@ class WidgetDataService {
 
   static DateTime _lastPush = DateTime.fromMillisecondsSinceEpoch(0);
   static const _minPushInterval = Duration(seconds: 5);
+  static Timer? _trailingTimer;
+  static ({int activeCount, int speedBytesPerSec, int completedCount})?
+      _pendingStats;
 
-  /// Push current download stats to widget (throttled).
+  /// Push current download stats to widget (throttled with trailing flush).
   static Future<void> pushStats({
     required int activeCount,
     required int speedBytesPerSec,
@@ -22,7 +26,30 @@ class WidgetDataService {
     if (kIsWeb || !Platform.isIOS) return;
 
     final now = DateTime.now();
-    if (now.difference(_lastPush) < _minPushInterval) return;
+    final elapsed = now.difference(_lastPush);
+    if (elapsed < _minPushInterval) {
+      _pendingStats = (
+        activeCount: activeCount,
+        speedBytesPerSec: speedBytesPerSec,
+        completedCount: completedCount,
+      );
+      _trailingTimer ??= Timer(_minPushInterval - elapsed, () {
+        _trailingTimer = null;
+        final pending = _pendingStats;
+        _pendingStats = null;
+        if (pending != null) {
+          unawaited(pushStats(
+            activeCount: pending.activeCount,
+            speedBytesPerSec: pending.speedBytesPerSec,
+            completedCount: pending.completedCount,
+          ));
+        }
+      });
+      return;
+    }
+    _trailingTimer?.cancel();
+    _trailingTimer = null;
+    _pendingStats = null;
     _lastPush = now;
 
     try {

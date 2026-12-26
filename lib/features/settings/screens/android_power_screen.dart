@@ -1,5 +1,6 @@
 import 'package:dmx/core/app_theme.dart';
 import 'package:dmx/core/services/android_system_bridge.dart';
+import 'package:dmx/core/services/power_automation_coordinator.dart';
 import 'package:dmx/shared/widgets/themed_snackbar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,6 +46,7 @@ class _AndroidPowerScreenState extends State<AndroidPowerScreen> {
   Future<void> _updateConfig(ThermalGuardConfig next) async {
     setState(() => _config = next);
     await AndroidSystemBridge.saveConfig(next);
+    PowerAutomationCoordinator.instance?.evaluateThermalGuardNow();
   }
 
   @override

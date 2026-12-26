@@ -1167,7 +1167,9 @@ class _ScriptEditorDialogState extends State<_ScriptEditorDialog> {
                             spacing: 6,
                             runSpacing: 6,
                             children: ScriptPermission.values
-                                .where((p) => p != ScriptPermission.cookies)
+                                .where((p) =>
+                                    p != ScriptPermission.cookies ||
+                                    _permissions.contains(p))
                                 .map((perm) {
                               final selected = _permissions.contains(perm);
                               return FilterChip(

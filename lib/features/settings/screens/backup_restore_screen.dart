@@ -13,6 +13,7 @@ import '../../../core/services/backup_restore_service.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/widgets/themed_snackbar.dart';
 import '../../browser/services/site_settings_store.dart';
+import '../../downloads/models/download_task.dart';
 import '../../downloads/provider/download_provider.dart';
 import '../provider/settings_provider.dart';
 
@@ -125,7 +126,8 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
         }
       } catch (_) {}
 
-      final payload = _service.parseBackup(rawJson, passphrase: passphrase);
+      final payload =
+          await _service.parseBackupAsync(rawJson, passphrase: passphrase);
       if (!mounted) return;
 
       final confirmed = await showDialog<bool>(
@@ -171,13 +173,33 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
       }
 
       if (!mounted) return;
+      final downloadProvider = context.read<DownloadProvider>();
+      var restoredTasksCount = 0;
+      if (payload.tasks.isNotEmpty) {
+        final existingIds = downloadProvider.tasks.map((t) => t.id).toSet();
+        for (final task in payload.tasks) {
+          if (existingIds.contains(task.id)) continue;
+          final safeTask = task.status == DownloadStatus.completed
+              ? task
+              : task.copyWith(
+                  status: DownloadStatus.paused,
+                  speed: 0,
+                  eta: 0,
+                );
+          await downloadProvider.restoreTask(safeTask);
+          existingIds.add(safeTask.id);
+          restoredTasksCount++;
+        }
+      }
+
+      if (!mounted) return;
       await context.read<SettingsProvider>().load();
 
       if (!mounted) return;
       setState(() {
         _lastStatus = isRtl
-            ? 'تمت استعادة الإعدادات والقواعد بنجاح'
-            : 'Settings and rules restored successfully';
+            ? 'تمت استعادة الإعدادات والقواعد و $restoredTasksCount مهمة بنجاح'
+            : 'Restored settings, rules, and $restoredTasksCount tasks successfully';
       });
       ThemedSnackbar.show(context, message: isRtl ? 'تمت الاستعادة بنجاح' : 'Backup restored successfully', color: AppTheme.neonGreen, icon: Icons.check_circle_outline, isDarkMode: Theme.of(context).brightness == Brightness.dark);
     } on BackupRestoreException catch (e) {

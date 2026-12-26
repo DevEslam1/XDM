@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +5,6 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../core/app_theme.dart';
-import '../../../core/services/logging_service.dart';
 import '../../../core/services/torrent_service.dart';
 import '../../../core/utils/localization.dart';
 import '../../../shared/widgets/neon_glow_button.dart';
@@ -168,19 +166,13 @@ class _CreateTorrentScreenState extends State<CreateTorrentScreen> {
         comment: fullComment,
         pieceSize: _pieceSize,
         isPrivate: _isPrivate,
+        webSeeds: _webSeeds,
+        sourceTag: _sourceTagController.text.trim(),
       );
 
       if (!mounted) return;
 
-      bool fileExists = false;
-      try {
-        fileExists = File(output).existsSync();
-      } catch (e, st) {
-        LoggingService.logger('CreateTorrentScreen')
-            .fine('Could not check if output file exists', e, st);
-      }
-
-      if (res != null || fileExists) {
+      if (res != null) {
         ThemedSnackbar.show(
           context,
           message: isRtl

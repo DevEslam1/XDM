@@ -329,7 +329,7 @@ class _TrackerPanelState extends State<TrackerPanel> {
                           .toInt();
 
                   return Dismissible(
-                    key: ValueKey('${tracker.url}_$index'),
+                    key: ValueKey(tracker.url),
                     direction: DismissDirection.endToStart,
                     background: Container(
                       decoration: BoxDecoration(
