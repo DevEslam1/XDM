@@ -214,6 +214,7 @@ class DownloadProvider extends ChangeNotifier
   bool _isLoadingTasks = false;
   bool _isReconciling = false;
   final Set<String> _pendingTaskOperations = {};
+  final Map<String, int> _urlUpdateGen = {};
   String? lastError;
   Timer? _widgetUpdateTimer;
   final DownloadWidgetSync _widgetSync = DownloadWidgetSync();
@@ -2630,46 +2631,70 @@ class DownloadProvider extends ChangeNotifier
       return;
     }
 
-    final isRunning = task.status == DownloadStatus.downloading ||
-        task.status == DownloadStatus.queued ||
-        _cancelTokens.containsKey(id) ||
-        _orchestratorTokens.containsKey(id) ||
-        _activeFutures.containsKey(id);
-    if (isRunning) {
-      await pauseTask(id, reason: PauseReason.userRequested);
+    // Guard against rapid back-to-back link updates (e.g. bad link followed
+    // immediately by good link) and clear any stale retry timers/counters so
+    // the new URL starts cleanly without hanging or fighting old retries.
+    final updateGen = (_urlUpdateGen[id] ?? 0) + 1;
+    _urlUpdateGen[id] = updateGen;
+    _retryTimers.remove(id)?.cancel();
+    _retryCounts.remove(id);
+    _pendingTaskOperations.add(id);
+    safeNotify();
+    try {
+      final isRunning = task.status == DownloadStatus.downloading ||
+          task.status == DownloadStatus.queued ||
+          _cancelTokens.containsKey(id) ||
+          _orchestratorTokens.containsKey(id) ||
+          _activeFutures.containsKey(id);
+      if (isRunning) {
+        await pauseTask(id, reason: PauseReason.userRequested);
+      }
+      if (_disposed || _urlUpdateGen[id] != updateGen) return;
+      final current = _findTask(id) ?? task;
+      HttpTransferJob.invalidateIdentityCacheForUrl(current.url);
+      HttpTransferJob.invalidateIdentityCacheForUrl(cleanUrl);
+      TransferState? durableState;
+      if (!current.hasMergedAudio && current.tempFilePath.isNotEmpty) {
+        durableState = await StateStore.load(current.tempFilePath, taskId: id);
+        if (_disposed || _urlUpdateGen[id] != updateGen) return;
+      }
+      final updated = current.copyWith(
+        url: cleanUrl,
+        mergedAudioUrl: newAudioUrl ?? current.mergedAudioUrl,
+        downloadPageUrl: downloadPageUrl ?? current.downloadPageUrl,
+        customHeaders: customHeaders ?? current.customHeaders,
+        status: current.status == DownloadStatus.completed
+            ? DownloadStatus.completed
+            : DownloadStatus.paused,
+        downloadedBytes: durableState?.downloadedBytes ?? current.downloadedBytes,
+        fileSize: (durableState != null && durableState.totalSize > 0)
+            ? durableState.totalSize
+            : current.fileSize,
+        chunkDetails: (durableState != null && durableState.chunks.isNotEmpty)
+            ? DownloadOrchestrator.chunkDetailsFromTransferChunks(
+                durableState.chunks,
+              )
+            : null,
+        speed: 0,
+        clearEta: true,
+        updatedAt: DateTime.now(),
+        clearError: true,
+        clearFailureCategory: true,
+        clearRecoveryHint: true,
+        clearStatusMessage: true,
+        clearPauseReason: true,
+        pausedByUser: false,
+        isCancelled: false,
+      );
+      await _setTask(updated);
+      if (_disposed || _urlUpdateGen[id] != updateGen) return;
+      await resumeTask(id);
+    } finally {
+      if (_urlUpdateGen[id] == updateGen) {
+        _pendingTaskOperations.remove(id);
+        safeNotify();
+      }
     }
-    final current = _findTask(id) ?? task;
-    HttpTransferJob.invalidateIdentityCacheForUrl(current.url);
-    HttpTransferJob.invalidateIdentityCacheForUrl(cleanUrl);
-    TransferState? durableState;
-    if (!current.hasMergedAudio && current.tempFilePath.isNotEmpty) {
-      durableState = await StateStore.load(current.tempFilePath, taskId: id);
-    }
-    final updated = current.copyWith(
-      url: cleanUrl,
-      mergedAudioUrl: newAudioUrl ?? current.mergedAudioUrl,
-      downloadPageUrl: downloadPageUrl ?? current.downloadPageUrl,
-      customHeaders: customHeaders ?? current.customHeaders,
-      downloadedBytes: durableState?.downloadedBytes ?? current.downloadedBytes,
-      fileSize: (durableState != null && durableState.totalSize > 0)
-          ? durableState.totalSize
-          : current.fileSize,
-      chunkDetails: (durableState != null && durableState.chunks.isNotEmpty)
-          ? DownloadOrchestrator.chunkDetailsFromTransferChunks(
-              durableState.chunks,
-            )
-          : null,
-      updatedAt: DateTime.now(),
-      clearError: true,
-      clearFailureCategory: true,
-      clearRecoveryHint: true,
-      clearStatusMessage: true,
-      clearPauseReason: true,
-      pausedByUser: false,
-      isCancelled: false,
-    );
-    await _setTask(updated);
-    await resumeTask(id);
   }
 
   /// Relocates an active or paused torrent task's storage directory via

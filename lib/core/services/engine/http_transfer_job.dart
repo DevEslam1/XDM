@@ -389,6 +389,8 @@ class HttpTransferJob {
   List<Map<String, dynamic>>? _cachedChunkDetails;
   final Stopwatch _stopwatch = Stopwatch();
   final Queue<SpeedSample> _speedSamples = Queue();
+  int _sessionBytesReceived = 0;
+  Timer? _speedTickerTimer;
   double _lastSpeed = 0.0;
   int _watchdogCheckpointBytes = 0;
 
@@ -984,10 +986,30 @@ class HttpTransferJob {
       // computeHardTimeoutForSize() governs the transfer instead of the fallback.
       cancelWatchdogs();
       registerWatchdogs();
+      // Reset speed window strictly at the start of active byte transfer so
+      // probing / TLS handshake time never drags down displayed speed.
+      _speedSamples.clear();
+      _speedSamples.add(
+          SpeedSample(_stopwatch.elapsedMilliseconds, _sessionBytesReceived));
+      _speedTickerTimer?.cancel();
+      _speedTickerTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+        if (_disposed || _finalized || _state == null) return;
+        if (_state!.status != DmxStateStatus.active) return;
+        if (DownloadEngine.isInBackground || PowerMonitor.screenOff) return;
+        final nowMs = _stopwatch.elapsedMilliseconds;
+        if (nowMs - _lastReportMs >= 450) {
+          _lastReportMs = nowMs;
+          _emitProgress(nowMs, writer: _activeWriter);
+        }
+      });
       await executeDownload(dio);
+      _speedTickerTimer?.cancel();
+      _speedTickerTimer = null;
       await _finalize(dio);
       _send('done', const TransferResult.success().toMap());
     } finally {
+      _speedTickerTimer?.cancel();
+      _speedTickerTimer = null;
       cancelWatchdogs();
       _abortAllDelays();
       final cancelWork = _inFlightCancelWork;
@@ -1126,19 +1148,21 @@ class HttpTransferJob {
         final diskBytes = await raf.read(sample.length);
         if (diskBytes.length != sample.length) return null;
 
-        final response = await dio.get<ResponseBody>(
-          cmd.punyUrl,
-          cancelToken: _cancelToken,
-          options: Options(
-            responseType: ResponseType.stream,
-            followRedirects: true,
-            headers: {
-              'Range':
-                  'bytes=${sample.start}-${sample.start + sample.length - 1}',
-            },
-            validateStatus: (_) => true,
-          ),
-        );
+        final response = await dio
+            .get<ResponseBody>(
+              cmd.punyUrl,
+              cancelToken: _cancelToken,
+              options: Options(
+                responseType: ResponseType.stream,
+                followRedirects: true,
+                headers: {
+                  'Range':
+                      'bytes=${sample.start}-${sample.start + sample.length - 1}',
+                },
+                validateStatus: (_) => true,
+              ),
+            )
+            .timeout(const Duration(seconds: 15));
         if (_isAntiBotChallenge(response) || response.statusCode != 206) {
           await response.data?.stream.listen((_) {}).cancel();
           return null;
@@ -1226,16 +1250,18 @@ class HttpTransferJob {
     probeRunCount++;
     final probeSw = Stopwatch()..start();
     try {
-      final response = await dio.get<ResponseBody>(
-        cmd.punyUrl,
-        cancelToken: _cancelToken,
-        options: Options(
-          responseType: ResponseType.stream,
-          followRedirects: true,
-          headers: {'Range': 'bytes=0-0'},
-          validateStatus: (_) => true,
-        ),
-      );
+      final response = await dio
+          .get<ResponseBody>(
+            cmd.punyUrl,
+            cancelToken: _cancelToken,
+            options: Options(
+              responseType: ResponseType.stream,
+              followRedirects: true,
+              headers: {'Range': 'bytes=0-0'},
+              validateStatus: (_) => true,
+            ),
+          )
+          .timeout(const Duration(seconds: 15));
       _probeTtfbMs = probeSw.elapsedMilliseconds;
       final status = response.statusCode;
       final host = Uri.tryParse(cmd.punyUrl)?.host.toLowerCase() ?? '';
@@ -1482,8 +1508,22 @@ class HttpTransferJob {
           'YouTube / signed URL expired during identity probe (HTTP $status).',
         );
       }
+      if (urlChanged) {
+        identityCache.remove(cacheKey);
+        rethrow;
+      }
       debugPrint('[DMX-Job] identity probe failed (continuing): $e');
     } catch (e) {
+      if (urlChanged) {
+        identityCache.remove(cacheKey);
+        throw DioException(
+          requestOptions: RequestOptions(path: cmd.punyUrl),
+          type: DioExceptionType.connectionError,
+          error: e,
+          message:
+              'Updated link verification failed ($e). Existing progress preserved.',
+        );
+      }
       debugPrint('[DMX-Job] identity probe failed (continuing): $e');
     }
   }
@@ -2554,6 +2594,7 @@ class HttpTransferJob {
             await writer.write(chunkIndex, pos, toWrite);
             sessionBytes += toWrite.length;
             chunk.downloaded = resumeFrom + sessionBytes;
+            _sessionBytesReceived += toWrite.length;
             _bytesSinceSave += toWrite.length;
 
             if (speedPredictor != null) {
@@ -2600,10 +2641,14 @@ class HttpTransferJob {
                 await _seedChunkHasher(
                     chunkIndex, chunk.start, chunk.downloaded, writer);
               }
-              final snap = _durableStateSnapshot(_state!, writer);
-              if (chunkIndex < snap.chunks.length) {
-                chunk.hash = snap.chunks[chunkIndex].hash;
+              final completedHasher = _chunkHashers[chunkIndex];
+              if (completedHasher != null &&
+                  completedHasher.totalBytes == chunk.downloaded) {
+                chunk.hash = completedHasher.snapshotHex();
+              } else {
+                chunk.hash = null;
               }
+              final snap = _durableStateSnapshot(_state!, writer);
               // FIX(C-2): durability-clamped snapshot (other workers keep
               // mutating the live state while we flush).
               await StateStore.save(cmd.tempFilePath, snap,
@@ -3317,6 +3362,7 @@ class HttpTransferJob {
                 await flushWriteBuf();
               }
               chunk.downloaded += piece.length;
+              _sessionBytesReceived += piece.length;
               final h0 = _chunkHashers[0] ??= IncrementalSha256();
               h0.add(piece);
               _bytesSinceSave += piece.length;
@@ -3624,6 +3670,47 @@ class HttpTransferJob {
     // and single-stream completion paths).
     if (_finalized) return;
     final st = _state!;
+    // Pre-finalize integrity gate: verify chunk completeness, contiguity
+    // (zero gaps / zero overlaps), and exact on-disk file length BEFORE
+    // renaming tempFilePath to localFilePath.
+    if (st.totalSize > 0 && st.chunks.isNotEmpty) {
+      final sorted = List.of(st.chunks)
+        ..sort((a, b) => a.start.compareTo(b.start));
+      var expectedStart = 0;
+      var totalChunkDownloaded = 0;
+      for (final c in sorted) {
+        if (c.size < 0) continue;
+        if (c.start != expectedStart) {
+          st.status = DmxStateStatus.failed;
+          await StateStore.save(cmd.tempFilePath, st,
+              durable: true, taskId: cmd.taskId);
+          final err = DownloadIntegrityException(
+              'Chunk gap/overlap detected at offset $expectedStart (chunk starts at ${c.start}).');
+          _emitProgress(0, statusMessage: _formatFailedMessage(err));
+          throw err;
+        }
+        if (c.downloaded != c.size) {
+          st.status = DmxStateStatus.failed;
+          await StateStore.save(cmd.tempFilePath, st,
+              durable: true, taskId: cmd.taskId);
+          final err = DownloadIntegrityException(
+              'Incomplete chunk ${c.start}-${c.end}: downloaded ${c.downloaded} / ${c.size} bytes.');
+          _emitProgress(0, statusMessage: _formatFailedMessage(err));
+          throw err;
+        }
+        expectedStart = c.end + 1;
+        totalChunkDownloaded += c.downloaded;
+      }
+      if (expectedStart != st.totalSize || totalChunkDownloaded != st.totalSize) {
+        st.status = DmxStateStatus.failed;
+        await StateStore.save(cmd.tempFilePath, st,
+            durable: true, taskId: cmd.taskId);
+        final err = DownloadIntegrityException(
+            'Downloaded total ($totalChunkDownloaded B) does not match expected file size (${st.totalSize} B).');
+        _emitProgress(0, statusMessage: _formatFailedMessage(err));
+        throw err;
+      }
+    }
     if (cmd.tempFilePath != cmd.localFilePath) {
       final tempExists = await File(cmd.tempFilePath).exists();
       if (!tempExists) {
@@ -3646,6 +3733,18 @@ class HttpTransferJob {
         }
       } catch (fsyncErr, fsyncSt) {
         _log.fine('fsync before rename failed: $fsyncErr', fsyncErr, fsyncSt);
+      }
+      if (st.totalSize > 0) {
+        final diskSize = await File(cmd.tempFilePath).length();
+        if (diskSize != st.totalSize) {
+          st.status = DmxStateStatus.failed;
+          await StateStore.save(cmd.tempFilePath, st,
+              durable: true, taskId: cmd.taskId);
+          final err = DownloadIntegrityException(
+              'Temp file size on disk ($diskSize B) does not match expected size (${st.totalSize} B).');
+          _emitProgress(0, statusMessage: _formatFailedMessage(err));
+          throw err;
+        }
       }
       final finalFile = File(cmd.localFilePath);
       await finalFile.parent.create(recursive: true);
@@ -3766,6 +3865,46 @@ class HttpTransferJob {
       }
     }
 
+    // Post-download file verification: confirm final file exists on disk with
+    // exact expected size and run a full streaming SHA-256 read-back pass to
+    // guarantee the finished file is 100% readable and non-truncated.
+    _emitProgress(0,
+        statusMessage: 'Verifying file integrity…',
+        cycleStateOverride: CycleState.verifying);
+    final verifiedFinalFile = File(cmd.localFilePath);
+    if (!await verifiedFinalFile.exists()) {
+      st.status = DmxStateStatus.failed;
+      await StateStore.save(cmd.tempFilePath, st,
+          durable: true, taskId: cmd.taskId);
+      final err = DownloadIntegrityException(
+          'Finalized file missing during post-download verification: ${cmd.localFilePath}');
+      _emitProgress(0, statusMessage: _formatFailedMessage(err));
+      throw err;
+    }
+    final finalDiskLen = await verifiedFinalFile.length();
+    if (st.totalSize > 0 && finalDiskLen != st.totalSize) {
+      st.status = DmxStateStatus.failed;
+      await StateStore.save(cmd.tempFilePath, st,
+          durable: true, taskId: cmd.taskId);
+      final err = DownloadIntegrityException(
+          'Finalized file size ($finalDiskLen B) != expected (${st.totalSize} B).');
+      _emitProgress(0, statusMessage: _formatFailedMessage(err));
+      throw err;
+    }
+    try {
+      final verifiedSha256 = await ChecksumService.sha256File(cmd.localFilePath);
+      _log.info(
+          'Post-download integrity verified ($finalDiskLen B, sha256=$verifiedSha256) for ${cmd.taskId}');
+    } catch (e) {
+      st.status = DmxStateStatus.failed;
+      await StateStore.save(cmd.tempFilePath, st,
+          durable: true, taskId: cmd.taskId);
+      final err = DownloadIntegrityException(
+          'Post-download read-back verification failed: $e');
+      _emitProgress(0, statusMessage: _formatFailedMessage(err));
+      throw err;
+    }
+
     st.status = DmxStateStatus.complete;
     await StateStore.save(cmd.tempFilePath, st,
         durable: true, taskId: cmd.taskId);
@@ -3775,7 +3914,8 @@ class HttpTransferJob {
     // recognise the file as complete — critically for unknown-length
     // (fileSize == 0) downloads, which the size-based reconcile gate misses.
     await _writeCompletionMarker(st);
-    _emitProgress(0, statusMessage: 'Completed');
+    _emitProgress(0,
+        statusMessage: 'Completed', cycleStateOverride: CycleState.completed);
     await StateStore.remove(cmd.tempFilePath, taskId: cmd.taskId);
     _finalized = true;
   }
@@ -4106,19 +4246,37 @@ class HttpTransferJob {
       _stalledEmitted = false;
     }
 
-    // Speed calculation
-    _speedSamples.add(SpeedSample(_stopwatch.elapsedMilliseconds, downloaded));
-    while (_speedSamples.isNotEmpty &&
-        _stopwatch.elapsedMilliseconds - _speedSamples.first.timestampMs >
-            3000) {
-      _speedSamples.removeFirst();
-    }
+    // Real-time speed calculation over a 2-second sliding window of monotonic
+    // session bytes received. Non-transferring lifecycle states (verifying,
+    // starting, resuming, completed, failed, paused) emit 0 B/s without
+    // poisoning the sliding window.
+    final isTransferringState = st.status == DmxStateStatus.active &&
+        cycleStateOverride != CycleState.verifying &&
+        cycleStateOverride != CycleState.starting &&
+        cycleStateOverride != CycleState.resuming &&
+        cycleStateOverride != CycleState.updatingLinks &&
+        cycleStateOverride != CycleState.paused &&
+        cycleStateOverride != CycleState.failed &&
+        cycleStateOverride != CycleState.completed &&
+        statusMessage != 'Completed';
     var speed = 0.0;
-    if (_speedSamples.length > 1) {
-      final first = _speedSamples.first;
-      final elapsed =
-          (_stopwatch.elapsedMilliseconds - first.timestampMs) / 1000;
-      if (elapsed > 0) speed = (downloaded - first.bytes) / elapsed;
+    if (isTransferringState) {
+      final sampleNowMs = _stopwatch.elapsedMilliseconds;
+      _speedSamples.add(SpeedSample(sampleNowMs, _sessionBytesReceived));
+      while (_speedSamples.length > 2 &&
+          sampleNowMs - _speedSamples.first.timestampMs > 2000) {
+        _speedSamples.removeFirst();
+      }
+      if (_speedSamples.length > 1) {
+        final first = _speedSamples.first;
+        final elapsedSec = (sampleNowMs - first.timestampMs) / 1000.0;
+        final deltaBytes = _sessionBytesReceived - first.bytes;
+        if (elapsedSec >= 0.15 && deltaBytes >= 0) {
+          speed = deltaBytes / elapsedSec;
+        } else if (elapsedSec > 0 && deltaBytes > 0) {
+          speed = deltaBytes / elapsedSec;
+        }
+      }
     }
     _lastSpeed = speed;
 
