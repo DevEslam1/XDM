@@ -266,10 +266,13 @@ class TorrentStreamingServer {
           await response.flush();
           cursor += bytes.length;
 
-          // Keep lookahead window warm as playback advances.
+          // Keep lookahead window warm as playback advances using fresh bitfield.
           final nextPiece = descriptor.pieceIndexForByte(cursor);
           if (nextPiece != currentPiece) {
-            _scheduleLookahead(descriptor, nextPiece);
+            final freshDesc = _source.getFileDescriptor(torrentId, fileIndex);
+            if (freshDesc != null) {
+              _scheduleLookahead(freshDesc, nextPiece);
+            }
           }
         }
       } finally {
@@ -315,7 +318,7 @@ class TorrentStreamingServer {
     while (true) {
       final fresh = _source.getFileDescriptor(torrentId, fileIndex);
       if (fresh == null) return false;
-      if (fresh.pieces.isEmpty || fresh.hasPiece(pieceIndex)) {
+      if (fresh.pieces.isNotEmpty && fresh.hasPiece(pieceIndex)) {
         return true;
       }
       _source.setPieceDeadline(torrentId, pieceIndex, 50);

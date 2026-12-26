@@ -202,8 +202,18 @@ class BackupRestoreService {
       try {
         final iterations =
             (decoded['iterations'] as num?)?.toInt() ?? _pbkdf2Iterations;
+        if (iterations < 100000 || iterations > 1000000) {
+          throw const BackupRestoreException(
+            'Invalid PBKDF2 iteration count in backup file',
+          );
+        }
         final salt = base64Decode(decoded['salt'] as String);
         final iv = base64Decode(decoded['iv'] as String);
+        if (salt.length != 16 || iv.length != 12) {
+          throw const BackupRestoreException(
+            'Invalid encryption metadata (salt/iv length) in backup file',
+          );
+        }
         final ciphertext = base64Decode(decoded['ciphertext'] as String);
         final key = _deriveKey(passphrase, salt, iterations);
         final plaintext = _aesGcmDecrypt(key, iv, ciphertext);

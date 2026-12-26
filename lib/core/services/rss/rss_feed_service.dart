@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,13 +53,21 @@ class RssAutoDownloadRule {
     if (item.downloadUrl.isEmpty) return false;
 
     if (includeRegex.trim().isNotEmpty) {
-      final inc = RegExp(includeRegex, caseSensitive: false);
-      if (!inc.hasMatch(item.title)) return false;
+      try {
+        final inc = RegExp(includeRegex, caseSensitive: false);
+        if (!inc.hasMatch(item.title)) return false;
+      } on FormatException {
+        return false;
+      }
     }
 
     if (excludeRegex != null && excludeRegex!.trim().isNotEmpty) {
-      final exc = RegExp(excludeRegex!, caseSensitive: false);
-      if (exc.hasMatch(item.title)) return false;
+      try {
+        final exc = RegExp(excludeRegex!, caseSensitive: false);
+        if (exc.hasMatch(item.title)) return false;
+      } on FormatException {
+        return false;
+      }
     }
 
     if (minSizeBytes != null && minSizeBytes! > 0) {
@@ -354,6 +363,13 @@ class RssFeedService {
 
   static DateTime? _tryParseDate(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
-    return DateTime.tryParse(raw.trim());
+    final trimmed = raw.trim();
+    final iso = DateTime.tryParse(trimmed);
+    if (iso != null) return iso;
+    try {
+      return HttpDate.parse(trimmed);
+    } on FormatException {
+      return null;
+    }
   }
 }

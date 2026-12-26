@@ -125,6 +125,15 @@ class PostDownloadProcessor {
           continue;
         }
 
+        if (outPath == canonicalTarget) {
+          return PostDownloadResult(
+            extracted: false,
+            outputDirectory: canonicalTarget,
+            extractedFiles: extractedFiles,
+            error: 'Blocked invalid archive file entry targeting extraction root: $rawName',
+          );
+        }
+
         final data = entry.content;
         totalWrittenBytes += data.length;
         if (totalWrittenBytes > maxExtractedBytes) {

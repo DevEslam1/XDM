@@ -689,7 +689,11 @@ Future<void> _showTorrentSpeedLimitDialog(
   final dlCtrl = TextEditingController(text: '${prev.dlKb}');
   final ulCtrl = TextEditingController(text: '${prev.ulKb}');
 
-  final applied = await showDialog<bool>(
+  int dlKb = 0;
+  int ulKb = 0;
+  bool? applied;
+  try {
+    applied = await showDialog<bool>(
     context: context,
     builder: (dlgCtx) => AlertDialog(
       title: const Text('Per-Torrent Speed Limit'),
@@ -762,9 +766,13 @@ Future<void> _showTorrentSpeedLimitDialog(
     ),
   );
 
-  if (applied != true) return;
-  final dlKb = (int.tryParse(dlCtrl.text.trim()) ?? 0).clamp(0, 1000000);
-  final ulKb = (int.tryParse(ulCtrl.text.trim()) ?? 0).clamp(0, 1000000);
+    if (applied != true) return;
+    dlKb = (int.tryParse(dlCtrl.text.trim()) ?? 0).clamp(0, 1000000);
+    ulKb = (int.tryParse(ulCtrl.text.trim()) ?? 0).clamp(0, 1000000);
+  } finally {
+    dlCtrl.dispose();
+    ulCtrl.dispose();
+  }
 
   TorrentService.setTorrentDownloadLimit(tid, dlKb * 1024);
   TorrentService.setTorrentUploadLimit(tid, ulKb * 1024);

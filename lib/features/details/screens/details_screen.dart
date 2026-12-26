@@ -288,7 +288,7 @@ class _DetailsScreenState extends State<DetailsScreen>
             final idx = provider.tasks.indexWhere((t) => t.id == widget.taskId);
             final task = idx != -1 ? provider.tasks[idx] : null;
             final ulSpeed = task != null
-                ? provider.getTorrentUploadSpeed(task.id).toInt()
+                ? (provider.getTorrentUploadSpeed(task.id).toInt() ~/ 1024) * 1024
                 : 0;
             return (task, ulSpeed);
           },

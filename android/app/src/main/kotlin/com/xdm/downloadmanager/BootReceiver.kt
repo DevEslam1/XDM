@@ -16,10 +16,7 @@ class BootReceiver : BroadcastReceiver() {
             Log.i("DMX_BootReceiver", "Boot completed broadcast received ($action). Checking autoStartOnBoot preference.")
             try {
                 val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                val autoStartEnabled = prefs.getBoolean(
-                    "flutter.autoStartOnBoot",
-                    prefs.getBoolean("flutter.autoStart", false)
-                )
+                val autoStartEnabled = prefs.getBoolean("flutter.autoStartOnBoot", false)
                 // Android 12+/15 restricts launching dataSync foreground services directly
                 // from BOOT_COMPLETED; defer resumption through WorkManager scheduling.
                 WidgetUpdateWorker.schedule(context, activeDownloads = autoStartEnabled)

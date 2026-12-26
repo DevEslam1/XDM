@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
@@ -415,7 +416,7 @@ class RemoteApiService {
             }
           } catch (e) {
             request.response.statusCode = 500;
-            request.response.write(jsonEncode({'error': e.toString()}));
+            request.response.write(jsonEncode({'error': 'Internal server error'}));
           }
           try {
             await request.response.close();
@@ -524,6 +525,10 @@ class RemoteApiService {
     _server = null;
     _bearerToken = null;
     _allowLan = false;
+    unawaited(_tokenFilePath().then((tokenFile) {
+      final f = File(tokenFile);
+      if (f.existsSync()) f.deleteSync();
+    }).catchError((_) {}));
   }
 
   static Future<String?> _readBoundedBody(HttpRequest request) async {
@@ -601,7 +606,7 @@ async function addTask(){
   if(r.ok){document.getElementById('url').value='';refresh();}
 }
 async function act(id,op,m){await fetch('/api/tasks/'+encodeURIComponent(id)+'/'+op,{method:m,headers:hdr()});refresh();}
-function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function refresh(){
   if(document.hidden||!S.getItem('xdm_tok'))return;
   try{
@@ -613,11 +618,12 @@ async function refresh(){
     if(!tasks.length){el.innerHTML='<div class="status">No downloads yet.</div>';return;}
     el.innerHTML=tasks.map(t=>{
       const pct=t.fileSize>0?Math.min(100,Math.round((t.downloadedBytes||0)*100/t.fileSize)):0;
-      return '<div class="task"><div><strong>'+esc(t.fileName||t.id)+'</strong><div class="meta">'+esc(t.status)+' · '+pct+'%</div><div class="bar"><div style="width:'+pct+'%"></div></div></div><div class="row"><button class="sec" onclick="act(\''+esc(t.id)+'\',\'pause\',\'POST\')">Pause</button><button class="sec" onclick="act(\''+esc(t.id)+'\',\'resume\',\'POST\')">Resume</button><button class="danger" onclick="act(\''+esc(t.id)+'\',\'delete\',\'DELETE\')">Delete</button></div></div>';
+      return '<div class="task"><div><strong>'+esc(t.fileName||t.id)+'</strong><div class="meta">'+esc(t.status)+' · '+pct+'%</div><div class="bar"><div style="width:'+pct+'%"></div></div></div><div class="row"><button class="sec" data-id="'+esc(t.id)+'" data-op="pause" data-m="POST">Pause</button><button class="sec" data-id="'+esc(t.id)+'" data-op="resume" data-m="POST">Resume</button><button class="danger" data-id="'+esc(t.id)+'" data-op="delete" data-m="DELETE">Delete</button></div></div>';
     }).join('');
   }catch(_){document.getElementById('conn').textContent='Offline';}
 }
 setInterval(refresh,2500);
+document.getElementById('list').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b)act(b.dataset.id,b.dataset.op,b.dataset.m);});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 if(S.getItem('xdm_tok'))refresh();
 </script>

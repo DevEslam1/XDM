@@ -108,7 +108,12 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
         return;
       }
 
-      final rawJson = await File(picked.single.path!).readAsString();
+      final backupFile = File(picked.single.path!);
+      const maxBackupBytes = 50 * 1024 * 1024;
+      if (await backupFile.length() > maxBackupBytes) {
+        throw const BackupRestoreException('Backup file exceeds 50 MB limit');
+      }
+      final rawJson = await backupFile.readAsString();
       String? passphrase;
 
       try {
@@ -190,7 +195,8 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
 
   Future<String?> _promptPassphrase(bool isRtl) async {
     final ctrl = TextEditingController();
-    final result = await showDialog<String>(
+    try {
+      return await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -216,8 +222,9 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
         ],
       ),
     );
-    ctrl.dispose();
-    return result;
+    } finally {
+      ctrl.dispose();
+    }
   }
 
   @override

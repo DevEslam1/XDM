@@ -291,9 +291,7 @@ class NotificationService {
             final action = map['action'] as String?;
             final taskId = map['taskId'] as String?;
             final receivedNonce = map['nonce'] as String?;
-            if (_nonce != null &&
-                receivedNonce != null &&
-                receivedNonce != _nonce) {
+            if (_nonce != null && receivedNonce != _nonce) {
               debugPrint(
                 '[NotificationService] Invalid nonce in pending action - ignoring',
               );
@@ -405,9 +403,7 @@ class NotificationService {
           final action = message['action'] as String?;
           final taskId = message['taskId'] as String?;
           final receivedNonce = message['nonce'] as String?;
-          if (_nonce != null &&
-              receivedNonce != null &&
-              receivedNonce != _nonce) {
+          if (_nonce != null && receivedNonce != _nonce) {
             debugPrint(
               '[NotificationService] Invalid nonce - rejecting action',
             );

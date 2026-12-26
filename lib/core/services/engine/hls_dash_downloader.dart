@@ -1695,9 +1695,14 @@ class HlsDashDownloader {
     try {
       for (final path in inputs) {
         final f = File(path);
-        if (await f.exists()) {
-          await sink.addStream(f.openRead());
+        if (!await f.exists()) {
+          throw FileSystemException('Missing HLS/DASH segment during merge', path);
         }
+        final len = await f.length();
+        if (len <= 0) {
+          throw FileSystemException('Empty HLS/DASH segment during merge', path);
+        }
+        await sink.addStream(f.openRead());
       }
       await sink.flush();
     } finally {
@@ -1751,15 +1756,16 @@ class HlsDashDownloader {
   }
 
   Future<void> _copyOrReplace(String sourcePath, String destPath) async {
-    final dest = File(destPath);
-    if (await dest.exists()) {
-      await dest.delete();
+    final tempDest = File('$destPath.tmp');
+    if (await tempDest.exists()) {
+      await tempDest.delete();
     }
     try {
-      await File(sourcePath).rename(destPath);
+      await File(sourcePath).rename(tempDest.path);
     } catch (_) {
-      await File(sourcePath).copy(destPath);
+      await File(sourcePath).copy(tempDest.path);
     }
+    await tempDest.rename(destPath);
   }
 }
 

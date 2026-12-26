@@ -321,8 +321,15 @@ class MainActivity : FlutterActivity() {
                     return@setMethodCallHandler
                 }
                 backgroundExecutor.execute {
+                    val resolver = contentResolver
+                    var pendingUri: Uri? = null
                     try {
-                        val resolver = contentResolver
+                        val sourceFile = File(sourcePath)
+                        if (!sourceFile.exists()) {
+                            Log.w("MainActivity", "insertDownload skipped: sourceFile does not exist at $sourcePath")
+                            runOnUiThread { result.success(null) }
+                            return@execute
+                        }
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                             put(MediaStore.Downloads.MIME_TYPE, mimeType)
@@ -334,23 +341,22 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.success(null) }
                             return@execute
                         }
-                        val sourceFile = File(sourcePath)
-                        if (!sourceFile.exists()) {
-                            Log.w("MainActivity", "insertDownload skipped: sourceFile does not exist at $sourcePath")
-                            runOnUiThread { result.success(null) }
-                            return@execute
-                        }
+                        pendingUri = uri
                         resolver.openOutputStream(uri)?.use { output ->
                             sourceFile.inputStream().use { input ->
                                 input.copyTo(output)
                             }
-                        }
+                        } ?: throw java.io.IOException("Failed to open output stream for $uri")
                         values.clear()
                         values.put(MediaStore.Downloads.IS_PENDING, 0)
                         resolver.update(uri, values, null, null)
+                        pendingUri = null
                         // After successful copy to MediaStore, do NOT delete source file if it resides in app save path.
                         runOnUiThread { result.success(uri.toString()) }
                     } catch (e: Exception) {
+                        pendingUri?.let {
+                            try { resolver.delete(it, null, null) } catch (_: Exception) {}
+                        }
                         Log.e("MainActivity", "insertDownload failed", e)
                         runOnUiThread { result.success(null) }
                     }

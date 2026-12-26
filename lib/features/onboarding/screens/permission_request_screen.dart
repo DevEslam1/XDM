@@ -224,6 +224,7 @@ class _PermissionRequestScreenState extends State<PermissionRequestScreen>
       final isPermanentlyDenied =
           await _permissionService.isStoragePermanentlyDenied();
       if (isPermanentlyDenied) {
+        if (!mounted) return;
         setState(() => _storagePermanentlyDenied = true);
         await openAppSettings();
       } else {
@@ -256,6 +257,7 @@ class _PermissionRequestScreenState extends State<PermissionRequestScreen>
       final isPermanentlyDenied =
           await Permission.notification.isPermanentlyDenied;
       if (isPermanentlyDenied) {
+        if (!mounted) return;
         setState(() => _notificationsPermanentlyDenied = true);
         await openAppSettings();
       } else {

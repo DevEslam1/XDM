@@ -205,7 +205,7 @@ void main() {
       throwOnTasks = true;
       final response = await call('GET', '/api/tasks', auth: 'Bearer $token');
       expect(response.statusCode, 500);
-      expect(await bodyOf(response), contains('exploded'));
+      expect(await bodyOf(response), contains('Internal server error'));
     });
 
     test('invalid host header is rejected with 403', () async {
