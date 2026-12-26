@@ -646,8 +646,13 @@ class _RecordingHost implements DownloadOrchestratorHost {
   }
 
   @override
-  Future<void> updateTaskUrlAndResume(String id, String newUrl,
-      {String? newAudioUrl, String? downloadPageUrl, Map<String, String>? customHeaders}) async {
+  Future<void> updateTaskUrlAndResume(
+    String id,
+    String newUrl, {
+    String? newAudioUrl,
+    Map<String, String>? customHeaders,
+    String? downloadPageUrl,
+  }) async {
     urlResumes.add((id: id, url: newUrl));
     final t = tasks[id];
     if (t != null) {

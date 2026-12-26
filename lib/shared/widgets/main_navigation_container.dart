@@ -497,11 +497,6 @@ class _DmxFloatingDock extends StatelessWidget {
       isAmoled: settingsTuple.isAmoled,
       elevated: true,
     );
-    final borderStrong = AppTheme.hairlineBorder(
-      isDark,
-      isAmoled: settingsTuple.isAmoled,
-      strong: true,
-    );
 
     final dockHeight = isTabletLayout ? 68.0 : 64.0;
     final maxWidth = isTabletLayout ? 440.0 : 420.0;
@@ -510,37 +505,21 @@ class _DmxFloatingDock extends StatelessWidget {
     const innerRadius = 18.0;
     const itemGap = 6.0;
 
-    final modernTopColor = settingsTuple.isAmoled
-        ? AppTheme.amoledCardBg.withValues(alpha: 0.90)
-        : (isDark
-            ? AppTheme.surfaceRaised.withValues(alpha: 0.86)
-            : AppTheme.lightSurface.withValues(alpha: 0.90));
-    final modernBottomColor = settingsTuple.isAmoled
-        ? AppTheme.amoledSurface.withValues(alpha: 0.95)
-        : (isDark
-            ? AppTheme.surface.withValues(alpha: 0.92)
-            : AppTheme.lightBackground.withValues(alpha: 0.94));
-    final modernBorderColor = settingsTuple.isAmoled
-        ? AppTheme.amoledBorder.withValues(alpha: 0.85)
-        : (isDark
-            ? AppTheme.borderStrong.withValues(alpha: 0.70)
-            : AppTheme.lightBorder.withValues(alpha: 0.90));
-
     final dockContent = Container(
       height: dockHeight,
       decoration: BoxDecoration(
-        color: settingsTuple.classicUi ? navBg : null,
-        borderRadius: BorderRadius.circular(outerRadius),
-        gradient: settingsTuple.classicUi
-            ? null
-            : LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [modernTopColor, modernBottomColor],
+        color: settingsTuple.classicUi
+            ? navBg
+            : navBg.withValues(
+                alpha: settingsTuple.isAmoled ? 0.84 : (isDark ? 0.78 : 0.90),
               ),
+        borderRadius: BorderRadius.circular(outerRadius),
         border: Border.all(
-          color: settingsTuple.classicUi ? borderStrong : modernBorderColor,
-          width: 1.0,
+          color: AppTheme.hairlineBorder(
+            isDark,
+            isAmoled: settingsTuple.isAmoled,
+          ),
+          width: DmxTokens.borderThin,
         ),
       ),
       child: Padding(
@@ -558,7 +537,7 @@ class _DmxFloatingDock extends StatelessWidget {
 
               return Stack(
                 children: [
-                  // Sliding translucent glass active squircle
+                  // Sliding flat active tab indicator
                   AnimatedPositioned(
                     duration: AppTheme.motionBase,
                     curve: Curves.easeOutCubic,
@@ -570,23 +549,8 @@ class _DmxFloatingDock extends StatelessWidget {
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(innerRadius),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              activeColor.withValues(
-                                alpha: isDark ? 0.26 : 0.18,
-                              ),
-                              activeColor.withValues(
-                                alpha: isDark ? 0.12 : 0.08,
-                              ),
-                            ],
-                          ),
-                          border: Border.all(
-                            color: activeColor.withValues(
-                              alpha: isDark ? 0.45 : 0.34,
-                            ),
-                            width: 1.0,
+                          color: activeColor.withValues(
+                            alpha: isDark ? 0.14 : 0.12,
                           ),
                         ),
                       ),

@@ -208,9 +208,8 @@ class _DmxBackdropFilterState extends State<DmxBackdropFilter> {
         PerformanceMonitor.shouldReduceMotion ||
         !BackgroundGate.allowHeavyOps ||
         !_allocated) {
-      final fbColor = widget.fallbackColor ??
-          Theme.of(context).colorScheme.surface.withValues(alpha: 0.85);
-      if (fbColor.a == 0) return widget.child;
+      final fbColor = widget.fallbackColor;
+      if (fbColor == null || fbColor.a == 0) return widget.child;
       return ColoredBox(
         color: fbColor,
         child: widget.child,
@@ -236,9 +235,8 @@ class _DmxBackdropFilterState extends State<DmxBackdropFilter> {
       }
     }
     if (reduceVisuals || classicUi) {
-      final fbColor = widget.fallbackColor ??
-          Theme.of(context).colorScheme.surface.withValues(alpha: 0.35);
-      if (fbColor.a == 0) return widget.child;
+      final fbColor = widget.fallbackColor;
+      if (fbColor == null || fbColor.a == 0) return widget.child;
       return ColoredBox(
         color: fbColor,
         child: widget.child,

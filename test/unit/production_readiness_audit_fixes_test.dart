@@ -29,7 +29,12 @@ class _MockConnectivityPlatform extends ConnectivityPlatform {
 
 class _FakeDownloadEngine extends Fake implements DownloadEngine {
   @override
-  void updateSpeedLimit(int bytesPerSecond, int activeDownloads, {int? httpActiveCount, int? torrentActiveCount}) {}
+  void updateSpeedLimit(
+    int bytesPerSecond,
+    int activeDownloads, {
+    int? httpActiveCount,
+    int? torrentActiveCount,
+  }) {}
   @override
   Future<bool> hasEnoughDiskSpace(String path, int requiredBytes) async => true;
   @override

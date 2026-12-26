@@ -157,8 +157,13 @@ class _FlowHost implements DownloadOrchestratorHost {
   }
 
   @override
-  Future<void> updateTaskUrlAndResume(String id, String newUrl,
-      {String? newAudioUrl, String? downloadPageUrl, Map<String, String>? customHeaders}) async {
+  Future<void> updateTaskUrlAndResume(
+    String id,
+    String newUrl, {
+    String? newAudioUrl,
+    Map<String, String>? customHeaders,
+    String? downloadPageUrl,
+  }) async {
     urlResumes.add(newUrl);
     final i = tasks.indexWhere((t) => t.id == id);
     if (i != -1) {

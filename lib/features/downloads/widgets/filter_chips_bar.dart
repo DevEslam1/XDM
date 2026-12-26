@@ -30,20 +30,28 @@ Color getActiveFilterColor(DownloadProvider provider, bool isDark) {
 
 class FilterChipsBar extends StatelessWidget {
   final bool isHistory;
-  const FilterChipsBar({super.key, this.isHistory = false});
+  final EdgeInsetsGeometry padding;
+
+  const FilterChipsBar({
+    super.key,
+    this.isHistory = false,
+    this.padding = EdgeInsets.zero,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Selector<SettingsProvider,
-        ({bool isDark, bool vibration, bool classicUi, bool glow})>(
+        ({bool isDark, bool isAmoled, bool vibration, bool classicUi, bool glow})>(
       selector: (_, s) => (
         isDark: s.isDarkMode,
+        isAmoled: s.isAmoledMode,
         vibration: s.vibration,
         classicUi: s.classicUi,
         glow: s.enableGlow,
       ),
       builder: (context, settings, _) {
         final isDark = settings.isDark;
+        final isAmoled = settings.isAmoled;
         final vibration = settings.vibration;
         final classicUi = settings.classicUi;
         final glow = settings.glow;
@@ -126,6 +134,7 @@ class FilterChipsBar extends StatelessWidget {
                     child: SizedBox(
                       height: 34,
                       child: ListView.separated(
+                        padding: padding,
                         scrollDirection: Axis.horizontal,
                         physics: const BouncingScrollPhysics(),
                         itemCount: state.categoryFilters.length,
@@ -162,9 +171,11 @@ class FilterChipsBar extends StatelessWidget {
                   activeFilter: state.activeFilter,
                   statusCounts: state.statusCounts,
                   isDark: isDark,
+                  isAmoled: isAmoled,
                   vibration: vibration,
                   classicUi: classicUi,
                   glow: glow,
+                  padding: padding,
                 ),
               ],
             );
@@ -196,18 +207,22 @@ class _StatusFilterPills extends StatelessWidget {
   final String activeFilter;
   final Map<String, int> statusCounts;
   final bool isDark;
+  final bool isAmoled;
   final bool vibration;
   final bool classicUi;
   final bool glow;
+  final EdgeInsetsGeometry padding;
 
   const _StatusFilterPills({
     required this.filters,
     required this.activeFilter,
     required this.statusCounts,
     required this.isDark,
+    required this.isAmoled,
     required this.vibration,
     required this.classicUi,
     required this.glow,
+    this.padding = EdgeInsets.zero,
   });
 
   static const Map<String, IconData> _filterIcons = {
@@ -245,6 +260,16 @@ class _StatusFilterPills extends StatelessWidget {
   }
 
   String _labelFor(BuildContext context, String filter) {
+    if (filter == 'Scheduled') {
+      final lang = context.read<SettingsProvider>().languageCode;
+      return switch (lang) {
+        'ar' => 'مجدول',
+        'es' => 'Programado',
+        'fr' => 'Planifié',
+        'de' => 'Geplant',
+        _ => 'Scheduled',
+      };
+    }
     final key = _filterL10nKeys[filter];
     final raw = key != null ? L10n.of(context, key) : filter;
     // Normalize ALL-CAPS Latin labels (e.g. "ALL", "PAUSED") to Title Case
@@ -262,8 +287,9 @@ class _StatusFilterPills extends StatelessWidget {
     final isScrollable = filters.length > 3;
     if (isScrollable) {
       return SizedBox(
-        height: 44,
+        height: 36,
         child: ListView.separated(
+          padding: padding,
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
           itemCount: filters.length,
@@ -273,16 +299,19 @@ class _StatusFilterPills extends StatelessWidget {
       );
     }
 
-    return SizedBox(
-      height: 44,
-      child: Row(
-        children: [
-          for (int i = 0; i < filters.length; i++) ...[
-            Expanded(child: _buildPill(context, filters[i], expand: true)),
-            if (i < filters.length - 1)
-              const SizedBox(width: DmxTokens.spaceSm),
+    return Padding(
+      padding: padding,
+      child: SizedBox(
+        height: 36,
+        child: Row(
+          children: [
+            for (int i = 0; i < filters.length; i++) ...[
+              Expanded(child: _buildPill(context, filters[i], expand: true)),
+              if (i < filters.length - 1)
+                const SizedBox(width: DmxTokens.spaceSm),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -295,24 +324,21 @@ class _StatusFilterPills extends StatelessWidget {
     final label = _labelFor(context, filter);
     final count = statusCounts[filter] ?? 0;
 
-    final inactiveBg = classicUi
-        ? (isDark ? AppTheme.surface : AppTheme.lightSurface)
-        : (isDark
-            ? AppTheme.surface.withValues(alpha: 0.65)
-            : AppTheme.lightSurface.withValues(alpha: 0.90));
+    final inactiveBg = AppTheme.surfaceColor(
+      isDark,
+      isAmoled: isAmoled,
+      elevated: isAmoled,
+    );
 
     final fgColor = selected
         ? color
         : (isDark ? AppTheme.textSecondary : AppTheme.lightTextSecondary);
-    final iconColor = selected ? color : color.withValues(alpha: 0.85);
-    final borderColor = selected
-        ? color.withValues(alpha: isDark ? 0.45 : 0.36)
-        : (isDark ? AppTheme.borderSubtle : AppTheme.lightBorderSubtle);
+    final iconColor = selected ? color : fgColor.withValues(alpha: 0.85);
 
     final badgeBg = selected
-        ? color.withValues(alpha: isDark ? 0.20 : 0.14)
+        ? color.withValues(alpha: isDark ? 0.22 : 0.16)
         : AppTheme.textPrimaryOf(isDark)
-            .withValues(alpha: isDark ? 0.07 : 0.06);
+            .withValues(alpha: isDark ? 0.08 : 0.06);
 
     final badgeFg = selected
         ? color
@@ -333,25 +359,13 @@ class _StatusFilterPills extends StatelessWidget {
           child: AnimatedContainer(
             duration: DmxTokens.animFast,
             curve: DmxTokens.animCurve,
-            height: 40,
+            height: 34,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: selected ? null : inactiveBg,
-              gradient: selected
-                  ? LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        color.withValues(alpha: isDark ? 0.24 : 0.16),
-                        color.withValues(alpha: isDark ? 0.11 : 0.08),
-                      ],
-                    )
-                  : null,
+              color: selected
+                  ? color.withValues(alpha: isDark ? 0.18 : 0.14)
+                  : inactiveBg,
               borderRadius: BorderRadius.circular(DmxTokens.radiusFull),
-              border: Border.all(
-                color: borderColor,
-                width: selected ? 1.0 : DmxTokens.borderThin,
-              ),
             ),
             child: Row(
               mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,

@@ -521,27 +521,30 @@ class _HomeEmptyState extends StatelessWidget {
             ? 'أدخل رابطاً لبدء التنزيل.'
             : 'Insert a URL to start downloading.');
 
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: AppTheme.motionReveal,
-      curve: AppTheme.motionSpring,
-      builder: (context, value, child) {
-        return Opacity(
-          opacity: value,
-          child: Transform.translate(
-            offset: Offset(0, 14 * (1 - value)),
-            child: child,
-          ),
-        );
-      },
-      child: DmxEmptyState(
-        icon: icon,
-        title: title,
-        subtitle: subtitle,
-        buttonText:
-            !isHistory ? (isRtl ? 'إضافة تنزيل' : 'Add Download') : null,
-        onButtonPressed: !isHistory ? onAddDownload : null,
-        accentColor: accentClr,
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: isLandscape ? 0 : 72),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0.0, end: 1.0),
+        duration: AppTheme.motionReveal,
+        curve: AppTheme.motionSpring,
+        builder: (context, value, child) {
+          return Opacity(
+            opacity: value,
+            child: Transform.translate(
+              offset: Offset(0, 14 * (1 - value)),
+              child: child,
+            ),
+          );
+        },
+        child: DmxEmptyState(
+          icon: icon,
+          title: title,
+          subtitle: subtitle,
+          accentColor: accentClr,
+        ),
       ),
     );
   }
