@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.ContextCompat
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.PackageInfo
@@ -120,9 +121,10 @@ class MainActivity : FlutterActivity() {
 
         val isDmx = url.startsWith("dmx://")
         val isMagnet = url.startsWith("magnet:") || scheme == "magnet"
-        val isTorrent = url.endsWith(".torrent", ignoreCase = true) ||
-                        scheme == "file" || scheme == "content" ||
-                        (intent.type?.contains("bittorrent", ignoreCase = true) == true)
+        val isTorrentMime = intent.type?.contains("bittorrent", ignoreCase = true) == true
+        val isTorrentExt = url.endsWith(".torrent", ignoreCase = true)
+        val isTorrent = isTorrentExt ||
+                        ((scheme == "file" || scheme == "content") && (isTorrentExt || isTorrentMime))
 
         // VALIDATION: Accept dmx://, magnet:, and torrent file schemes
         if (!isDmx && !isMagnet && !isTorrent) {
@@ -325,8 +327,8 @@ class MainActivity : FlutterActivity() {
                     val resolver = contentResolver
                     var pendingUri: Uri? = null
                     try {
-                        val sourceFile = File(sourcePath)
-                        if (!sourceFile.exists()) {
+                        val sourceFile = File(sourcePath).canonicalFile
+                        if (!sourceFile.exists() || !sourceFile.isFile) {
                             Log.w("MainActivity", "insertDownload skipped: sourceFile does not exist at $sourcePath")
                             runOnUiThread { result.success(null) }
                             return@execute
@@ -334,6 +336,7 @@ class MainActivity : FlutterActivity() {
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                             put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/XDM")
                             put(MediaStore.Downloads.IS_PENDING, 1)
                         }
                         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -534,7 +537,12 @@ class MainActivity : FlutterActivity() {
                     addAction(Intent.ACTION_SCREEN_ON)
                     addAction(Intent.ACTION_SCREEN_OFF)
                 }
-                registerReceiver(screenReceiver, filter)
+                ContextCompat.registerReceiver(
+                    this,
+                    screenReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
                 isScreenReceiverRegistered = true
             } catch (_: Exception) {}
         }

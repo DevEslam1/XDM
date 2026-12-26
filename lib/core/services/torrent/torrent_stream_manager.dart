@@ -11,7 +11,8 @@ class TorrentServiceStreamSource implements TorrentStreamSource {
     final status = TorrentService.getTorrentStatus(torrentId);
     if (status == null || status.savePath.isEmpty) return null;
 
-    final files = TorrentService.getFiles(torrentId);
+    final files = List.of(TorrentService.getFiles(torrentId))
+      ..sort((a, b) => a.index.compareTo(b.index));
     if (files.isEmpty) return null;
 
     var runningOffset = 0;

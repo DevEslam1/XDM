@@ -829,6 +829,12 @@ class LibtorrentNativeImpl implements ITorrentNative {
               }
               root['info'] = info;
             }
+            // Strip synthetic 'info_bytes' injected by BencodeDecoder so we
+            // don't double the .torrent file size on re-encoding.
+            root.remove('info_bytes');
+            if (root['info'] is Map) {
+              (root['info'] as Map).remove('info_bytes');
+            }
             final builder = BytesBuilder(copy: false);
             _encodeBencode(root, builder);
             outFile.writeAsBytesSync(builder.takeBytes(), flush: true);

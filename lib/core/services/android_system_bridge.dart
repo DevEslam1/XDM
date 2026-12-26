@@ -70,11 +70,14 @@ class ThermalGuardConfig {
 class ThermalGuardPolicy {
   const ThermalGuardPolicy._();
 
+  static const double coolDownHysteresisC = 1.5;
+
   static ThermalGuardAction evaluate({
     required ThermalGuardConfig config,
     required double? batteryTempC,
     required int batteryLevel,
     required bool isCharging,
+    ThermalGuardAction previousAction = ThermalGuardAction.normal,
   }) {
     if (!config.enabled) return ThermalGuardAction.normal;
 
@@ -90,10 +93,17 @@ class ThermalGuardPolicy {
     }
 
     if (batteryTempC != null) {
-      if (batteryTempC >= config.maxBatteryTempC + 3.0) {
+      final pauseThreshold = previousAction == ThermalGuardAction.pauseAll
+          ? config.maxBatteryTempC + 3.0 - coolDownHysteresisC
+          : config.maxBatteryTempC + 3.0;
+      if (batteryTempC >= pauseThreshold) {
         return ThermalGuardAction.pauseAll;
       }
-      if (batteryTempC >= config.maxBatteryTempC) {
+      final throttleThreshold =
+          previousAction != ThermalGuardAction.normal
+              ? config.maxBatteryTempC - coolDownHysteresisC
+              : config.maxBatteryTempC;
+      if (batteryTempC >= throttleThreshold) {
         return ThermalGuardAction.throttleHalf;
       }
     }

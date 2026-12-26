@@ -830,12 +830,6 @@ class StateStoreInstance {
             try {
               final bytes = await tmp.readAsBytes();
               await tmp2.writeAsBytes(bytes, flush: true);
-              final targetFile = File(targetPath);
-              if (await targetFile.exists()) {
-                try {
-                  await targetFile.delete();
-                } catch (_) {}
-              }
               await performRename(tmp2, targetPath);
             } catch (e2) {
               final bytes = await tmp.readAsBytes();
@@ -975,22 +969,42 @@ class StateStoreInstance {
 
         if (taskId != null && taskId.isNotEmpty) {
           final legacyPath = _legacyPathFor(tempFilePath);
-          await _lock.synchronized(() {
-            _lastFingerprints.remove(legacyPath);
-            _lastWrittenBytes.remove(legacyPath);
-            _lastSaveTimes.remove(legacyPath);
-            _lastWrittenStatus.remove(legacyPath);
-          });
-          for (final p in [
-            legacyPath,
-            '$legacyPath.tmp',
-            '$legacyPath.tmp2',
-            '$legacyPath.bak',
-          ]) {
+          if (legacyPath != targetPath) {
+            var legacyBelongsToTask = true;
             try {
-              final f = File(p);
-              if (await f.exists()) await f.delete();
+              final legacyFile = File(legacyPath);
+              if (await legacyFile.exists()) {
+                final raw = await legacyFile.readAsString();
+                final decoded = jsonDecode(raw);
+                if (decoded is Map<String, dynamic>) {
+                  final legacyTaskId = decoded['taskId']?.toString();
+                  if (legacyTaskId != null &&
+                      legacyTaskId.isNotEmpty &&
+                      legacyTaskId != taskId) {
+                    legacyBelongsToTask = false;
+                  }
+                }
+              }
             } catch (_) {}
+            if (legacyBelongsToTask) {
+              await _lock.synchronized(() {
+                _lastFingerprints.remove(legacyPath);
+                _lastWrittenBytes.remove(legacyPath);
+                _lastSaveTimes.remove(legacyPath);
+                _lastWrittenStatus.remove(legacyPath);
+              });
+              for (final p in [
+                legacyPath,
+                '$legacyPath.tmp',
+                '$legacyPath.tmp2',
+                '$legacyPath.bak',
+              ]) {
+                try {
+                  final f = File(p);
+                  if (await f.exists()) await f.delete();
+                } catch (_) {}
+              }
+            }
           }
         }
 

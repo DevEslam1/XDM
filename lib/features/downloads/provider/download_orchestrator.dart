@@ -1122,24 +1122,45 @@ class DownloadOrchestrator {
           );
           final targetFile = File(current.localFilePath);
           if (mergedPath != current.localFilePath) {
+            final backupPath = '${current.localFilePath}.bak';
+            final backupFile = File(backupPath);
+            var hadBackup = false;
             if (await targetFile.exists()) {
               try {
-                await targetFile.delete();
+                if (await backupFile.exists()) await backupFile.delete();
+                await targetFile.rename(backupPath);
+                hadBackup = true;
               } catch (e, st) {
                 LoggingService.logger('DownloadOrchestrator')
-                    .warning('Operation failed', e, st);
+                    .warning('Backup rename before merge move failed', e, st);
               }
             }
             try {
-              await mergedFile.rename(current.localFilePath);
-            } catch (_) {
-              await mergedFile.copy(current.localFilePath);
-              final copiedLen = await File(current.localFilePath).length();
-              if (copiedLen == mergedLen) {
-                await mergedFile.delete();
-              } else {
-                throw Exception('File copy verification failed after merge.');
+              try {
+                await mergedFile.rename(current.localFilePath);
+              } catch (_) {
+                await mergedFile.copy(current.localFilePath);
+                final copiedLen = await File(current.localFilePath).length();
+                if (copiedLen == mergedLen) {
+                  await mergedFile.delete();
+                } else {
+                  throw Exception('File copy verification failed after merge.');
+                }
               }
+              if (hadBackup && await backupFile.exists()) {
+                try {
+                  await backupFile.delete();
+                } catch (_) {}
+              }
+            } catch (e) {
+              if (hadBackup &&
+                  await backupFile.exists() &&
+                  !await targetFile.exists()) {
+                try {
+                  await backupFile.rename(current.localFilePath);
+                } catch (_) {}
+              }
+              rethrow;
             }
           }
           for (final audioSidecar in [
@@ -1331,14 +1352,15 @@ class DownloadOrchestrator {
 
       Duration? expectedDuration;
       try {
-        final escapedVideoPath = actualVideoPath
-            .replaceAll(r'\', r'\\')
-            .replaceAll('"', r'\"')
-            .replaceAll(r'$', r'\$')
-            .replaceAll('`', r'\`');
-        final probe = await FFprobeKit.execute(
-          '-v error -show_entries format=duration -of default=noprint_wrappers=1 "$escapedVideoPath"',
-        );
+        final probe = await FFprobeKit.executeWithArguments([
+          '-v',
+          'error',
+          '-show_entries',
+          'format=duration',
+          '-of',
+          'default=noprint_wrappers=1',
+          actualVideoPath,
+        ]);
         final logs = await probe.getLogsAsString();
         final match = RegExp(r'duration=([\d.]+)').firstMatch(logs);
         final durSecs = double.tryParse(match?.group(1) ?? '');
@@ -1782,6 +1804,73 @@ class DownloadOrchestrator {
       }
     }
 
+    // P0-7: Completion Integrity Gate (run existence & size checks BEFORE
+    // expensive SHA-256 hashing so missing or truncated files fail fast).
+    if (!current.isTorrent) {
+      final file = File(current.localFilePath);
+      if (!await file.exists()) {
+        debugPrint(
+            '[CompletionGate] Final file missing at ${current.localFilePath}');
+        await _host.setTaskState(
+          current.copyWith(
+            status: DownloadStatus.failed,
+            errorMessage:
+                'Final file not found on disk at ${current.localFilePath}',
+            failureCategory: FailureCategory.unknown,
+            recoveryHint:
+                'The completed file could not be found. Check storage permissions and retry.',
+          ),
+        );
+        return;
+      }
+
+      final actualSize = await file.length();
+      // 2. Non-merged download size check
+      if (current.fileSize > 0 && !current.hasMergedAudio) {
+        if (actualSize < current.fileSize) {
+          debugPrint(
+            '[CompletionGate] File size mismatch: expected ${current.fileSize} bytes, got $actualSize bytes',
+          );
+          await _host.setTaskState(
+            current.copyWith(
+              status: DownloadStatus.failed,
+              errorMessage:
+                  'Download incomplete: expected ${current.fileSize} bytes, '
+                  'got $actualSize bytes.',
+              failureCategory: FailureCategory.integrityError,
+              recoveryHint:
+                  'The downloaded payload is smaller than expected. Tap resume to complete the remaining bytes.',
+            ),
+          );
+          return;
+        }
+      }
+      if (!current.hasMergedAudio && actualSize > 0) {
+        effectiveFinalSize = actualSize;
+      }
+
+      // 3. Merged stream size check (5% tolerance for container/codec differences)
+      if (current.hasMergedAudio && current.fileSize > 0) {
+        final expectedMin = (current.fileSize * 0.95).round();
+        if (actualSize < expectedMin) {
+          debugPrint(
+            '[CompletionGate] Merged file too small: $actualSize < $expectedMin',
+          );
+          await _host.setTaskState(
+            current.copyWith(
+              status: DownloadStatus.failed,
+              errorMessage:
+                  'Merged file size mismatch: expected ~${current.fileSize}, got $actualSize',
+              failureCategory: FailureCategory.mergeFailed,
+              recoveryHint:
+                  'The merged media file was smaller than expected. Tap Retry to remux.',
+            ),
+          );
+          return;
+        }
+      }
+    }
+
     var updatedTask = current;
     var sha256AlreadyVerified = false;
     if (current.expectedSha256 != null &&
@@ -1850,71 +1939,7 @@ class DownloadOrchestrator {
       }
     }
 
-    // P0-7: Completion Integrity Gate
-    // 1. Verify destination file exists and is not missing for non-torrent tasks
     if (!current.isTorrent) {
-      final file = File(current.localFilePath);
-      if (!await file.exists()) {
-        debugPrint(
-            '[CompletionGate] Final file missing at ${current.localFilePath}');
-        await _host.setTaskState(
-          current.copyWith(
-            status: DownloadStatus.failed,
-            errorMessage:
-                'Final file not found on disk at ${current.localFilePath}',
-            failureCategory: FailureCategory.unknown,
-            recoveryHint:
-                'The completed file could not be found. Check storage permissions and retry.',
-          ),
-        );
-        return;
-      }
-
-      final actualSize = await file.length();
-      // 2. Non-merged download size check
-      if (current.fileSize > 0 && !current.hasMergedAudio) {
-        if (actualSize < current.fileSize) {
-          debugPrint(
-            '[CompletionGate] File size mismatch: expected ${current.fileSize} bytes, got $actualSize bytes',
-          );
-          await _host.setTaskState(
-            current.copyWith(
-              status: DownloadStatus.failed,
-              errorMessage:
-                  'Download incomplete: expected ${current.fileSize} bytes, '
-                  'got $actualSize bytes.',
-              failureCategory: FailureCategory.integrityError,
-              recoveryHint:
-                  'The downloaded payload is smaller than expected. Tap resume to complete the remaining bytes.',
-            ),
-          );
-          return;
-        }
-      }
-      if (!current.hasMergedAudio && actualSize > 0) {
-        effectiveFinalSize = actualSize;
-      }
-
-      // 3. Merged stream size check (5% tolerance for container/codec differences)
-      if (current.hasMergedAudio && current.fileSize > 0) {
-        final expectedMin = (current.fileSize * 0.95).round();
-        if (actualSize < expectedMin) {
-          debugPrint(
-            '[CompletionGate] Merged file too small: $actualSize < $expectedMin',
-          );
-          await _host.setTaskState(
-            current.copyWith(
-              status: DownloadStatus.failed,
-              errorMessage:
-                  'Merged file size mismatch: expected ~${current.fileSize}, got $actualSize',
-              failureCategory: FailureCategory.mergeFailed,
-              recoveryHint:
-                  'The merged media file was smaller than expected. Tap Retry to remux.',
-            ),
-          );
-          return;
-        }
-      }
 
       // 4. SHA-256 Checksum validation gate (skip if already computed & verified above)
       if (!sha256AlreadyVerified &&
@@ -2047,7 +2072,10 @@ class DownloadOrchestrator {
     final finalPath = current.localFilePath.isNotEmpty
         ? current.localFilePath
         : p.join(current.savePath, current.fileName);
-    if (Platform.isAndroid && finalPath.isNotEmpty) {
+    final autoScanMedia = Platform.isAndroid
+        ? (await AndroidSystemBridge.loadConfig()).autoScanMedia
+        : false;
+    if (Platform.isAndroid && autoScanMedia && finalPath.isNotEmpty) {
       if (current.isTorrent && Directory(finalPath).existsSync()) {
         // Multi-file torrent: finalPath is a directory — insert each file.
         final torrentDir = Directory(finalPath);

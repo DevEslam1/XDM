@@ -286,6 +286,8 @@ class ShareUrlHandler {
       String? referer,
       String? source,
     })? onDeepLink,
+    Future<void> Function()? onPasteDownload,
+    Future<void> Function()? onOpenSettings,
   }) async {
     final scheme = uri.scheme.toLowerCase();
     if (scheme != 'dmx' && scheme != 'xdm') return;
@@ -293,6 +295,8 @@ class ShareUrlHandler {
     switch (uri.host.toLowerCase()) {
       case 'add':
       case 'share':
+      case 'quick_add':
+      case 'quick-add':
         final url = uri.queryParameters['url']?.replaceAll('\x00', '').trim();
         if (url != null && url.isNotEmpty) {
           final targetUri = Uri.tryParse(url);
@@ -336,6 +340,15 @@ class ShareUrlHandler {
       case 'resume-all':
       case 'resume_all':
         await _resumeAll();
+        break;
+
+      case 'paste_download':
+      case 'paste-download':
+        await onPasteDownload?.call();
+        break;
+
+      case 'settings':
+        await onOpenSettings?.call();
         break;
 
       default:

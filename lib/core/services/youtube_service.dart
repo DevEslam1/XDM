@@ -761,7 +761,10 @@ class YoutubeService {
     results.sort((a, b) {
       final aType = a['type'] as String? ?? '';
       final bType = b['type'] as String? ?? '';
-      if (aType == 'audio' && bType == 'audio') {
+      final aIsAudio = aType == 'audio';
+      final bIsAudio = bType == 'audio';
+      if (aIsAudio != bIsAudio) return aIsAudio ? 1 : -1;
+      if (aIsAudio && bIsAudio) {
         final aBr = (a['bitrate'] as num?)?.toInt() ??
             parseQualityHeight(a['quality'] as String? ?? '');
         final bBr = (b['bitrate'] as num?)?.toInt() ??

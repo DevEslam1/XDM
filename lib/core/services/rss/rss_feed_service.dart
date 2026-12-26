@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:synchronized/synchronized.dart';
 
 /// Parsed entry from an RSS 2.0 `<item>` or Atom `<entry>`.
 class RssItem {
@@ -157,51 +158,57 @@ class RssFeedService {
 
   /// Evaluates [items] from [feedUrl] against [rules], skipping already-seen
   /// GUIDs, persisting newly matched GUIDs, and returning matched items.
+  static final Lock _seenLock = Lock();
+
   Future<List<RssMatch>> evaluateAndRecordMatches({
     required String feedUrl,
     required List<RssItem> items,
     required List<RssAutoDownloadRule> rules,
     bool recordSeen = true,
-  }) async {
-    final applicableRules = rules
-        .where((r) => r.enabled && r.feedUrl.trim() == feedUrl.trim())
-        .toList();
-    if (applicableRules.isEmpty || items.isEmpty) return const [];
+  }) {
+    return _seenLock.synchronized(() async {
+      final applicableRules = rules
+          .where((r) => r.enabled && r.feedUrl.trim() == feedUrl.trim())
+          .toList();
+      if (applicableRules.isEmpty || items.isEmpty) return const [];
 
-    final seen = await loadSeenGuids();
-    final matches = <RssMatch>[];
-    final localSeen = <String>{};
+      final seen = await loadSeenGuids();
+      final matches = <RssMatch>[];
+      final localSeen = <String>{};
 
-    for (final item in items) {
-      if (item.guid.isEmpty ||
-          seen.contains(item.guid) ||
-          localSeen.contains(item.guid)) {
-        continue;
-      }
-      for (final rule in applicableRules) {
-        if (rule.matches(item)) {
-          matches.add(RssMatch(rule: rule, item: item));
-          localSeen.add(item.guid);
-          if (recordSeen) {
-            seen.add(item.guid);
+      for (final item in items) {
+        if (item.guid.isEmpty ||
+            seen.contains(item.guid) ||
+            localSeen.contains(item.guid)) {
+          continue;
+        }
+        for (final rule in applicableRules) {
+          if (rule.matches(item)) {
+            matches.add(RssMatch(rule: rule, item: item));
+            localSeen.add(item.guid);
+            if (recordSeen) {
+              seen.add(item.guid);
+            }
+            break;
           }
-          break;
         }
       }
-    }
 
-    if (recordSeen && matches.isNotEmpty) {
-      await saveSeenGuids(seen);
-    }
-    return matches;
+      if (recordSeen && matches.isNotEmpty) {
+        await saveSeenGuids(seen);
+      }
+      return matches;
+    });
   }
 
-  Future<void> markGuidsSeen(Iterable<String> guids) async {
-    final nonEmpty = guids.where((g) => g.isNotEmpty).toList();
-    if (nonEmpty.isEmpty) return;
-    final seen = await loadSeenGuids();
-    seen.addAll(nonEmpty);
-    await saveSeenGuids(seen);
+  Future<void> markGuidsSeen(Iterable<String> guids) {
+    return _seenLock.synchronized(() async {
+      final nonEmpty = guids.where((g) => g.isNotEmpty).toList();
+      if (nonEmpty.isEmpty) return;
+      final seen = await loadSeenGuids();
+      seen.addAll(nonEmpty);
+      await saveSeenGuids(seen);
+    });
   }
 
   Future<List<RssAutoDownloadRule>> loadRules() async {

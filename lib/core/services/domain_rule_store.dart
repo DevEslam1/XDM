@@ -94,8 +94,13 @@ class DomainRuleStore {
   static const String _storeKey = 'xdm_domain_rules_v1';
   static final Logger _log = Logger('domain_rule_store');
 
-  Map<String, DomainRule>? _cache;
-  final Lock _lock = Lock();
+  static Map<String, DomainRule>? _cache;
+  static final Lock _lock = Lock();
+
+  /// Clears the shared in-memory cache so the next read reloads from disk.
+  static void invalidateCache() {
+    _cache = null;
+  }
 
   static String normalizeRuleHost(String hostOrUrl) {
     final trimmed = hostOrUrl.trim().toLowerCase();

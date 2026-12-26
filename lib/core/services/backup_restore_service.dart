@@ -71,10 +71,38 @@ class BackupRestoreService {
     'credential',
   ];
 
+  static const Set<String> _protectedInternalKeys = {
+    'dmx_notification_nonce',
+    'hive_migration_complete',
+    'dmx_opaque_handle_map',
+  };
+
   /// Returns `true` if a `SharedPreferences` key likely stores a secret.
   static bool isSecretKey(String key) {
     final lower = key.toLowerCase();
     return _secretKeySubstrings.any(lower.contains);
+  }
+
+  /// Returns `true` if a `SharedPreferences` key is an internal security or
+  /// migration key that must never be overwritten by a backup restore.
+  static bool isProtectedRestoreKey(String key) {
+    final lower = key.toLowerCase();
+    if (_protectedInternalKeys.contains(lower)) return true;
+    return lower.contains('nonce') || lower.contains('migration_complete');
+  }
+
+  static Map<String, dynamic> _sanitizeTaskMap(
+    Map<String, dynamic> map, {
+    required bool encrypted,
+  }) {
+    if (encrypted) return map;
+    final sanitized = Map<String, dynamic>.from(map);
+    sanitized.remove('authPassword');
+    sanitized.remove('customHeaders');
+    sanitized.remove('cookies');
+    sanitized.remove('oauthToken');
+    sanitized.remove('proxyPassword');
+    return sanitized;
   }
 
   /// Exports a JSON backup string. If [passphrase] is non-empty, encrypts the
@@ -115,7 +143,9 @@ class BackupRestoreService {
       'siteSettings': siteSettings,
       'speedProfiles': speedProfiles.map((p) => p.toJson()).toList(),
       'rssRules': rssRules.map((r) => r.toJson()).toList(),
-      'tasks': tasks.map((t) => t.toMap()).toList(),
+      'tasks': tasks
+          .map((t) => _sanitizeTaskMap(t.toMap(), encrypted: encrypted))
+          .toList(),
     };
 
     final canonicalJson = jsonEncode(innerPayload);
@@ -296,6 +326,7 @@ class BackupRestoreService {
     if (restoreSettings && payload.settings.isNotEmpty) {
       final prefs = await SharedPreferences.getInstance();
       for (final entry in payload.settings.entries) {
+        if (isProtectedRestoreKey(entry.key)) continue;
         final v = entry.value;
         if (v is bool) {
           await prefs.setBool(entry.key, v);
@@ -319,6 +350,7 @@ class BackupRestoreService {
         payload.domainRules,
         replaceExisting: true,
       );
+      DomainRuleStore.invalidateCache();
     }
 
     if (payload.speedProfiles.isNotEmpty) {

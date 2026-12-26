@@ -1526,6 +1526,7 @@ mixin _NavigationMenuMixin on _BrowserScreenStateBase {
     try {
       await activeTab.controller
           ?.evaluateJavascript(source: ElementPickerService.pickerScript);
+      if (!mounted) return;
       // E6: Element Picker Mode Indicator
       setState(() {
         _isPickerModeActive = true;

@@ -50,6 +50,7 @@ class _CreateTorrentScreenState extends State<CreateTorrentScreen> {
 
   Future<void> _pickSourceFile() async {
     final result = await FilePicker.pickFiles();
+    if (!mounted) return;
     if (result.isNotEmpty && result.single.path != null) {
       setState(() {
         _sourceController.text = result.single.path!;
@@ -62,6 +63,7 @@ class _CreateTorrentScreenState extends State<CreateTorrentScreen> {
 
   Future<void> _pickSourceFolder() async {
     final uri = await FilePicker.pickDirectory();
+    if (!mounted) return;
     if (uri != null) {
       final raw = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
       final result =
@@ -77,6 +79,7 @@ class _CreateTorrentScreenState extends State<CreateTorrentScreen> {
 
   Future<void> _pickOutputDirectory() async {
     final uri = await FilePicker.pickDirectory();
+    if (!mounted) return;
     if (uri != null) {
       final result = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
       final sourcePath = _sourceController.text.trim();

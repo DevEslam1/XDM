@@ -298,8 +298,9 @@ private class NewPipeHttpDownloader : Downloader() {
             connectTimeout = 20_000
             readTimeout = 30_000
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
+            val hasRequestCookie = request.headers().keys.any { it.equals("Cookie", ignoreCase = true) }
             val cookieHeader = requestCookies.get()
-            if (!cookieHeader.isNullOrBlank()) {
+            if (!hasRequestCookie && !cookieHeader.isNullOrBlank()) {
                 val host = URL(request.url()).host.lowercase()
                 if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" || host.endsWith(".googlevideo.com")) {
                     setRequestProperty("Cookie", cookieHeader)

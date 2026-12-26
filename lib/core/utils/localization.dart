@@ -345,6 +345,8 @@ class L10n {
             return 'متوقف مؤقتاً';
           case DownloadStatus.failed:
             return 'فشل التنزيل';
+          case DownloadStatus.merging:
+            return 'جاري الدمج';
           default:
             return rawEta;
         }
@@ -359,6 +361,8 @@ class L10n {
             return 'Pausiert';
           case DownloadStatus.failed:
             return 'Fehlgeschlagen';
+          case DownloadStatus.merging:
+            return 'Zusammenführen';
           default:
             return rawEta;
         }
@@ -373,6 +377,8 @@ class L10n {
             return 'Pausado';
           case DownloadStatus.failed:
             return 'Fallido';
+          case DownloadStatus.merging:
+            return 'Combinando';
           default:
             return rawEta;
         }
@@ -387,10 +393,15 @@ class L10n {
             return 'En pause';
           case DownloadStatus.failed:
             return 'Échec';
+          case DownloadStatus.merging:
+            return 'Fusion en cours';
           default:
             return rawEta;
         }
       default:
+        if (status == DownloadStatus.merging && rawEta.isEmpty) {
+          return 'Merging';
+        }
         return rawEta;
     }
   }

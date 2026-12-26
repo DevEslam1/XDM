@@ -207,6 +207,7 @@ class NetworkSettingsPage extends StatefulWidget {
             value: AdBlockerService.instance.isEnabled,
             onChanged: (val) async {
               await AdBlockerService.instance.setEnabled(val);
+              if (!context.mounted) return;
               setState(() {});
             },
           ),

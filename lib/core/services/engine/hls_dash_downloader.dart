@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:dmx/core/domain/engine_types.dart';
 import 'package:dmx/core/services/engine/engine_utils.dart';
+import 'package:dmx/core/services/engine/ssrf_guard.dart';
 import 'package:dmx/core/services/ffmpeg_mux_service.dart';
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
@@ -157,6 +158,8 @@ class HlsSegment {
     this.durationSeconds = 0.0,
     this.key,
     this.initUri,
+    this.initByteRangeStart,
+    this.initByteRangeEnd,
     this.byteRangeStart,
     this.byteRangeEnd,
   });
@@ -166,6 +169,8 @@ class HlsSegment {
   final double durationSeconds;
   final HlsKeyInfo? key;
   final Uri? initUri;
+  final int? initByteRangeStart;
+  final int? initByteRangeEnd;
   final int? byteRangeStart;
   final int? byteRangeEnd;
 }
@@ -389,6 +394,7 @@ class HlsDashDownloader {
           headers: effectiveHeaders,
           cancelToken: cancelToken,
           onProgress: onProgress,
+          httpsOnly: httpsOnly,
         );
       } else {
         await _downloadHls(
@@ -401,6 +407,7 @@ class HlsDashDownloader {
           cancelToken: cancelToken,
           onProgress: onProgress,
           mergedAudioUrl: mergedAudioUrl,
+          httpsOnly: httpsOnly,
         );
       }
       completed = true;
@@ -424,6 +431,41 @@ class HlsDashDownloader {
   // HLS Download Flow
   // -------------------------------------------------------------------------
 
+  static bool _isSameOrigin(Uri a, Uri b) {
+    final portA = a.hasPort ? a.port : (a.scheme == 'https' ? 443 : 80);
+    final portB = b.hasPort ? b.port : (b.scheme == 'https' ? 443 : 80);
+    return a.scheme.toLowerCase() == b.scheme.toLowerCase() &&
+        a.host.toLowerCase() == b.host.toLowerCase() &&
+        portA == portB;
+  }
+
+  static Map<String, String> _headersForUri(
+    Map<String, String> base,
+    Uri originUri,
+    Uri targetUri,
+  ) {
+    if (_isSameOrigin(originUri, targetUri)) return base;
+    final filtered = <String, String>{};
+    base.forEach((k, v) {
+      final lower = k.toLowerCase();
+      if (lower == 'cookie' || lower == 'authorization') return;
+      filtered[k] = v;
+    });
+    return filtered;
+  }
+
+  static void _validateSubUri(
+    Uri targetUri,
+    Uri originUri, {
+    bool httpsOnly = false,
+  }) {
+    SsrfGuard.validate(
+      targetUri,
+      httpsOnly: httpsOnly,
+      allowPrivate: _isSameOrigin(originUri, targetUri),
+    );
+  }
+
   Future<void> _downloadHls({
     required Dio dio,
     required Uri manifestUri,
@@ -434,6 +476,7 @@ class HlsDashDownloader {
     required CancelToken cancelToken,
     required ValueChangedProgress onProgress,
     String? mergedAudioUrl,
+    bool httpsOnly = false,
   }) async {
     Uri mediaUri = manifestUri;
     String mediaText = manifestText;
@@ -449,10 +492,14 @@ class HlsDashDownloader {
       mediaUri = selectedVariant.uri;
       audioRendition = master.resolveAudioFor(selectedVariant);
       subtitleRenditions = master.resolveSubtitlesFor(selectedVariant);
+      _validateSubUri(mediaUri, manifestUri, httpsOnly: httpsOnly);
       final resp = await dio.get<String>(
         mediaUri.toString(),
         cancelToken: cancelToken,
-        options: Options(responseType: ResponseType.plain, headers: headers),
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: _headersForUri(headers, manifestUri, mediaUri),
+        ),
       );
       mediaText = resp.data ?? '';
     }
@@ -477,10 +524,15 @@ class HlsDashDownloader {
     HlsMediaPlaylist? audioPlaylist;
     if (audioRendition?.uri != null) {
       try {
+        final audioUri = audioRendition!.uri!;
+        _validateSubUri(audioUri, manifestUri, httpsOnly: httpsOnly);
         final audioResp = await dio.get<String>(
-          audioRendition!.uri!.toString(),
+          audioUri.toString(),
           cancelToken: cancelToken,
-          options: Options(responseType: ResponseType.plain, headers: headers),
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: _headersForUri(headers, manifestUri, audioUri),
+          ),
         );
         final parsedAudio = parseHlsMediaPlaylist(
           audioResp.data ?? '',
@@ -506,6 +558,7 @@ class HlsDashDownloader {
 
     final videoOut = await _downloadHlsMediaPlaylist(
       dio: dio,
+      originUri: manifestUri,
       playlist: videoPlaylist,
       workDir: workDir,
       prefix: 'video',
@@ -513,12 +566,14 @@ class HlsDashDownloader {
       cancelToken: cancelToken,
       tracker: tracker,
       keyCache: keyCache,
+      httpsOnly: httpsOnly,
     );
 
     ({String path, bool isFragmentedMp4})? audioOut;
     if (audioPlaylist != null) {
       audioOut = await _downloadHlsMediaPlaylist(
         dio: dio,
+        originUri: manifestUri,
         playlist: audioPlaylist,
         workDir: workDir,
         prefix: 'audio',
@@ -526,6 +581,7 @@ class HlsDashDownloader {
         cancelToken: cancelToken,
         tracker: tracker,
         keyCache: keyCache,
+        httpsOnly: httpsOnly,
       );
     }
 
@@ -562,6 +618,11 @@ class HlsDashDownloader {
         }
       }
       if (!muxed) {
+        if (enableFfmpegRemux) {
+          throw StateError(
+            'FFmpeg failed to mux separate HLS video and audio tracks',
+          );
+        }
         await _finalizeSingleStream(
           inputPath: videoOut.path,
           outputPath: localFilePath,
@@ -579,20 +640,24 @@ class HlsDashDownloader {
     if (subtitleRenditions.isNotEmpty) {
       await _downloadSubtitleSidecars(
         dio: dio,
+        originUri: manifestUri,
         subtitles: subtitleRenditions,
         localFilePath: localFilePath,
         headers: headers,
         cancelToken: cancelToken,
+        httpsOnly: httpsOnly,
       );
     }
   }
 
   Future<void> _downloadSubtitleSidecars({
     required Dio dio,
+    required Uri originUri,
     required List<HlsSubtitleRendition> subtitles,
     required String localFilePath,
     required Map<String, String> headers,
     required CancelToken cancelToken,
+    bool httpsOnly = false,
   }) async {
     final seenLangs = <String>{};
     final baseNoExt = p.withoutExtension(localFilePath);
@@ -609,10 +674,14 @@ class HlsDashDownloader {
       if (safeLang.isEmpty || !seenLangs.add(safeLang.toLowerCase())) continue;
 
       try {
+        _validateSubUri(subUri, originUri, httpsOnly: httpsOnly);
         final resp = await dio.get<String>(
           subUri.toString(),
           cancelToken: cancelToken,
-          options: Options(responseType: ResponseType.plain, headers: headers),
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: _headersForUri(headers, originUri, subUri),
+          ),
         );
         final body = resp.data ?? '';
         if (body.trim().isEmpty) continue;
@@ -625,11 +694,13 @@ class HlsDashDownloader {
             final seg = subPl.segments[i];
             final segBytes = await _fetchBytesWithRetry(
               dio: dio,
+              originUri: originUri,
               uri: seg.uri,
               headers: headers,
               cancelToken: cancelToken,
               byteRangeStart: seg.byteRangeStart,
               byteRangeEnd: seg.byteRangeEnd,
+              httpsOnly: httpsOnly,
             );
             var chunk = utf8.decode(segBytes, allowMalformed: true);
             if (i > 0) {
@@ -660,6 +731,7 @@ class HlsDashDownloader {
 
   Future<({String path, bool isFragmentedMp4})> _downloadHlsMediaPlaylist({
     required Dio dio,
+    required Uri originUri,
     required HlsMediaPlaylist playlist,
     required Directory workDir,
     required String prefix,
@@ -667,28 +739,67 @@ class HlsDashDownloader {
     required CancelToken cancelToken,
     required _ProgressTracker tracker,
     required Map<String, Uint8List> keyCache,
+    bool httpsOnly = false,
   }) async {
     final orderedPaths = <String>[];
 
-    String? initPath;
-    if (playlist.initSegmentUri != null) {
-      initPath = p.join(workDir.path, '${prefix}_init.mp4');
+    // Collect distinct #EXT-X-MAP init segments in order (supports mid-playlist
+    // init changes across discontinuities).
+    final initPathsByKey = <String, String>{};
+    final hasAnyInit = playlist.initSegmentUri != null ||
+        playlist.segments.any((s) => s.initUri != null);
+
+    Future<String> ensureInitSegment(
+      Uri initUri,
+      int? rangeStart,
+      int? rangeEnd,
+    ) async {
+      final key = '${initUri.toString()}|$rangeStart|$rangeEnd';
+      final cached = initPathsByKey[key];
+      if (cached != null) return cached;
+      final idx = initPathsByKey.length;
+      final initPath = p.join(
+        workDir.path,
+        idx == 0 ? '${prefix}_init.mp4' : '${prefix}_init_$idx.mp4',
+      );
       final initFile = File(initPath);
       if (await initFile.exists() && await initFile.length() > 0) {
-        orderedPaths.add(initPath);
-        tracker.markItemDone(await initFile.length());
+        if (idx == 0) tracker.markItemDone(await initFile.length());
       } else {
         final bytes = await _fetchBytesWithRetry(
           dio: dio,
-          uri: playlist.initSegmentUri!,
+          originUri: originUri,
+          uri: initUri,
           headers: headers,
           cancelToken: cancelToken,
-          byteRangeStart: playlist.initByteRangeStart,
-          byteRangeEnd: playlist.initByteRangeEnd,
+          byteRangeStart: rangeStart,
+          byteRangeEnd: rangeEnd,
+          httpsOnly: httpsOnly,
         );
         await _writeFileAtomic(initFile, bytes);
-        orderedPaths.add(initPath);
-        tracker.markItemDone(bytes.length);
+        if (idx == 0) tracker.markItemDone(bytes.length);
+      }
+      initPathsByKey[key] = initPath;
+      return initPath;
+    }
+
+    // Pre-fetch each distinct init segment referenced by segments (or playlist).
+    final segInitKeys = List<String?>.filled(playlist.segments.length, null);
+    for (var i = 0; i < playlist.segments.length; i++) {
+      final seg = playlist.segments[i];
+      final initUri = seg.initUri ?? playlist.initSegmentUri;
+      if (initUri != null) {
+        final rStart = seg.initUri != null
+            ? seg.initByteRangeStart
+            : playlist.initByteRangeStart;
+        final rEnd = seg.initUri != null
+            ? seg.initByteRangeEnd
+            : playlist.initByteRangeEnd;
+        final key = '${initUri.toString()}|$rStart|$rEnd';
+        segInitKeys[i] = key;
+        if (!initPathsByKey.containsKey(key)) {
+          await ensureInitSegment(initUri, rStart, rEnd);
+        }
       }
     }
 
@@ -698,7 +809,7 @@ class HlsDashDownloader {
       workers: concurrency,
       cancelToken: cancelToken,
       task: (index) async {
-        final ext = initPath != null ? 'm4s' : 'ts';
+        final ext = hasAnyInit ? 'm4s' : 'ts';
         final segFile = File(
           p.join(
             workDir.path,
@@ -713,20 +824,24 @@ class HlsDashDownloader {
         final seg = playlist.segments[index];
         var bytes = await _fetchBytesWithRetry(
           dio: dio,
+          originUri: originUri,
           uri: seg.uri,
           headers: headers,
           cancelToken: cancelToken,
           byteRangeStart: seg.byteRangeStart,
           byteRangeEnd: seg.byteRangeEnd,
+          httpsOnly: httpsOnly,
         );
         if (seg.key != null && seg.key!.isAes128) {
           final keyUriStr = seg.key!.uri!.toString();
           final keyBytes = keyCache[keyUriStr] ??
               await _fetchBytesWithRetry(
                 dio: dio,
+                originUri: originUri,
                 uri: seg.key!.uri!,
                 headers: headers,
                 cancelToken: cancelToken,
+                httpsOnly: httpsOnly,
               );
           keyCache[keyUriStr] = keyBytes;
           final iv = resolveHlsIv(seg.key!.ivHex, seg.sequenceNumber);
@@ -738,13 +853,27 @@ class HlsDashDownloader {
       },
     );
 
-    orderedPaths.addAll(segPaths.whereType<String>());
+    String? lastEmittedInitKey;
+    for (var i = 0; i < segPaths.length; i++) {
+      final segPath = segPaths[i];
+      if (segPath == null) continue;
+      final initKey = segInitKeys[i];
+      if (initKey != null && initKey != lastEmittedInitKey) {
+        final initPath = initPathsByKey[initKey];
+        if (initPath != null) {
+          orderedPaths.add(initPath);
+          lastEmittedInitKey = initKey;
+        }
+      }
+      orderedPaths.add(segPath);
+    }
+
     final rawPath = p.join(
       workDir.path,
-      initPath != null ? '${prefix}_combined.mp4' : '${prefix}_combined.ts',
+      hasAnyInit ? '${prefix}_combined.mp4' : '${prefix}_combined.ts',
     );
     await _concatenateFiles(orderedPaths, rawPath);
-    return (path: rawPath, isFragmentedMp4: initPath != null);
+    return (path: rawPath, isFragmentedMp4: hasAnyInit);
   }
 
   // -------------------------------------------------------------------------
@@ -760,6 +889,7 @@ class HlsDashDownloader {
     required Map<String, String> headers,
     required CancelToken cancelToken,
     required ValueChangedProgress onProgress,
+    bool httpsOnly = false,
   }) async {
     final manifest = parseDashMpd(manifestXml, manifestUri);
     final video = manifest.video;
@@ -788,9 +918,11 @@ class HlsDashDownloader {
         } else {
           final bytes = await _fetchBytesWithRetry(
             dio: dio,
+            originUri: manifestUri,
             uri: rep.initUri!,
             headers: headers,
             cancelToken: cancelToken,
+            httpsOnly: httpsOnly,
           );
           await _writeFileAtomic(initFile, bytes);
           parts.add(initFile.path);
@@ -815,9 +947,11 @@ class HlsDashDownloader {
           }
           final bytes = await _fetchBytesWithRetry(
             dio: dio,
+            originUri: manifestUri,
             uri: rep.segmentUris[index],
             headers: headers,
             cancelToken: cancelToken,
+            httpsOnly: httpsOnly,
           );
           await _writeFileAtomic(file, bytes);
           segPaths[index] = file.path;
@@ -852,6 +986,11 @@ class HlsDashDownloader {
         }
       }
       if (!muxed) {
+        if (enableFfmpegRemux) {
+          throw StateError(
+            'FFmpeg failed to mux separate DASH video and audio tracks',
+          );
+        }
         await _copyOrReplace(videoPath, localFilePath);
       }
     } else {
@@ -1166,6 +1305,8 @@ class HlsDashDownloader {
           durationSeconds: pendingDuration,
           key: currentKey,
           initUri: initUri,
+          initByteRangeStart: initByteRangeStart,
+          initByteRangeEnd: initByteRangeEnd,
           byteRangeStart: resolvedRange?.start,
           byteRangeEnd: resolvedRange?.end,
         ));
@@ -1352,7 +1493,12 @@ class HlsDashDownloader {
                     ? ((endTick - currentTime) / dAttr).ceil()
                     : 1;
               }
-              for (var k = 0; k < repeatCount; k++) {
+              const maxDashSegments = 50000;
+              final boundedRepeat = repeatCount.clamp(
+                0,
+                math.max(0, maxDashSegments - segUris.length),
+              );
+              for (var k = 0; k < boundedRepeat; k++) {
                 segUris.add(
                   rBase.resolve(
                     _applyDashTemplate(
@@ -1366,14 +1512,17 @@ class HlsDashDownloader {
                 currentTime += dAttr;
                 segNumber++;
               }
+              if (segUris.length >= maxDashSegments) break;
             }
           } else {
+            const maxDashSegments = 50000;
             final segDur = int.tryParse(tpl['duration'] ?? '') ?? 0;
             final totalSecs =
                 duration != null ? duration.inMilliseconds / 1000.0 : 0.0;
-            final count = (segDur > 0 && timescale > 0 && totalSecs > 0)
+            final rawCount = (segDur > 0 && timescale > 0 && totalSecs > 0)
                 ? (totalSecs * timescale / segDur).ceil()
                 : 0;
+            final count = rawCount.clamp(0, maxDashSegments);
             for (var n = 0; n < count; n++) {
               final numVal = startNum + n;
               segUris.add(
@@ -1601,19 +1750,24 @@ class HlsDashDownloader {
 
   Future<Uint8List> _fetchBytesWithRetry({
     required Dio dio,
+    required Uri originUri,
     required Uri uri,
     required Map<String, String> headers,
     required CancelToken cancelToken,
     int? byteRangeStart,
     int? byteRangeEnd,
+    bool httpsOnly = false,
   }) async {
+    _validateSubUri(uri, originUri, httpsOnly: httpsOnly);
+    final safeHeaders = _headersForUri(headers, originUri, uri);
     Object? lastError;
-    final reqHeaders = (byteRangeStart != null && byteRangeEnd != null)
+    final hasRange = byteRangeStart != null && byteRangeEnd != null;
+    final reqHeaders = hasRange
         ? <String, String>{
-            ...headers,
+            ...safeHeaders,
             'Range': 'bytes=$byteRangeStart-$byteRangeEnd',
           }
-        : headers;
+        : safeHeaders;
     for (var attempt = 0; attempt <= maxSegmentRetries; attempt++) {
       if (cancelToken.isCancelled) {
         throw DioException(
@@ -1622,6 +1776,63 @@ class HlsDashDownloader {
         );
       }
       try {
+        if (hasRange) {
+          // Stream range requests so if an origin ignores Range and returns
+          // HTTP 200 for a huge file, we only buffer [byteRangeStart..byteRangeEnd]
+          // and immediately abort the stream instead of OOMing.
+          final resp = await dio.get<ResponseBody>(
+            uri.toString(),
+            cancelToken: cancelToken,
+            options: Options(
+              responseType: ResponseType.stream,
+              headers: reqHeaders,
+              validateStatus: (s) => s != null && (s == 200 || s == 206),
+            ),
+          );
+          final body = resp.data;
+          if (body == null) {
+            throw StateError('Empty segment response from $uri');
+          }
+          final wantStart = resp.statusCode == 200 ? byteRangeStart : 0;
+          final wantLen = byteRangeEnd - byteRangeStart + 1;
+          final wantEndExclusive = wantStart + wantLen;
+          final builder = BytesBuilder(copy: false);
+          var seen = 0;
+          final completer = Completer<Uint8List>();
+          late StreamSubscription<Uint8List> sub;
+          sub = body.stream.listen(
+            (chunk) {
+              if (completer.isCompleted) return;
+              final chunkStart = seen;
+              final chunkEnd = seen + chunk.length;
+              seen = chunkEnd;
+              if (chunkEnd > wantStart && chunkStart < wantEndExclusive) {
+                final sliceStart =
+                    chunkStart < wantStart ? wantStart - chunkStart : 0;
+                final sliceEnd = chunkEnd > wantEndExclusive
+                    ? wantEndExclusive - chunkStart
+                    : chunk.length;
+                builder.add(chunk.sublist(sliceStart, sliceEnd));
+              }
+              if (seen >= wantEndExclusive) {
+                unawaited(sub.cancel());
+                completer.complete(builder.takeBytes());
+              }
+            },
+            onError: (Object err, StackTrace st) {
+              if (!completer.isCompleted) completer.completeError(err, st);
+            },
+            onDone: () {
+              if (!completer.isCompleted) completer.complete(builder.takeBytes());
+            },
+            cancelOnError: true,
+          );
+          final bytes = await completer.future;
+          if (bytes.isEmpty) {
+            throw StateError('Empty segment response from $uri');
+          }
+          return bytes;
+        }
         final resp = await dio.get<List<int>>(
           uri.toString(),
           cancelToken: cancelToken,
@@ -1634,14 +1845,6 @@ class HlsDashDownloader {
         final data = resp.data;
         if (data == null || data.isEmpty) {
           throw StateError('Empty segment response from $uri');
-        }
-        if (byteRangeStart != null &&
-            byteRangeEnd != null &&
-            resp.statusCode == 200 &&
-            data.length > (byteRangeEnd - byteRangeStart + 1) &&
-            byteRangeStart < data.length) {
-          final sliceEnd = (byteRangeEnd + 1).clamp(byteRangeStart, data.length);
-          return Uint8List.fromList(data.sublist(byteRangeStart, sliceEnd));
         }
         return Uint8List.fromList(data);
       } catch (e) {

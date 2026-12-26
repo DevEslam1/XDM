@@ -696,6 +696,7 @@ class MirrorFailover {
         _protocolHint = ProtocolCache.get(url);
         return url;
       } catch (e) {
+        if (e is DioException && e.type == DioExceptionType.cancel) rethrow;
         await MirrorHealthStore.instance.recordFailure(url);
         circuit.recordFailure();
         if (e is DioException) {

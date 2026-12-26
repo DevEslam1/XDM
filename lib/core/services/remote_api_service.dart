@@ -59,21 +59,32 @@ class RemoteApiService {
   // FIX-7.3: Rate limiting state. Timestamps are appended in non-decreasing
   // order, so a Queue lets us drop expired entries from the front in O(k)
   // without the per-request O(n) allocation/GC churn of List.removeWhere.
-  static final Queue<int> _requestTimestamps = Queue<int>();
+  static final Map<String, Queue<int>> _requestTimestampsByIp =
+      <String, Queue<int>>{};
   static const int _maxRequestsPerMinute = 120;
+  static const int _maxTrackedIps = 256;
   static const int _maxRequestSize = 65536;
 
-  static bool _checkRateLimit() {
+  static bool _checkRateLimit(String clientIp) {
     final now = DateTime.now().millisecondsSinceEpoch;
     final oneMinAgo = now - 60000;
-    while (_requestTimestamps.isNotEmpty &&
-        _requestTimestamps.first < oneMinAgo) {
-      _requestTimestamps.removeFirst();
+    if (_requestTimestampsByIp.length > _maxTrackedIps) {
+      _requestTimestampsByIp.removeWhere((_, q) {
+        while (q.isNotEmpty && q.first < oneMinAgo) {
+          q.removeFirst();
+        }
+        return q.isEmpty;
+      });
     }
-    if (_requestTimestamps.length >= _maxRequestsPerMinute) {
+    final queue =
+        _requestTimestampsByIp.putIfAbsent(clientIp, () => Queue<int>());
+    while (queue.isNotEmpty && queue.first < oneMinAgo) {
+      queue.removeFirst();
+    }
+    if (queue.length >= _maxRequestsPerMinute) {
       return false;
     }
-    _requestTimestamps.add(now);
+    queue.add(now);
     return true;
   }
 
@@ -215,13 +226,15 @@ class RemoteApiService {
 
           // FIX S-4: DNS rebinding protection via Host header verification in loopback mode
           if (!_allowLan) {
-            final hostHeader = request.headers.value('host') ?? '';
-            final hostName = hostHeader.split(':').first.toLowerCase();
-            if (hostName.isNotEmpty &&
-                hostName != 'localhost' &&
-                hostName != '127.0.0.1' &&
-                hostName != '::1' &&
-                hostName != '[::1]') {
+            final hostHeader = (request.headers.value('host') ?? '').trim();
+            final parsedHost = hostHeader.isEmpty
+                ? ''
+                : (Uri.tryParse('http://$hostHeader')?.host.toLowerCase() ??
+                    hostHeader.toLowerCase());
+            if (parsedHost.isNotEmpty &&
+                parsedHost != 'localhost' &&
+                parsedHost != '127.0.0.1' &&
+                parsedHost != '::1') {
               request.response.statusCode = 403;
               request.response.write(
                 jsonEncode({'error': 'Forbidden: invalid host header'}),
@@ -241,8 +254,10 @@ class RemoteApiService {
             return;
           }
 
-          // FIX-7.3: Rate limiting
-          if (!_checkRateLimit()) {
+          // FIX-7.3: Per-IP rate limiting
+          final clientIp =
+              request.connectionInfo?.remoteAddress.address ?? 'unknown';
+          if (!_checkRateLimit(clientIp)) {
             request.response.statusCode = 429;
             request.response.write(
               jsonEncode({'error': 'Too Many Requests'}),
@@ -285,7 +300,8 @@ class RemoteApiService {
             return;
           }
           final token = authHeader.substring(7).trim();
-          if (!timingSafeEqual(token, _bearerToken!)) {
+          final expectedToken = _bearerToken;
+          if (expectedToken == null || !timingSafeEqual(token, expectedToken)) {
             request.response.statusCode = 401;
             request.response.write(jsonEncode({'error': 'Invalid token'}));
             await request.response.close();
@@ -525,10 +541,14 @@ class RemoteApiService {
     _server = null;
     _bearerToken = null;
     _allowLan = false;
-    unawaited(_tokenFilePath().then((tokenFile) {
-      final f = File(tokenFile);
-      if (f.existsSync()) f.deleteSync();
-    }).catchError((_) {}));
+    _requestTimestampsByIp.clear();
+    unawaited(_tokenFileLock.synchronized(() async {
+      try {
+        final tokenFile = await _tokenFilePath();
+        final f = File(tokenFile);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }));
   }
 
   static Future<String?> _readBoundedBody(HttpRequest request) async {

@@ -75,7 +75,7 @@ class NotificationCoordinator {
   StreamSubscription<Map<String, String>>? _actionSubscription;
   final Map<String, int> _notificationIds = {};
   final Map<int, DateTime> _lastProgressPostTimes = {};
-  int _nextNotificationId = 1;
+  int _nextNotificationId = 10000;
 
   // Android notification grouping: all per-task progress notifications share
   // this group key and collapse under one summary entry.
@@ -166,8 +166,10 @@ class NotificationCoordinator {
   }
 
   void init() {
+    // Keep per-task notification IDs >= 10000 so they never collide with
+    // reserved IDs (_groupSummaryId = 9001, foreground service = 888/999).
     _nextNotificationId =
-        (DateTime.now().millisecondsSinceEpoch % 10000) + 1000;
+        (DateTime.now().millisecondsSinceEpoch % 50000) + 10000;
     _handlesLoadFuture ??= _loadPersistedHandles();
     _actionSubscription?.cancel();
     _actionSubscription = _notificationService.onActionTapped.listen(

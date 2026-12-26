@@ -169,6 +169,7 @@ class PowerAutomationCoordinator {
         batteryTempC: tempC,
         batteryLevel: PowerMonitor.batteryLevel,
         isCharging: PowerMonitor.isCharging,
+        previousAction: _lastThermalGuardAction,
       );
       if (action == ThermalGuardAction.pauseAll) {
         PowerMonitor.setThermalGuardFactor(0.5);
@@ -177,8 +178,10 @@ class PowerAutomationCoordinator {
             '[ThermalGuard] Pausing active downloads (temp=${tempC ?? "n/a"}C, '
             'battery=${PowerMonitor.batteryLevel}%, charging=${PowerMonitor.isCharging})',
           );
-          await _onThermalPauseAll?.call();
         }
+        // Re-enforce pauseAll every tick while overheated/low-battery so any
+        // newly started or resumed transfer is also paused.
+        await _onThermalPauseAll?.call();
       } else if (action == ThermalGuardAction.throttleHalf) {
         PowerMonitor.setThermalGuardFactor(0.5);
       } else {

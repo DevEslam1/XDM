@@ -250,7 +250,7 @@ void main() {
           expect(L10n.translateStatus(context, DownloadStatus.failed, ''),
               'فشل التنزيل');
           expect(L10n.translateStatus(context, DownloadStatus.merging, 'raw'),
-              'raw');
+              'جاري الدمج');
 
           SettingsProvider.instance.languageCode = 'de';
           expect(

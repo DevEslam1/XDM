@@ -458,24 +458,29 @@ class HiveMigrationService {
       if (!await backupParentDir.exists()) {
         await backupParentDir.create(recursive: true);
       }
-      final backupPath = p.join(backupParentDir.path, '${boxName}_backup.hive');
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final backupPath =
+          p.join(backupParentDir.path, '${boxName}_backup_$ts.hive');
       final String? boxPath = box.path;
       if (boxPath != null) {
         final srcFile = File(boxPath);
         final srcDir = Directory(boxPath);
         if (await srcFile.exists()) {
-          final backupFile = File(backupPath);
-          if (await backupFile.exists()) {
-            await backupFile.delete();
-          }
           await srcFile.copy(backupPath);
           _log.info('Backed up Hive box file $boxName to $backupPath');
         } else if (await srcDir.exists()) {
           final backupDir = Directory(backupPath);
-          if (await backupDir.exists()) {
-            await backupDir.delete(recursive: true);
+          await backupDir.create(recursive: true);
+          await for (final entity in srcDir.list(recursive: true)) {
+            final rel = p.relative(entity.path, from: srcDir.path);
+            final dest = p.join(backupDir.path, rel);
+            if (entity is Directory) {
+              await Directory(dest).create(recursive: true);
+            } else if (entity is File) {
+              await File(dest).parent.create(recursive: true);
+              await entity.copy(dest);
+            }
           }
-          await srcDir.rename(backupPath);
           _log.info('Backed up Hive box dir $boxName to $backupPath');
         }
       }

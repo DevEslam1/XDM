@@ -142,6 +142,7 @@ class _TorrentAdvancedSettingsSheetState
       type: FileType.custom,
       allowedExtensions: ['pem', 'crt', 'cer'],
     );
+    if (!mounted) return;
     if (result.isNotEmpty && result.single.path != null) {
       setState(() {
         _selectedCertPath = result.single.path;
@@ -154,6 +155,7 @@ class _TorrentAdvancedSettingsSheetState
       type: FileType.custom,
       allowedExtensions: ['pem', 'key'],
     );
+    if (!mounted) return;
     if (result.isNotEmpty && result.single.path != null) {
       setState(() {
         _selectedKeyPath = result.single.path;

@@ -45,27 +45,26 @@ class BatchPatternExpander {
 
     var current = <String>[trimmed];
 
-    // Iteratively expand the leftmost token until none remain or cap is hit.
+    // Iteratively expand the leftmost token per item until none remain or cap is hit.
     while (true) {
-      final sample = current.first;
-      final token = _findFirstToken(sample);
-      if (token == null) break;
-
-      final replacements = token.values;
-      if (replacements.isEmpty) break;
-
+      var expandedAny = false;
       final next = <String>[];
       for (final item in current) {
-        for (final value in replacements) {
+        final token = _findFirstToken(item);
+        if (token == null || token.values.isEmpty) {
+          next.add(item);
+          if (next.length >= cap) break;
+          continue;
+        }
+        expandedAny = true;
+        for (final value in token.values) {
           next.add(item.replaceRange(token.start, token.end, value));
           if (next.length >= cap) break;
         }
         if (next.length >= cap) break;
       }
+      if (!expandedAny) break;
       current = next;
-      if (current.length >= cap && _findFirstToken(current.first) == null) {
-        break;
-      }
     }
 
     return current;

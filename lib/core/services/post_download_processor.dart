@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
@@ -62,17 +65,85 @@ class PostDownloadProcessor {
 
     final targetDirPath = destinationDir ?? _defaultExtractionDir(archivePath);
     final canonicalTarget = p.canonicalize(targetDirPath);
+
+    return Isolate.run(
+      () => _extractArchiveSync(
+        archivePath: archivePath,
+        canonicalTarget: canonicalTarget,
+        deleteArchiveOnSuccess: deleteArchiveOnSuccess,
+        maxEntries: maxEntries,
+        maxExtractedBytes: maxExtractedBytes,
+      ),
+    );
+  }
+
+  static void _cleanupExtractedFiles(List<String> extractedFiles) {
+    for (final filePath in extractedFiles.reversed) {
+      try {
+        final f = File(filePath);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
+  }
+
+  static Uint8List _gunzipBounded(Uint8List compressed, int maxBytes) {
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    final chunks = <List<int>>[];
+    final outSink = ChunkedConversionSink<List<int>>.withCallback((list) {
+      for (final chunk in list) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          throw StateError(
+            'Archive exceeds max extracted size limit ($maxBytes bytes)',
+          );
+        }
+        chunks.add(chunk);
+      }
+    });
+    final inSink = gzip.decoder.startChunkedConversion(outSink);
+    const chunkSize = 64 * 1024;
+    for (var offset = 0; offset < compressed.length; offset += chunkSize) {
+      final end = (offset + chunkSize).clamp(0, compressed.length);
+      inSink.add(compressed.sublist(offset, end));
+    }
+    inSink.close();
+    for (final c in chunks) {
+      builder.add(c);
+    }
+    return builder.takeBytes();
+  }
+
+  static PostDownloadResult _extractArchiveSync({
+    required String archivePath,
+    required String canonicalTarget,
+    required bool deleteArchiveOnSuccess,
+    required int maxEntries,
+    required int maxExtractedBytes,
+  }) {
+    final archiveFile = File(archivePath);
     final targetDir = Directory(canonicalTarget);
+    final extractedFiles = <String>[];
 
     try {
-      final bytes = await archiveFile.readAsBytes();
+      final compressedLen = archiveFile.lengthSync();
+      if (compressedLen > maxExtractedBytes) {
+        return PostDownloadResult(
+          extracted: false,
+          outputDirectory: canonicalTarget,
+          error:
+              'Archive exceeds max extracted size limit ($maxExtractedBytes bytes)',
+        );
+      }
+
+      final bytes = archiveFile.readAsBytesSync();
       final lower = archivePath.toLowerCase();
 
       final Archive archive;
       if (lower.endsWith('.zip')) {
         archive = ZipDecoder().decodeBytes(bytes);
       } else if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
-        final tarBytes = const GZipDecoder().decodeBytes(bytes);
+        final tarBytes = _gunzipBounded(bytes, maxExtractedBytes);
         archive = TarDecoder().decodeBytes(tarBytes);
       } else if (lower.endsWith('.tar')) {
         archive = TarDecoder().decodeBytes(bytes);
@@ -88,10 +159,9 @@ class PostDownloadProcessor {
         );
       }
 
-      await targetDir.create(recursive: true);
+      targetDir.createSync(recursive: true);
 
       var totalWrittenBytes = 0;
-      final extractedFiles = <String>[];
 
       for (final entry in archive) {
         final rawName = entry.name;
@@ -99,10 +169,10 @@ class PostDownloadProcessor {
 
         // Reject symbolic links to prevent symlink escape attacks.
         if (entry.isSymbolicLink) {
+          _cleanupExtractedFiles(extractedFiles);
           return PostDownloadResult(
             extracted: false,
             outputDirectory: canonicalTarget,
-            extractedFiles: extractedFiles,
             error: 'Blocked symbolic link entry in archive: $rawName',
           );
         }
@@ -112,50 +182,63 @@ class PostDownloadProcessor {
         final outPath = p.canonicalize(p.join(canonicalTarget, normalizedRel));
         if (!p.isWithin(canonicalTarget, outPath) &&
             outPath != canonicalTarget) {
+          _cleanupExtractedFiles(extractedFiles);
           return PostDownloadResult(
             extracted: false,
             outputDirectory: canonicalTarget,
-            extractedFiles: extractedFiles,
             error: 'Blocked path traversal entry in archive: $rawName',
           );
         }
 
         if (!entry.isFile) {
-          await Directory(outPath).create(recursive: true);
+          Directory(outPath).createSync(recursive: true);
           continue;
         }
 
         if (outPath == canonicalTarget) {
+          _cleanupExtractedFiles(extractedFiles);
           return PostDownloadResult(
             extracted: false,
             outputDirectory: canonicalTarget,
-            extractedFiles: extractedFiles,
-            error: 'Blocked invalid archive file entry targeting extraction root: $rawName',
+            error:
+                'Blocked invalid archive file entry targeting extraction root: $rawName',
+          );
+        }
+
+        // Check declared uncompressed entry size BEFORE decompressing into RAM.
+        if (entry.size > maxExtractedBytes ||
+            totalWrittenBytes + entry.size > maxExtractedBytes) {
+          _cleanupExtractedFiles(extractedFiles);
+          return PostDownloadResult(
+            extracted: false,
+            outputDirectory: canonicalTarget,
+            error:
+                'Archive exceeds max extracted size limit ($maxExtractedBytes bytes)',
           );
         }
 
         final data = entry.content;
         totalWrittenBytes += data.length;
         if (totalWrittenBytes > maxExtractedBytes) {
+          _cleanupExtractedFiles(extractedFiles);
           return PostDownloadResult(
             extracted: false,
             outputDirectory: canonicalTarget,
-            extractedFiles: extractedFiles,
             error:
                 'Archive exceeds max extracted size limit ($maxExtractedBytes bytes)',
           );
         }
 
         final outFile = File(outPath);
-        await outFile.parent.create(recursive: true);
-        await outFile.writeAsBytes(data, flush: true);
+        outFile.parent.createSync(recursive: true);
+        outFile.writeAsBytesSync(data, flush: true);
         extractedFiles.add(outPath);
       }
 
       var deleted = false;
       if (deleteArchiveOnSuccess) {
         try {
-          await archiveFile.delete();
+          archiveFile.deleteSync();
           deleted = true;
         } catch (_) {
           deleted = false;
@@ -169,6 +252,7 @@ class PostDownloadProcessor {
         archiveDeleted: deleted,
       );
     } catch (e) {
+      _cleanupExtractedFiles(extractedFiles);
       return PostDownloadResult(
         extracted: false,
         outputDirectory: canonicalTarget,
