@@ -64,11 +64,11 @@ class AppTheme {
   static const Color lightNeonViolet = Color(0xFF6D3AC4);
   static const Color lightNeonGreen = Color(0xFF047857);
   static const Color lightNeonRed = Color(0xFFC21F1F);
-  static const Color lightNeonAmber = Color(0xFFB45309);
+  static const Color lightNeonAmber = Color(0xFF9E4706);
   static const Color lightNeonYellow = Color(0xFF975B06);
   static const Color lightNeonCyan = Color(0xFF0E7490);
   static const Color neonOrange = Color(0xFFF97316);
-  static const Color lightNeonOrange = Color(0xFFC2410C);
+  static const Color lightNeonOrange = Color(0xFFB43807);
   static const Color accentMagenta = Color(0xFFF15BB5);
   static const Color lightAccentMagenta = Color(0xFFC0267D);
 

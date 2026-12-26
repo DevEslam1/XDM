@@ -393,6 +393,7 @@ class _TestDownloadEngine extends DownloadEngine {
     int? ytCounterpartSize,
     int? ytCounterpartDownloadedBytes,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   }) async {
     throw const SocketException('Simulated network failure');
   }

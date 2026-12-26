@@ -310,7 +310,7 @@ class _RssRulesScreenState extends State<RssRulesScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: accent,
-        foregroundColor: isDark ? Colors.black : Colors.white,
+        foregroundColor: AppTheme.inkOn(accent),
         onPressed: () => _openEditor(),
         icon: const Icon(Icons.rss_feed_rounded),
         label: Text(isRtl ? 'قاعدة RSS' : 'Add RSS Rule'),
@@ -416,10 +416,12 @@ class _RssRulesScreenState extends State<RssRulesScreen> {
                                 ),
                                 IconButton(
                                   tooltip: isRtl ? 'حذف' : 'Delete',
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.delete_outline_rounded,
                                     size: 20,
-                                    color: Colors.redAccent,
+                                    color: isDark
+                                        ? AppTheme.neonRed
+                                        : AppTheme.lightNeonRed,
                                   ),
                                   onPressed: () async {
                                     final next =

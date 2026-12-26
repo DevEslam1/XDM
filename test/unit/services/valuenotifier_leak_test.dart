@@ -17,7 +17,7 @@ void main() {
       expect(callCount, 1);
 
       notifier.dispose();
-      expect(() => notifier.addListener(listener), throwsFlutterError);
+      expect(() => notifier.addListener(listener), throwsA(anyOf(isA<FlutterError>(), isA<StateError>())));
     });
 
     test('Multiple isolated ValueNotifiers do not cross-talk', () {

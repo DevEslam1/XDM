@@ -511,20 +511,20 @@ class _DmxFloatingDock extends StatelessWidget {
     const itemGap = 6.0;
 
     final modernTopColor = settingsTuple.isAmoled
-        ? const Color(0xFF0E1017).withValues(alpha: 0.90)
+        ? AppTheme.amoledCardBg.withValues(alpha: 0.90)
         : (isDark
-            ? const Color(0xFF1A202E).withValues(alpha: 0.86)
-            : const Color(0xFFFFFFFF).withValues(alpha: 0.90));
+            ? AppTheme.surfaceRaised.withValues(alpha: 0.86)
+            : AppTheme.lightSurface.withValues(alpha: 0.90));
     final modernBottomColor = settingsTuple.isAmoled
-        ? const Color(0xFF050609).withValues(alpha: 0.95)
+        ? AppTheme.amoledSurface.withValues(alpha: 0.95)
         : (isDark
-            ? const Color(0xFF111520).withValues(alpha: 0.92)
-            : const Color(0xFFF1F4F9).withValues(alpha: 0.94));
+            ? AppTheme.surface.withValues(alpha: 0.92)
+            : AppTheme.lightBackground.withValues(alpha: 0.94));
     final modernBorderColor = settingsTuple.isAmoled
-        ? const Color(0xFF232838).withValues(alpha: 0.85)
+        ? AppTheme.amoledBorder.withValues(alpha: 0.85)
         : (isDark
-            ? const Color(0xFF333C52).withValues(alpha: 0.70)
-            : const Color(0xFFD0D7E5).withValues(alpha: 0.90));
+            ? AppTheme.borderStrong.withValues(alpha: 0.70)
+            : AppTheme.lightBorder.withValues(alpha: 0.90));
 
     final dockContent = Container(
       height: dockHeight,

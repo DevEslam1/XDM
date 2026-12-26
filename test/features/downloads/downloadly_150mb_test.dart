@@ -43,7 +43,7 @@ void main() {
     } catch (_) {}
   });
 
-  group('Downloadly Real URL: 6 Live Pause / Resume Cycles Against Server', () {
+  group('Downloadly Real URL: 6 Live Pause / Resume Cycles Against Server', skip: Platform.environment['XDM_LIVE_NETWORK_TESTS'] != '1' ? 'Set XDM_LIVE_NETWORK_TESTS=1 to run live external CDN tests (dl.downloadly.ir)' : false, () {
     test(
       'executes 6 live pause/resume cycles on real downloadly CDN, verifying hash integrity at every step',
       () async {

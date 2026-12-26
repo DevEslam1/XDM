@@ -44,10 +44,18 @@ void main() {
 
     Future<String> tokenFilePath() async {
       final appData = Platform.environment['APPDATA'];
-      final dir = appData != null
-          ? p.join(appData, 'xdm')
-          : (Platform.environment['HOME'] ?? Directory.systemTemp.path);
-      return p.join(dir, '.xdm_remote_token');
+      if (appData != null) {
+        return p.join(appData, 'xdm', '.xdm_remote_token');
+      }
+      final xdg = Platform.environment['XDG_CONFIG_HOME'];
+      final base = (xdg != null && xdg.isNotEmpty)
+          ? p.join(xdg, 'xdm')
+          : p.join(
+              Platform.environment['HOME'] ?? Directory.systemTemp.path,
+              '.config',
+              'xdm',
+            );
+      return p.join(base, '.xdm_remote_token');
     }
 
     setUpAll(() async {

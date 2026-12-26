@@ -65,7 +65,9 @@ class _CreateTorrentScreenState extends State<CreateTorrentScreen> {
   Future<void> _pickSourceFolder() async {
     final uri = await FilePicker.pickDirectory();
     if (uri != null) {
-      final result = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+      final raw = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+      final result =
+          raw.length > 1 ? raw.replaceAll(RegExp(r'[/\\]+$'), '') : raw;
       setState(() {
         _sourceController.text = result;
         if (_outputController.text.isEmpty) {

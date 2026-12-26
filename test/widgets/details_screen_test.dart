@@ -454,7 +454,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       await tester.tap(find.byIcon(Icons.pause_rounded).first);
-      await tester.pump(const Duration(milliseconds: 400));
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 40)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
 
       expect(provider.tasks.single.status, DownloadStatus.paused);
     });

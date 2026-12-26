@@ -101,7 +101,7 @@ void main() {
     });
   });
 
-  group('Downloadly Real URL: Live Network Metadata Probe', () {
+  group('Downloadly Real URL: Live Network Metadata Probe', skip: Platform.environment['XDM_LIVE_NETWORK_TESTS'] != '1' ? 'Set XDM_LIVE_NETWORK_TESTS=1 to run live external CDN tests (dl.downloadly.ir)' : false, () {
     test('probes actual URL, follows CDN redirects, and retrieves size, etag, and accept-ranges', () async {
       final pool = DioClientPool();
       final probeService = MetadataProbeService(pool);
@@ -190,7 +190,7 @@ void main() {
     });
   });
 
-  group('Downloadly Real URL: Live Multi-Thread Parallel Slice Download', () {
+  group('Downloadly Real URL: Live Multi-Thread Parallel Slice Download', skip: Platform.environment['XDM_LIVE_NETWORK_TESTS'] != '1' ? 'Set XDM_LIVE_NETWORK_TESTS=1 to run live external CDN tests (dl.downloadly.ir)' : false, () {
     test('fetches two distinct 2KB ranges in parallel and writes to disk via PositionalFileWriter', () async {
       final dio = Dio();
       final tempFilePath = '${tempDir.path}/test_download.rar.dmxpart';

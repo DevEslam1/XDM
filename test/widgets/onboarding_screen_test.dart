@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:dmx/features/onboarding/screens/onboarding_screen.dart';
 import 'package:dmx/features/onboarding/screens/permission_request_screen.dart';
+import 'package:dmx/shared/widgets/main_navigation_container.dart';
 import 'package:dmx/features/settings/provider/settings_provider.dart';
 import 'package:dmx/shared/widgets/neon_glow_button.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,7 +78,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
 
     expect(settings.showOnboarding, isFalse);
-    expect(find.byType(PermissionRequestScreen), findsOneWidget);
+    expect(find.byType(Platform.isAndroid ? PermissionRequestScreen : MainNavigationContainer), findsOneWidget);
   });
 
   testWidgets('Skip disables onboarding and navigates', (tester) async {
@@ -87,7 +89,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(settings.showOnboarding, isFalse);
-    expect(find.byType(PermissionRequestScreen), findsOneWidget);
+    expect(find.byType(Platform.isAndroid ? PermissionRequestScreen : MainNavigationContainer), findsOneWidget);
   });
 
   testWidgets('swiping the PageView advances the page', (tester) async {

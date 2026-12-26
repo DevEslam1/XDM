@@ -351,7 +351,7 @@ class HomeTaskList extends StatelessWidget {
                       ),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
-                        mainAxisExtent: (220 * textScale).clamp(220.0, 380.0),
+                        mainAxisExtent: (228 * textScale).clamp(228.0, 388.0),
                         crossAxisSpacing: DmxTokens.spaceMd,
                         mainAxisSpacing: DmxTokens.spaceMd,
                       ),

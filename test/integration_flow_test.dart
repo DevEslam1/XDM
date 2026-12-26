@@ -90,6 +90,7 @@ class FakeDownloadEngine extends DownloadEngine {
     String? authPassword,
     Map<String, String>? customHeaders,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   }) {
     startedUrls.add(url);
     knownFileSizes[url] = knownFileSize;

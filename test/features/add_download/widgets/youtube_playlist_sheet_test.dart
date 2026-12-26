@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dmx/features/add_download/widgets/youtube_playlist_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +15,12 @@ void _drain(WidgetTester tester) {
   while (tester.takeException() != null) {}
 }
 
-Future<void> _pumpSheet(WidgetTester tester, {String? url}) async {
+Future<void> _pumpSheet(
+  WidgetTester tester, {
+  String? url,
+  Future<Map<String, dynamic>?> Function(String url, {int pageSize, dynamic pageToken})?
+      fetchPlaylistDetails,
+}) async {
   await tester.pumpWidget(createTestApp(
     child: Builder(builder: (context) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -26,6 +32,7 @@ Future<void> _pumpSheet(WidgetTester tester, {String? url}) async {
             builder: (_) => YoutubePlaylistSheet(
               playlistUrl:
                   url ?? 'https://www.youtube.com/playlist?list=PLTEST123',
+              fetchPlaylistDetails: fetchPlaylistDetails,
             ),
           );
         }
@@ -49,7 +56,12 @@ void main() {
     testWidgets('shows loading then a failure state for a valid URL',
         (tester) async {
       _big(tester);
-      await _pumpSheet(tester);
+      var completer = Completer<Map<String, dynamic>?>();
+      await _pumpSheet(
+        tester,
+        fetchPlaylistDetails: (_, {int pageSize = 50, dynamic pageToken}) =>
+            completer.future,
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
@@ -57,6 +69,7 @@ void main() {
       expect(find.text('YOUTUBE PLAYLIST'), findsOneWidget);
       expect(find.text('Loading playlist...'), findsOneWidget);
 
+      completer.completeError(Exception('network error'));
       await _pumpUntilError(tester);
       _drain(tester);
 
@@ -66,10 +79,12 @@ void main() {
       );
       expect(find.text('RETRY'), findsOneWidget);
 
+      completer = Completer<Map<String, dynamic>?>();
       await tester.tap(find.text('RETRY'));
       await tester.pump();
       expect(find.text('Loading playlist...'), findsOneWidget);
 
+      completer.completeError(Exception('network error'));
       await _pumpUntilError(tester);
       _drain(tester);
       expect(find.text('RETRY'), findsOneWidget);

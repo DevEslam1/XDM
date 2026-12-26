@@ -1,3 +1,4 @@
+import 'package:dmx/core/domain/torrent_models.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';

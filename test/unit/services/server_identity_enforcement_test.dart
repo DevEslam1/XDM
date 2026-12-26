@@ -121,7 +121,8 @@ void main() {
       );
 
       final result = initial.validateAgainst(candidate);
-      expect(result.isValid, isTrue);
+      // RFC 9110 §8.8.3.2: strong comparison rejects weak ETags for byte-range resume.
+      expect(result.isValid, isFalse);
     });
   });
 }

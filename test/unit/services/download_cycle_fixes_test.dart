@@ -356,7 +356,7 @@ class _MergeRetryTestHost implements DownloadOrchestratorHost {
       (total: 0, files: fileList);
   @override
   Future<void> updateTaskUrlAndResume(String id, String newUrl,
-      {String? newAudioUrl}) async {}
+      {String? newAudioUrl, String? downloadPageUrl, Map<String, String>? customHeaders}) async {}
   @override
   void updateTelemetryWidget() {}
   @override

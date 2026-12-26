@@ -325,7 +325,7 @@ Dio buildTransferDio({
 }
 
 /// Configures [client]'s [IOHttpClientAdapter] factory with unified transfer
-/// defaults (`autoUncompress = false`, `maxConnectionsPerHost = 64`,
+/// defaults (`autoUncompress = false`, `maxConnectionsPerHost = 24`,
 /// `idleTimeout = 30s`, `badCertificateCallback = DebugCertOverride.getCallback(url)`)
 /// and optional HTTP CONNECT proxy routing.
 ///

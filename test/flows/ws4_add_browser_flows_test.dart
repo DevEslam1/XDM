@@ -84,6 +84,7 @@ class _ScriptedDownloadProvider extends DownloadProvider {
     String? authUsername,
     String? authPassword,
     Map<String, String>? customHeaders,
+    int? speedLimitKbps,
     String? customId,
     String? expectedSha256,
     bool isAppUpdate = false,

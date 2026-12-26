@@ -514,7 +514,7 @@ class _TorrentFilesPanelState extends State<TorrentFilesPanel> {
                                 fontFamily: AppTheme.fontBody,
                                 fontSize: 11.5,
                                 color: _selectedCategory == entry.$1
-                                    ? Colors.white
+                                    ? AppTheme.inkOn(blueClr)
                                     : textClr,
                               ),
                             ),

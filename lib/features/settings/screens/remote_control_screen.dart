@@ -198,7 +198,7 @@ class _RemoteControlScreenState extends State<RemoteControlScreen> {
                         child: Text(
                           running ? 'RUNNING' : 'STOPPED',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             color: running ? green : muted,
                           ),

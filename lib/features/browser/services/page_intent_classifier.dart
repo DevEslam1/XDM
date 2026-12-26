@@ -278,7 +278,6 @@ class PageIntentClassifier {
     'magnet',
     'about',
     'blob',
-    'data',
   };
 
   /// Checks if URL uses a safe and whitelisted scheme (SEC-03).
@@ -311,16 +310,19 @@ class PageIntentClassifier {
     }
 
     // Scheme validation & whitelist guard (SEC-03)
+    final schemeMatch =
+        RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):').firstMatch(trimmed);
+    final rawScheme = schemeMatch?.group(1)?.toLowerCase();
     final uri = Uri.tryParse(trimmed);
-    if (uri != null &&
-        uri.hasScheme &&
-        !allowedSchemes.contains(uri.scheme.toLowerCase())) {
+    final detectedScheme =
+        (uri != null && uri.hasScheme) ? uri.scheme.toLowerCase() : rawScheme;
+    if (detectedScheme != null && !allowedSchemes.contains(detectedScheme)) {
       return PageClassification(
         intent: PageIntent.adPage,
         action: PageAction.block,
         url: url,
         confidence: 1.0,
-        reason: 'Blocked dangerous or unsupported URL scheme: ${uri.scheme}',
+        reason: 'Blocked dangerous or unsupported URL scheme: $detectedScheme',
       );
     }
 

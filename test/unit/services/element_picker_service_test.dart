@@ -31,7 +31,7 @@ void main() {
       final rule =
           ElementPickerService.siteScopedRule('example.com', '.ad-banner');
       expect(rule,
-          equals('example.com##.ad-banner { display: none !important; }'));
+          equals('example.com##.ad-banner'));
     });
   });
 }

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:dmx/core/services/desktop_update_service.dart';
+import 'package:dmx/core/services/update_service.dart';
 import 'package:encrypt/encrypt.dart' as encrypt_lib;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -58,7 +59,7 @@ String _signManifest(Map<String, dynamic> payload) {
   final signer = encrypt_lib.Signer(
     encrypt_lib.RSASigner(encrypt_lib.RSASignDigest.SHA256, privateKey: priv),
   );
-  return signer.sign(jsonEncode(payload)).base64;
+  return signer.sign(UpdateService.canonicalizeJson(payload)).base64;
 }
 
 class _MockManifestAdapter implements HttpClientAdapter {

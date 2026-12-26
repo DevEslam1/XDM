@@ -532,6 +532,7 @@ class _ScriptedEngine extends DownloadEngine {
     int? ytCounterpartDownloadedBytes,
     bool isRetry = false,
     int? metadataTimeoutSeconds,
+    String? mergedAudioUrl,
   }) async {
     startedUrls.add(url);
     final behavior =
@@ -646,7 +647,7 @@ class _RecordingHost implements DownloadOrchestratorHost {
 
   @override
   Future<void> updateTaskUrlAndResume(String id, String newUrl,
-      {String? newAudioUrl}) async {
+      {String? newAudioUrl, String? downloadPageUrl, Map<String, String>? customHeaders}) async {
     urlResumes.add((id: id, url: newUrl));
     final t = tasks[id];
     if (t != null) {

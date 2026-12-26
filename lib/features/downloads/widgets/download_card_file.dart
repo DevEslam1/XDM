@@ -27,7 +27,7 @@ class _FileCard extends StatelessWidget with HapticHelper {
 
     final isSmallScreen = MediaQuery.sizeOf(context).width < 360;
     final horizPadding = isSmallScreen ? 10.0 : (compact ? 12.0 : 14.0);
-    final vertPadding = isSmallScreen ? 10.0 : (compact ? 10.0 : 13.0);
+    final vertPadding = isSmallScreen ? 9.0 : (compact ? 8.0 : 11.0);
     final itemGap = isSmallScreen ? 8.0 : 12.0;
 
     return _CardShell(
@@ -53,6 +53,7 @@ class _FileCard extends StatelessWidget with HapticHelper {
             vertical: vertPadding,
           ),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(

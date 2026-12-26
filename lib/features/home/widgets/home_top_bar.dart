@@ -62,8 +62,8 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
         : (isAmoled
             ? AppTheme.amoledBackground
             : (isDark
-                ? const Color(0xFF0F1117).withValues(alpha: 0.90)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.94)));
+                ? AppTheme.background.withValues(alpha: 0.90)
+                : AppTheme.lightSurface.withValues(alpha: 0.94)));
 
     return AppBar(
       toolbarHeight: kToolbarHeight + 8,
@@ -476,8 +476,8 @@ class _HeaderActionButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           child: SizedBox(
-            width: 44,
-            height: 44,
+            width: 48,
+            height: 48,
             child: Icon(icon, color: color, size: 21),
           ),
         ),

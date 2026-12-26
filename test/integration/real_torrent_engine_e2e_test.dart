@@ -739,5 +739,8 @@ void main() {
       }
     },
     timeout: const Timeout(Duration(seconds: 90)),
+    skip: Platform.environment['XDM_LIVE_NETWORK_TESTS'] != '1'
+        ? 'Set XDM_LIVE_NETWORK_TESTS=1 to run live public internet torrent test'
+        : false,
   );
 }

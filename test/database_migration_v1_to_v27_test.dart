@@ -15,7 +15,7 @@ void main() {
         () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       // Keep in sync with AppDatabase.schemaVersion (v29: lengthKnown view fix).
-      expect(db.schemaVersion, equals(29));
+      expect(db.schemaVersion, equals(30));
 
       // Verify all tables exist and can be queried
       final tasks = await db.select(db.downloadTasks).get();
@@ -314,7 +314,7 @@ void main() {
       try {
         final newer = AppDatabase(path);
         await newer.customSelect('SELECT 1').get();
-        await newer.customStatement('PRAGMA user_version = 30');
+        await newer.customStatement('PRAGMA user_version = 31');
         await newer.close();
 
         final older = AppDatabase(path);
@@ -327,7 +327,7 @@ void main() {
           ),
         );
         final backups =
-            dir.listSync().where((e) => e.path.contains('.v30.')).toList();
+            dir.listSync().where((e) => e.path.contains('.v31.')).toList();
         expect(backups, isNotEmpty);
         try {
           await older.close();

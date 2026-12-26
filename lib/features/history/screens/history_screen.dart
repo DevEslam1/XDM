@@ -323,7 +323,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                           gridDelegate:
                                               SliverGridDelegateWithMaxCrossAxisExtent(
                                             maxCrossAxisExtent: 480,
-                                            mainAxisExtent: (190 * fontScale)
+                                            mainAxisExtent: (212 * fontScale)
                                                 .clamp(190.0, 340.0),
                                             crossAxisSpacing: 14,
                                             mainAxisSpacing: 12,

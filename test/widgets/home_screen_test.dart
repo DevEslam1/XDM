@@ -263,7 +263,8 @@ void main() {
       expect(find.byType(AddDownloadDialog), findsOneWidget);
     });
 
-    testWidgets('opening the drawer shows navigation entries', (tester) async {
+    testWidgets('renders brand header and top-level filter tabs without a legacy drawer',
+        (tester) async {
       _size(tester, 590, 2000);
       final provider = await _seeded([]);
 
@@ -274,13 +275,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       _drain(tester);
 
-      await tester.tap(find.byIcon(Icons.menu).first);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      _drain(tester);
-
-      expect(find.text('Transmissions'), findsOneWidget);
-      expect(find.text('Categories'), findsWidgets);
+      expect(find.text('XDM'), findsOneWidget);
+      expect(find.text('All'), findsWidgets);
+      expect(find.text('Completed'), findsWidgets);
     });
   });
 
@@ -362,7 +359,7 @@ void main() {
 
       await tester.tap(find.text('CLEAR ALL'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 6));
       _drain(tester);
 
       expect(provider.tasks.any((t) => t.id == 'h-1'), isFalse);

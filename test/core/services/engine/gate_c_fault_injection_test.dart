@@ -454,7 +454,7 @@ void main() {
               lastDeltaBytes = writeLen;
 
               if (s < steps - 1 || crashPhase >= 1) {
-                await writer.flushBuffers();
+                await writer.flushAll();
                 final flushed = writer.snapshotFlushedHighWater();
                 final durHash = hashers[cIdx]?.snapshotHex();
                 final durDl = ((flushed[cIdx] ?? c.start) - c.start)

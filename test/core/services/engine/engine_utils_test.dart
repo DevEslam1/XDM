@@ -223,7 +223,7 @@ void main() {
       final adapter = client.httpClientAdapter as IOHttpClientAdapter;
       expect(adapter.createHttpClient, isNotNull);
       final httpClient = adapter.createHttpClient!();
-      expect(httpClient.maxConnectionsPerHost, 64);
+      expect(httpClient.maxConnectionsPerHost, 24);
       httpClient.close();
     });
 
@@ -231,7 +231,7 @@ void main() {
       final client = buildTransferDio(url: 'https://example.com/f');
       final adapter = client.httpClientAdapter as IOHttpClientAdapter;
       final httpClient = adapter.createHttpClient!();
-      expect(httpClient.maxConnectionsPerHost, 64);
+      expect(httpClient.maxConnectionsPerHost, 24);
       httpClient.close();
     });
   });

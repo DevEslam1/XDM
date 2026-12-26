@@ -141,7 +141,7 @@ void main() {
 
       // Invoke factory to verify created HttpClient configuration
       final client = adapter.createHttpClient!();
-      expect(client.maxConnectionsPerHost, equals(64));
+      expect(client.maxConnectionsPerHost, equals(24));
       expect(client.idleTimeout, equals(const Duration(seconds: 30)));
     });
   });
